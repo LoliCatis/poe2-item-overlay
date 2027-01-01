@@ -106,12 +106,14 @@ function parseItem(text) {
     itemClass, rarity, slot,
     name: names[0] || "", base: names.length > 1 ? base : "",
     props: {}, requires: {}, mods: [], unknown: [], unidentified: false,
+    v: 2, // с этой версии запись хранит качество и многострочные свойства
   };
   const advanced = /^\{.+\}$/m.test(text);
   let seenLevel = false;
   for (const section of sections) {
     let inMod = false, tier = 0;
-    for (const line of section) {
+    for (let i = 0; i < section.length; i++) {
+      const line = section[i];
       if (/^(Unidentified|Неопознано)/.test(line)) { item.unidentified = true; continue; }
       const req = line.match(/^(?:Requires|Требуется): (.+)$/);
       if (req) {
@@ -142,7 +144,15 @@ function parseItem(text) {
       if (line.startsWith("(")) continue;
       const marked = MARK.test(line);
       if (!(inMod || marked || (!advanced && seenLevel))) continue;
-      const hit = matchLine(line);
+      // Одно свойство бывает в несколько строк: «Меняется каждые 5 секунд: …». По частям смысл другой.
+      let hit = null, used = 1;
+      for (const n of [4, 3, 2, 1]) {
+        const part = section.slice(i, i + n);
+        if (part.length < n || (n > 1 && part.some((l) => /^[{(]/.test(l)))) continue;
+        hit = matchLine(part.join(" "));
+        if (hit) { used = n; break; }
+      }
+      i += used - 1;
       if (hit) item.mods.push(tier ? { ...hit, tier } : hit);
       else if (inMod || marked || /\d/.test(line)) item.unknown.push(line.replace(/(\d)\(-?\d[^)]*\)/g, "$1"));
     }

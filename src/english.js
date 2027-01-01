@@ -35,7 +35,7 @@ function toEnglish(item) {
   const named = item.rarity === "rare" || item.rarity === "unique";
   const head = [`Rarity: ${RARITY[item.rarity]}`, ...(named ? [english(item.name) || "Item"] : []), base, "--------"];
   head.push(`Item Level: ${item.props.ilvl || 1}`, "--------");
-  return { head, mods: item.mods.map(lines), missed: [...item.unknown], ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
+  return { head, mods: item.mods.map((m) => lines(m).map((l) => l.replace(/\n/g, " "))), missed: [...item.unknown], ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
 }
 
 module.exports = { toEnglish };

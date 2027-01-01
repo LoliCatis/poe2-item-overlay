@@ -58,3 +58,10 @@ test("вещь для билда после кампании придержив�
     assert.equal(advice(rank(seen, { ...DEFAULT_PROFILE, stage: "farmer" }, [])).Then, "Лучшая");
   } finally { STAGES.farmer.weights = before; }
 });
+test("надетая вещь с русским именем из игры не попадает в список второй раз", () => {
+  const { parsePobItem } = require("../src/pob");
+  const ru = parseItem(fs.readFileSync(path.join(__dirname, "ring-ru.txt"), "utf8"));
+  const en = parsePobItem("Rarity: RARE\nSun Grip\nRuby Ring\nItem Level: 57\nImplicits: 1\n+21% to Fire Resistance\nAdds 2 to 35 Lightning damage to Attacks\n+77 to maximum Mana\n18% increased Rarity of Items found\n+18% to Lightning Resistance\n+12% to Fire Resistance\nLeeches 5.39% of Physical Damage as Mana");
+  // Так окно подменяет имя на русское.
+  assert.equal(rank(all(ru), DEFAULT_PROFILE, [{ ...en, place: "Ring 1", pobName: en.name, name: ru.name }]).length, 0);
+});

@@ -26,9 +26,10 @@ const signed = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
 const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${signed(e.life)}`, e.speed && `скорость бега ${signed(e.speed)}`].filter(Boolean).join(", ");
 
 // Ставит рядом со сравнением точные числа. Выгоднее то место, где замена даёт больше.
-function applyExact(r, exact) {
+function applyExact(r, exact, item) {
   if (!r.compare || !exact) return r;
-  const note = exact.error ? "Точно посчитать не вышло" : exact.missed.length ? `Точно не посчитать, не понял свойство: ${exact.missed[0]}`
+  const bad = exact.error || exact.missed.length || !exact.exact;
+  const note = bad && !item.v ? "Запись старая: нажми на вещь ещё раз, и посчитаю точно" : exact.error ? "Точно посчитать не вышло" : exact.missed.length ? `Точно не посчитать, не понял свойство: ${exact.missed[0]}`
     : !exact.exact ? "Точно не посчитать: у Path of Building вещь вышла другой" : "";
   if (note) return { ...r, exactNote: note };
   const views = [r.compare, r.compare.other].filter(Boolean).map((v) => {
@@ -90,7 +91,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null) {
   const slots = new Map();
   for (const { id, item } of seen) {
     if (worn.some((w) => sameItem(w, item))) continue;
-    const r = applyExact(judge(item, profile, worn), exactOf(item));
+    const r = applyExact(judge(item, profile, worn), exactOf(item), item);
     if (r.error) continue;
     const x = { id, item, r, value: (item.slot === "bow" && r.dpsValue) || r.score || 0 };
     slots.set(item.slot, [...(slots.get(item.slot) || []), x]);

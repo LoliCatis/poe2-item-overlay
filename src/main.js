@@ -136,7 +136,7 @@ const resists = ({ fire, cold, lightning, chaos }) => ({ fire, cold, lightning, 
 const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
   w.slot === "bow" && !w.props.aps && profile.bow?.name === w.name ? { ...w, props: { ...w.props, phys: profile.bow.phys, ele: profile.bow.ele, aps: profile.bow.aps } } : w);
 // Имена в билде английские. Если вещь уже смотрели в игре, показываем её русское имя.
-const named = (list) => list.map((w) => ({ ...w, name: seen.find((s) => sameItem(s.item, w))?.item.name || w.name }));
+const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, name: seen.find((s) => sameItem(s.item, w))?.item.name || w.name }));
 
 function character() {
   const p = current();
@@ -335,11 +335,30 @@ function arm() {
 function watchGame() {
   const active = gameActive();
   if (active) arm();
-  if (!active) { disarm(); hide(); }
+  if (!active) { if (armed.length) disarm(); if (shownAt) hide(); }
   if (shownAt) {
     const p = screen.getCursorScreenPoint();
     if (Math.hypot(p.x - shownAt.x, p.y - shownAt.y) > 40) hide();
   }
+}
+
+// Всё, что окно делает само, без нажатий. Полный обход папок дорогой, поэтому он редкий,
+// а за выбранным файлом следим по времени изменения.
+let scannedAt = 0;
+function checkBuild() {
+  let time = 0;
+  try { time = build && fs.statSync(build.file).mtimeMs; } catch { /* файл убрали: обойдём папки */ }
+  if (build && time === build.time && Date.now() - scannedAt < 60e3) return;
+  if (!build && Date.now() - scannedAt < 10e3) return;
+  scannedAt = Date.now();
+  refreshBuild();
+}
+function watch() {
+  setInterval(checkBuild, 3000);
+  if (!win) return;
+  // Вне игры следить за курсором незачем, хватает проверки пореже.
+  const step = () => { watchGame(); setTimeout(step, armed.length ? 150 : 500); };
+  step();
 }
 
 function createTray() {
@@ -406,6 +425,18 @@ async function selfTest() {
     console.log("COPY", JSON.stringify({ reason: r.reason, ...r.log }));
     if (r.reason !== "item") throw new Error("Чтение буфера не сработало");
   }
+  // Сколько процессора окно тратит, когда его никто не трогает.
+  if (win) {
+    openSettings();
+    watch();
+    await sleep(4000);
+    const before = app.getAppMetrics();
+    await sleep(10000);
+    console.log("IDLE", JSON.stringify(app.getAppMetrics().map((p) => {
+      const was = before.find((b) => b.pid === p.pid);
+      return [p.name || p.type, was && `${((p.cpu.cumulativeCPUUsage - was.cpu.cumulativeCPUUsage) * 10).toFixed(1)}%`];
+    })));
+  }
   await new Promise((r) => (overlay.webContents.isLoading() ? overlay.webContents.once("did-finish-load", r) : r()));
   show(result);
   await sleep(1500);
@@ -427,7 +458,6 @@ else {
     createTray();
     refreshBuild();
     openSettings();
-    setInterval(refreshBuild, 3000);
-    if (win) setInterval(watchGame, 150);
+    watch();
   });
 }

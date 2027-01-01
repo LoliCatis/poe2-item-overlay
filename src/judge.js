@@ -95,9 +95,10 @@ const CYRILLIC = /[а-я]/i;
 function sameItem(a, b) {
   if (a.slot !== b.slot) return false;
   const x = sumMods(a.mods), y = sumMods(b.mods);
-  if (a.name !== b.name) {
+  const nameA = a.pobName || a.name, nameB = b.pobName || b.name;
+  if (nameA !== nameB) {
     // В билде имена английские, в игре русские: одну вещь узнаём по свойствам.
-    if (CYRILLIC.test(a.name) === CYRILLIC.test(b.name) || a.rarity !== b.rarity) return false;
+    if (CYRILLIC.test(nameA) === CYRILLIC.test(nameB) || a.rarity !== b.rarity) return false;
     const both = [...x].filter(([ref]) => y.has(ref));
     const extra = x.size + y.size - 2 * both.length;
     return both.length >= Math.min(2, x.size) && both.length > 0 && extra <= (both.length >= 4 ? 2 : both.length >= 3 ? 1 : 0)
