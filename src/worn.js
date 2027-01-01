@@ -1,6 +1,7 @@
 "use strict";
 // Что делать с надетой вещью: оставить, искать замену или уже есть чем заменить.
 const { weakOf, unseen } = require("./advice");
+const { saves } = require("./goals");
 
 const quote = (s) => s.toLowerCase();
 // r: оценка надетой вещи. place: где она лежит. rivals: просмотренные вещи с их советами, те же, что в окне.
@@ -30,10 +31,13 @@ function wornFlask(r, say, looked) {
   return { top: say("Оставь", "top", "лучшая основа для твоего уровня"), good: say("Оставь", "good", "хороший флакон для твоего уровня") }[r.grade] || say("Пока оставь", "mid", "основа уже слабовата, но свойства её вытягивают");
 }
 // Надетая вещь целиком: оценка, совет и чему в ней не верить. Одна и та же на карточке и в окне.
-function wornView(item, place, r, rivals, missed, inSet) {
+// goal: билд, к которому персонаж готовится. Вещь с нужным ему свойством продавать рано, даже если сейчас она слабая.
+function wornView(item, place, r, rivals, missed, inSet, goal) {
   const weak = weakOf(item, missed), advice = adviseWorn(r, place, rivals, inSet);
   // Слабой вещь вышла без непонятого свойства: гнать её рано.
-  const told = weak && advice.label === "Ищи замену" ? { ...advice, label: "Пока оставь", tone: "mid", why: advice.why.replace("вещь слабая", "по понятным статам вещь слабая") } : advice;
+  let told = weak && advice.label === "Ищи замену" ? { ...advice, label: "Пока оставь", tone: "mid", why: advice.why.replace("вещь слабая", "по понятным статам вещь слабая") } : advice;
+  const spare = saves(goal, item);
+  if (spare) told = { ...told, ...(told.label === "Ищи замену" ? { label: "Пока оставь", tone: "mid" } : {}), why: `${told.why}. Не продавай: ${spare}` };
   return { ...r, mine: true, place, advice: told, ...(weak ? { stats: unseen(r.stats, item, missed), sure: { level: "medium", text: weak } } : {}) };
 }
 module.exports = { adviseWorn, wornView };

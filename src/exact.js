@@ -121,9 +121,14 @@ function warnings(was, now) {
   }
   return out;
 }
-function readSwap(item, source, r) {
+// Русские строки, которых нет в словаре, узнаём по словам сами: движку их не показать.
+const FOREIGN = { minion: /приспешник/i, "sand disk": /песчан\S* диск/i, banner: /знам[её]н/i, offering: /подношени/i };
+const foreign = (line, absent) => !/умение:|срабатыв|действу\S+ (и )?на вас/i.test(line) && absent.some((word) => FOREIGN[word]?.test(line) || line.toLowerCase().includes(word));
+function readSwap(item, source, r, absent = []) {
   if (r.error) return { error: r.error };
-  const missed = [...source.missed, ...(r.unknown || [])];
+  // Непонятое свойство для того, чего у персонажа нет, расчёту не мешает: показываем его отдельно.
+  const list = (x) => (Array.isArray(x) ? x : []), strange = list(source.missed), idle = [...strange.filter((l) => foreign(l, absent)), ...list(r.idle)];
+  const missed = [...strange.filter((l) => !idle.includes(l)), ...list(r.unknown)];
   const places = Object.entries(Array.isArray(r.slots) ? {} : r.slots).map(([place, o]) => ({
     place, broken: broken(o, r.base), ...(r.sockets ? { socket: r.sockets[place] } : {}),
     damage: pct(o.CombinedDPS, r.base.CombinedDPS), hit: pct(o.HitDPS, r.base.HitDPS),
@@ -131,7 +136,7 @@ function readSwap(item, source, r) {
     was: numbers(r.base), now: numbers(o), warn: warnings(numbers(r.base), numbers(o)),
     speed: Math.round(((o.EffectiveMovementSpeedMod || 0) - (r.base.EffectiveMovementSpeedMod || 0)) * 100),
   }));
-  return { places, missed, exact: matches(item, r.own) };
+  return { places, missed, idle, exact: matches(item, r.own) };
 }
 function swapped(o, base) {
   return { damage: pct(o.CombinedDPS, base.CombinedDPS), hit: pct(o.HitDPS, base.HitDPS), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), was: numbers(base), now: numbers(o), warn: warnings(numbers(base), numbers(o)),
@@ -153,7 +158,7 @@ const RETRY = 3000;
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, repeats = true, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false;
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false;
   let again = null;
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
@@ -293,7 +298,7 @@ function createExact({ spawn, log, changed }) {
           const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards }, 60000);
           // Пока грузили, персонаж сменился или расчёт выключили: этот ответ уже ничей.
           if (job || key !== q.key) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; wornMissed = missedOn(r.unknown); repeats = r.repeats !== false; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; wornMissed = missedOn(r.unknown); repeats = r.repeats !== false; absent = Array.isArray(r.absent) ? r.absent : []; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
           changed();
           continue;
         }
@@ -301,11 +306,11 @@ function createExact({ spawn, log, changed }) {
         if (!item) { await (wanted ? nextUpgrade() : roomWanted ? nextRoom() : setsWanted ? nextSets() : gemsWanted ? nextGems() : nextTalents()); continue; }
         const source = toEnglish(item), now = results;
         const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };
-        let got = { ...readSwap(item, source, r), wornMissed, repeats };
+        let got = { ...readSwap(item, source, r, absent), wornMissed, repeats };
         // Старые записи не хранят качество. Если вещь разошлась с игрой ровно на него, подбираем и проверяем заново.
         const quality = !got.error && !got.exact && !item.v && missingQuality(item, r.own);
         if (quality && base) {
-          const again = readSwap(item, source, await c.ask({ cmd: "swap", item: { ...source, quality }, slots: PLACES[item.slot] }, 10000));
+          const again = readSwap(item, source, await c.ask({ cmd: "swap", item: { ...source, quality }, slots: PLACES[item.slot] }, 10000), absent);
           if (again.exact) got = { ...again, wornMissed, repeats, quality };
         }
         if (now !== results) continue;

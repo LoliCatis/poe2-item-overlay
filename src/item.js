@@ -65,6 +65,7 @@ function slotOf(itemClass, base) {
 // Основа самоцвета по-английски. У волшебных она внутри имени и с маленькой буквы.
 const JEWELS = { "вневременной самоцвет": "Timeless Jewel", "утерянный рубин": "Time-Lost Ruby", "утерянный изумруд": "Time-Lost Emerald", "утерянный сапфир": "Time-Lost Sapphire", "утерянный алмаз": "Time-Lost Diamond",
   "рубин": "Ruby", "изумруд": "Emerald", "сапфир": "Sapphire", "алмаз": "Diamond" };
+const JEWEL_RU = Object.fromEntries(Object.entries(JEWELS).map(([ru, en]) => [en, ru[0].toUpperCase() + ru.slice(1)]));
 function jewelBase(name) {
   const low = name.toLowerCase();
   return (Object.entries(JEWELS).find(([ru, en]) => low.includes(ru) || low.includes(en.toLowerCase())) || [])[1] || null;
@@ -203,4 +204,4 @@ function parseItem(text) {
   return item;
 }
 
-module.exports = { jewelBase, isItem, looksLikeItem, parseItem, matchLine, takeMod, slotOf, russian, RARITY };
+module.exports = { jewelBase, JEWEL_RU, isItem, looksLikeItem, parseItem, matchLine, takeMod, slotOf, russian, RARITY };

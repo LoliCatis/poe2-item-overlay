@@ -119,7 +119,9 @@ const STAGES = { leveling: { name: "В кампании", penalty: -50 }, farmer
 // weights: важности статов. Если их нет, берём пользу для самого персонажа и говорим об этом.
 const GUIDES = {
   leveling: { title: "Lightning Arrow Deadeye leveling", author: "Fubgun", skill: "Lightning Arrow", guide: GUIDE, weights: WEIGHTS },
-  farmer: { title: "Lightning Arrow Farmer", author: "Fubgun", skill: "Lightning Arrow", guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null },
+  farmer: { title: "Lightning Arrow Farmer", author: "Fubgun", skill: "Lightning Arrow", guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null,
+    // Из гайда, вариант Early: столько духа на амулете просит полный набор его умений.
+    needs: { amuletSpirit: 30 } },
 };
 const ready = (target) => !!GUIDES[target]?.weights;
 

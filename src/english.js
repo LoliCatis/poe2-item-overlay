@@ -2,7 +2,7 @@
 // Переводит разобранную вещь на английский в том виде, который понимает Path of Building.
 const LINES = require("./data/lines.json");
 const NAMES = require("./data/names.json");
-const { jewelBase } = require("./item");
+const { jewelBase, JEWEL_RU } = require("./item");
 const LONGEST = Object.keys(NAMES).sort((a, b) => b.length - a.length);
 
 // Английские строки стата: прямые и с обратным знаком («increased» и «reduced»).
@@ -27,11 +27,19 @@ function lines(mod) {
     let i = 0;
     return t.replace(/([+-]?)#/g, (_, sign) => `${!sign && i === 0 && /^#%? to /.test(t) && values[0] > 0 ? "+" : sign}${values[i++] ?? 0}`);
   });
-  return [...new Set([...all, ...all.filter((t) => /^\d/.test(t)).map((t) => `+${t}`)])];
+  return [...new Set([...all, ...all.filter((t) => /^\d/.test(t)).map((t) => `+${t}`), ...all.filter((t) => / have \d/.test(t)).map((t) => t.replace(/ have (\d)/, " have +$1"))])];
 }
 // Русское имя основы для вещей из импорта: там оно английское.
 const RU = new Map(Object.entries(NAMES).map(([ru, en]) => [en, ru]));
 const russianBase = (base) => RU.get(base) || base;
+// Имя редкой вещи игра переводит по частям, и словаря для них нет. Вместо английского имени зовём вещь по основе.
+const BASES_EN = [...RU.keys()].sort((a, b) => b.length - a.length);
+function russianName(w) {
+  // Флаконы и обереги читает flasks.js по английскому имени, их не трогаем.
+  if (!/^[\x20-\x7e]+$/.test(w.name) || /_flask$|^charm$/.test(w.slot)) return w.name;
+  const jewel = w.slot === "jewel" && jewelBase(w.base || w.name), base = jewel || (RU.has(w.base) ? w.base : BASES_EN.find((b) => w.name.includes(b)));
+  return (jewel && JEWEL_RU[jewel]) || RU.get(base) || w.name;
+}
 const english = (name) => NAMES[name] || (/[а-я]/i.test(name) ? NAMES[LONGEST.find((n) => name.includes(n))] : name) || null;
 
 // null: основу или свойство перевести не смогли, точный расчёт по такой вещи был бы враньём.
@@ -51,4 +59,4 @@ function toEnglish(item) {
   return { head, mods: item.mods.map((m) => lines(m).map((l) => l.replace(/\n/g, " "))), missed, ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
 }
 
-module.exports = { russianBase, toEnglish, lines: (m) => lines(m).map((l) => l.replace(/\n/g, " ")) };
+module.exports = { russianBase, russianName, toEnglish, lines: (m) => lines(m).map((l) => l.replace(/\n/g, " ")) };

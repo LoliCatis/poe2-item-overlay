@@ -32,9 +32,11 @@ function weakOf(item, missed) {
   return `движок не понял: «${own(item, missed).join("», «")}»${n ? `. Для умений, которые можно повторять, это до +${Math.round(n)}% урона` : ""}. Вещь может быть сильнее, чем я показываю`;
 }
 // Свойство, которого движок не понял, ненужным не называем: пользы от него просто не видно.
-function unseen(stats, item, missed) {
-  const lines = missed?.length ? own(item, missed) : [];
-  return lines.length ? stats.map((s) => (lines.includes(s.text) ? { ...s, grade: "unknown", label: "Не учтено", weight: 0 } : s)) : stats;
+// idle: свойства для того, чего у персонажа нет. Расчёту они не мешают.
+function unseen(stats, item, missed, idle) {
+  const lines = missed?.length ? own(item, missed) : [], foreign = idle?.length ? own(item, idle) : [];
+  if (!lines.length && !foreign.length) return stats;
+  return stats.map((s) => (lines.includes(s.text) ? { ...s, grade: "unknown", label: "Не учтено", weight: 0 } : foreign.includes(s.text) ? { ...s, grade: "trash", label: "Не для тебя", weight: 0 } : s));
 }
 const quickLevel = () => ({ level: "low", text: "быстрая оценка по статам, урон не посчитан" });
 
@@ -81,6 +83,7 @@ function prices(view, e, up) {
     if (x.id === "arrows" && x.from - x.to >= 1) out.push("снарядов станет меньше");
   }
   const slots = comfort(view, e).find((x) => x.id === "charms" && x.drop > 0);
+  if (view.owed?.length) out.push(...view.owed, "снятый не продавай");
   if (slots) out.push(`мест под обереги станет ${slots.to} вместо ${slots.from}`);
   const dry = now.mana?.seconds;
   if (dry != null && dry < 30 && (was.mana?.seconds == null || dry < was.mana.seconds * 0.7)) out.push(`мана при стрельбе кончится за ${dry} с`);
@@ -95,6 +98,7 @@ function contest(view, e, profile, openly = false) {
   const lost = comfort(view, e).filter((x) => x.drop > 0.5), name = (x) => x.name.toLowerCase();
   const pinned = lost.filter((x) => profile.keep?.includes(x.id));
   if (pinned.length) return `упадёт ${pinned.map(name).join(", ")}, а ты просил не терять`;
+  if (view.owed?.length && !openly) return `${view.owed.join("; ")}. Надетый не продавай`;
   const up = Math.max(e.damage || 0, e.life || 0), shot = Math.min(e.damage || 0, e.hit ?? (e.damage || 0));
   if (view.again > 0 && shot < view.again) return `расчёт не учёл повторный выстрел твоего лука (шанс ${view.again}%), точная прибавка неизвестна. Свой лук пока сохрани`;
   const gone = up < SMALL_GAIN ? losses(view, e) : [], price = openly ? [] : prices(view, e, up);
@@ -122,12 +126,19 @@ function owes(e, profile) {
   if (e?.was?.fire == null) return "";
   const later = STAGES[profile.stage]?.penalty - STAGES.farmer.penalty || 0;
   const list = Object.keys(ELEMENTS).filter((k) => e.now[k] < CAP && e.was[k] - e.now[k] >= 5);
-  return list.length ? `придётся вернуть ${list.map((k) => `${ELEMENTS[k]}: ${Math.round(e.was[k])} → ${Math.round(e.now[k])}%${later ? `, после кампании ${Math.round(e.now[k] - later)}%` : ""}`).join("; ")}` : "";
+  // Хаос игра после кампании не снимает, предела для него не ждём: важно, что от него почти ничего не осталось.
+  const chaos = e.was.chaos - e.now.chaos >= 10 && e.now.chaos < CHAOS ? `просядет хаос: ${Math.round(e.was.chaos)} → ${Math.round(e.now.chaos)}%` : "";
+  const back = list.length ? `придётся вернуть ${list.map((k) => `${RETURN[k]}: ${Math.round(e.was[k])} → ${Math.round(e.now[k])}%${later ? `, после кампании ${Math.round(e.now[k] - later)}%` : ""}`).join("; ")}` : "";
+  return [back, chaos].filter(Boolean).join("; ");
 }
+const CHAOS = 30, RETURN = { ...ELEMENTS, lightning: "молнию" };
+// Мягкие советы: слово остаётся, а оговорка нужна им даже больше, чем твёрдым.
+const MILD = new Set(["Вероятно лучше", "Предварительно интересно", "Вероятно поможет"]);
 const SOFT = { "Надень": WORDS, "Вставь": { medium: { better: "Вероятно поможет" }, low: { better: "Вероятно поможет" } } };
 function seal([label, why], { view, old, sure, profile }) {
+  const e = view?.exact, debt = owes(e, profile), told = debt ? `${why}, но ${debt}` : why;
+  if (MILD.has(label)) return { advice: [label, told], sure };
   if (!SOFT[label]) return { advice: [label, why], sure };
-  const e = view?.exact;
   if (e?.broken?.length) return { advice: ["Не надевай", `не хватит ${e.broken.join(" и ")} для остального`], sure };
   if (e && risky(view, profile)) return { advice: ["Рискованно", `живучесть −${show(e.life)}%`], sure };
   const cost = [e && contest(view, e, profile), ...(view?.costs || [])].filter(Boolean);
@@ -137,7 +148,7 @@ function seal([label, why], { view, old, sure, profile }) {
     if (old.unknown?.length) trust = { level: "medium", text: `на надетом не понял: «${old.unknown.join("», «")}». Выгода может быть меньше` };
     else if (old.rarity === "unique") trust = { level: "medium", text: "надето уникальное, его особые свойства я не сравниваю" };
   }
-  const debt = owes(e, profile), firm = debt && label === "Надень" ? "Надень с оговоркой" : label;
-  return { advice: [trust.level === "high" ? firm : SOFT[label][trust.level]?.better || "Недостаточно данных", debt ? `${why}, но ${debt}` : why], sure: trust };
+  const firm = debt && label === "Надень" ? "Надень с оговоркой" : label;
+  return { advice: [trust.level === "high" ? firm : SOFT[label][trust.level]?.better || "Недостаточно данных", told], sure: trust };
 }
 module.exports = { seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };

@@ -5,6 +5,7 @@ const { takeMod } = require("./item");
 
 const { weighBoth, gain, PLACES } = require("./exact");
 const { isFlask, adviseFlask, PLACES: FLASK_PLACES } = require("./flasks");
+const { goalOf, owed, saves } = require("./goals");
 const { applyJewel, adviseJewel } = require("./jewel");
 
 const LIMIT = 200;
@@ -50,11 +51,11 @@ const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, M
 // known: надетое, что о нём известно и как оно названо в игре.
 function applyExact(r, exact, item, profile, known) {
   const { focus, min } = profile;
-  if (item.slot === "jewel") return applyJewel(r, exact, item, focus);
+  if (item.slot === "jewel") return applyJewel(r, exact, item, focus, known);
   const shown = [r.compare, r.compare?.other, ...(exact?.error ? [] : openPlaces(item, known))].filter(Boolean);
   if (!shown.length || !exact?.places?.length || exact.error) return { ...r, sure: levelOf(item, exact) };
   const views = shown.map((old) => {
-    const v = { ...old, again: againLost(known.game(old.place), item, exact) };
+    const v = { ...old, again: againLost(known.game(old.place), item, exact), more: againLost(item, known.game(old.place), exact), owed: owed(goalOf(profile), item, known.game(old.place)) };
     const e = exact.places.find((p) => p.place === v.place);
     // Сопротивления движок знает точнее: с деревом, пределом и всем надетым.
     const resists = e?.was?.fire == null ? v.resists : ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to);
@@ -70,7 +71,7 @@ function applyExact(r, exact, item, profile, known) {
   // Второе место бывает выгоднее по числам, но не даром: говорим, почему выбрано не оно.
   if (other && gain(other.exact, focus) > gain(v.exact, focus) + 0.5) other.note = other.contest || (other.kind === "trade" ? "там выигрываешь одно, а теряешь другое" : other.kind === "breaks" ? `не хватит ${other.exact.broken.join(" и ")}` : "");
   const sure = v.unread && levelOf(item, exact).level !== "low" ? blind : levelOf(item, exact, loses ? null : v.place, known.game(v.place));
-  return { ...r, stats: unseen(r.stats, item, exact.missed), sure, compare: { ...v, other } };
+  return { ...r, stats: unseen(r.stats, item, exact.missed, exact.idle), sure, compare: { ...v, other } };
 }
 // Места, где сравнивать не с чем: свободные и те, где лежит вещь, которую не удалось разобрать.
 function openPlaces(item, { worn, full }) {
@@ -83,13 +84,21 @@ function openPlaces(item, { worn, full }) {
 const EXACT_VERDICT = { better: "better", same: "same", worse: "worse", trade: "same", breaks: "worse" };
 const EXACT_ORDER = ["better", "trade", "same", "worse", "breaks"];
 
+const digit = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
 function adviseExact(x, best, profile) {
-  const { kind, split, contest: doubt, falls, lift, free, exact: e } = x.r.compare, word = WORDS[x.r.sure.level];
+  const { kind, split, contest: doubt, falls, lift, free, owed: owes = [], exact: e } = x.r.compare, word = WORDS[x.r.sure.level];
   const behind = best && best !== x ? `есть лучше: ${best.item.name}` : "";
   if (kind === "breaks") return ["Не надевай", `не хватит ${e.broken.join(" и ")} для остального`];
+  // Обратный случай: повторный выстрел нового лука движок тоже не посчитал, поэтому худшим его не называем.
+  const loss = -Math.min(e.damage || 0, e.hit ?? 0);
+  if (["worse", "trade"].includes(kind) && x.r.compare.more > loss && loss > 0 && e.life > -1) return ["Спорная замена", `расчёт не учёл повторный выстрел нового лука, его шанс выше на ${x.r.compare.more}%. Точный урон неизвестен, сразу не выбрасывай`];
+  // Лишний снаряд почти не меняет урон по одной цели, а толпу чистит быстрее: больше своей доли он не даёт, но и молчать о нём нельзя.
+  const { arrows: had } = e.was || {}, { arrows: has } = e.now || {}, wider = had > 0 && has > had ? (has / had - 1) * 100 : 0;
+  if (["worse", "trade"].includes(kind) && loss > 0 && loss < wider && e.life > -1) return ["Спорная замена", `по одной цели ${say(e) || "урон чуть ниже"}, зато снарядов ${digit(had)} → ${digit(has)}. В толпе это до +${Math.round(wider)}% попаданий, в урон они не входят`];
   if (kind === "worse") return [word.worse, say(e)];
   // Урон и живучесть те же, а сопротивления могли измениться сильно.
   if (kind === "same" && falls.length) return [word.worse, `урон и живучесть почти те же, но станет ниже: ${falls.join(", ")}`];
+  if (kind === "same" && owes.length) return [word.worse, `урон и живучесть почти те же, но ${owes.join("; ")}`];
   if (kind === "same") return behind ? ["Не нужна", behind] : ["Норм", split || (lift ? `урон и живучесть почти те же, зато ${lift}` : free ? "место свободно, но почти ничего не даёт" : "примерно как надетая")];
   if (x.r.need) return behind ? ["Не нужна", behind] : ["Придержи", x.r.need.toLowerCase()];
   // Выживать станет заметно труднее: это уже не дело вкуса.
@@ -157,6 +166,9 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
       [advice, why] = last.advice;
       const others = othersOf(x.item);
       [advice, why] = keepFor(advice, why, others) || [advice, why];
+      // Запас для будущего билда: нужное ему свойство есть на этой вещи, а на надетой нет.
+      const spare = saves(goalOf(profile), x.item);
+      if (spare && SPARE.has(advice) && !worn.some((w) => w.slot === x.item.slot && saves(goalOf(profile), w))) [advice, why] = ["На потом", `не продавай: ${spare}`];
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Спорная замена", "Недостаточно данных"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
       return { ...x.r, sure: last.sure, others, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };

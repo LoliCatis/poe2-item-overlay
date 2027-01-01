@@ -5,7 +5,7 @@ const { passive } = require("./passives");
 const { gain, weighBoth } = require("./exact");
 const { jewelBase } = require("./item");
 const { points } = require("./words");
-const { levelOf, holes, risky } = require("./advice");
+const { levelOf, unseen, holes, risky } = require("./advice");
 
 const BETTER = ["better", "trade", "same", "worse", "breaks"];
 const near = (s) => `рядом с талантом «${passive(s.near)}»`;
@@ -33,20 +33,20 @@ function partStats(item, parts, focus) {
 }
 
 // Дополняет оценку самоцвета расчётом: в какое гнездо, что изменится и что даёт каждое свойство.
-function applyJewel(r, exact, item, focus) {
+function applyJewel(r, exact, item, focus, known) {
   const unknown = item.unknown.map((text) => ({ text, grade: "unknown", label: "Не распознал", weight: 0 }));
   if (!exact) return { ...r, stats: [...partStats(item, [], focus), ...unknown] };
   const note = exact.error ? "точно посчитать не вышло" : exact.missed.length ? `не понял свойство: ${exact.missed[0]}` : "";
-  const stats = [...partStats(item, note ? [] : exact.parts, focus), ...unknown];
+  const stats = unseen([...partStats(item, note ? [] : exact.parts, focus), ...unknown], item, null, exact.idle);
   if (note) return { ...r, stats, sure: { level: "none", text: note } };
   const total = exact.parts && stats.reduce((n, s) => n + (s.gain || 0), 0);
   const graded = exact.parts ? { grade: totalGrade(total), label: LABEL[totalGrade(total)] } : {};
   const all = exact.places.filter((p) => p.socket).map((p) => {
-    const e = { ...p, socket: undefined }, s = p.socket, free = !s.points && !s.has;
+    const e = { ...p, socket: undefined }, s = p.socket, free = !s.points && !s.has, has = (!free && known?.game(p.place)?.name) || s.has || "";
     const resists = ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to);
     const { kind, split } = weighBoth(e, focus);
-    return { place: p.place, kind, split, points: s.points, free, name: s.has || "", resists, exact: e, ...holes(e), text: "", verdict: { better: "better", worse: "worse", breaks: "worse" }[kind] || "same",
-      where: s.points ? `Гнездо ${near(s)}, до него ${points(s.points)} вместе с гнездом` : `${free ? "Пустое гнездо" : `Вместо «${s.has}»`} ${near(s)}` };
+    return { place: p.place, kind, split, points: s.points, free, name: has, resists, exact: e, ...holes(e), text: "", verdict: { better: "better", worse: "worse", breaks: "worse" }[kind] || "same",
+      where: s.points ? `Гнездо ${near(s)}, до него ${points(s.points)} вместе с гнездом` : `${free ? "Пустое гнездо" : `Вместо «${has}»`} ${near(s)}` };
   }).sort((a, b) => BETTER.indexOf(a.kind) - BETTER.indexOf(b.kind) || Math.round((gain(b.exact, focus) - gain(a.exact, focus)) * 10) || a.points - b.points || b.free - a.free || a.place.localeCompare(b.place));
   const open = all.filter((v) => !v.points), best = open[0] || all.slice().sort((a, b) => gain(b.exact, focus) / b.points - gain(a.exact, focus) / a.points)[0];
   if (!best) return { ...r, ...graded, stats, noSocket: true };

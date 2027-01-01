@@ -113,7 +113,7 @@ const warnings = (v, brief = false) => [v.weak, ...(v.exact?.warn || []).filter(
 // Ненужное собрано одним абзацем внизу, чтобы не мешало.
 const ROLL = { trash: "слабо", mid: "средне", good: "хорошо", top: "отлично" };
 function statList(stats, delta = true) {
-  const main = stats.filter((s) => s.weight || !s.ref || s.grade === "unknown"), junk = stats.filter((s) => !main.includes(s));
+  const main = stats.filter((s) => (s.weight || !s.ref || s.grade === "unknown") && s.label !== "Не для тебя"), junk = stats.filter((s) => !main.includes(s));
   const list = el("ul", "stats", null, ...main.map((s) => {
     const text = el("div", "", null, s.text);
     if (s.weight) {
@@ -127,7 +127,7 @@ function statList(stats, delta = true) {
 }
 // Обычный вид: одно свойство, одна строка и одно слово.
 function statLines(stats) {
-  const main = stats.filter((s) => s.weight || !s.ref || s.grade !== "unknown" || s.label === "Не учтено"), idle = (s) => s.ref && !s.weight && s.label === "Не нужно";
+  const main = stats.filter((s) => s.weight || !s.ref || s.grade !== "unknown" || s.label === "Не учтено"), idle = (s) => !s.weight && ["Не нужно", "Не для тебя"].includes(s.label);
   const list = main.filter((s) => !idle(s)), junk = stats.length - list.length;
   return [list.length ? el("ul", "lines", null, ...list.map((s) => el("li", s.grade, null, icon(statIcon(s.ref)), el("span", "", s.text), s.label ? el("span", "mark", markOf(s)) : null))) : null,
     junk && list.length ? el("p", "junk", `Ненужных тебе свойств: ${junk}`) : null];

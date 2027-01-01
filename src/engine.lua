@@ -89,21 +89,24 @@ local function load(name)
 	if not name:match("%.lua") then name = name .. ".lua" end
 	return assert(loadfile(name))
 end
--- Path of Building 0.28.1 считает пробивание, но не узнаёт строку «+100% Surpassing chance to Pierce a target».
--- Более новый читает её так же, как здесь. Если он её уже понял, не вмешиваемся. Файлы PoB не меняем, только память.
-local function teachPierce()
+-- Path of Building 0.28.1 считает пробивание и лишний снаряд, но не узнаёт строки «+100% Surpassing chance to Pierce a target»
+-- и «Bow Attacks have +50% Surpassing chance to fire an additional Projectile». Ту же строку без «Bow Attacks have» он понимает.
+-- Если он их уже понял, не вмешиваемся. Файлы PoB не меняем, только память.
+local function teachLines()
 	local parseMod = modLib.parseMod
 	function modLib.parseMod(line, ...)
 		local mods, extra = parseMod(line, ...)
 		local chance = type(line) == "string" and line:lower():match("^%+?(%d+)%% surpassing chance to pierce a target$")
 		if chance and extra and extra:match("%S") then return { modLib.createMod("PierceChance", "BASE", tonumber(chance)) } end
+		local shot = type(line) == "string" and line:lower():match("^bow attacks have %+?(%d+)%% surpassing chance to fire an additional projectile$")
+		if shot and extra and extra:match("%S") then return { modLib.createMod("SurpassingProjectileChance", "BASE", tonumber(shot), "", ModFlag.Bow) } end
 		return mods, extra
 	end
 end
 function LoadModule(name, ...)
 	if name ~= "Modules/ModTools" then return load(name)(...) end
 	load(name)(...)
-	teachPierce() -- сразу, иначе таланты дерева прочитаются без неё
+	teachLines() -- сразу, иначе таланты дерева прочитаются без неё
 end
 function PCall(func, ...)
 	local ret = { pcall(func, ...) }
@@ -138,14 +141,31 @@ local function understood(line)
 	local mods, extra = modLib.parseMod(line)
 	return mods and not (extra and extra:match("%S"))
 end
+-- Свойство для того, чего у персонажа нет: без приспешников их сопротивление ничего не даёт.
+-- absent: слова, которых нет ни в умениях персонажа, ни в его дереве, ни на надетом. Проверяем только непонятые строки.
+local WORDS = { "minion", "sand disk", "fissure", "impale", "banner", "shade", "parry", "fragment", "hazard", "offering", "ambush" }
+local absent = {}
+local function foreign(line)
+	local low = line:lower()
+	for _, word in ipairs(absent) do if low:find(word, 1, true) then return true end end
+	return false
+end
+-- Вещь, которая сама даёт умение или переносит бонусы приспешников на тебя, проверять так нельзя.
+local function plainItem(source)
+	for _, options in ipairs(source.mods) do
+		local low = options[1]:lower()
+		if low:find("grants skill", 1, true) or low:find("trigger", 1, true) or low:find("also affect you", 1, true) then return false end
+	end
+	return true
+end
 local function makeItem(source)
-	local lines, unknown = { unpack(source.head) }, {}
+	local lines, unknown, idle, plain = { unpack(source.head) }, {}, {}, plainItem(source)
 	for _, options in ipairs(source.mods) do
 		local found
 		for _, line in ipairs(options) do
 			if understood(line) then found = line break end
 		end
-		if found then lines[#lines + 1] = found else unknown[#unknown + 1] = options[1] end
+		if found then lines[#lines + 1] = found elseif plain and foreign(options[1]) then idle[#idle + 1] = options[1] else unknown[#unknown + 1] = options[1] end
 	end
 	local item = new("Item"):Item(table.concat(lines, "\n"))
 	if not item.base then error("PoB не знает основу этой вещи", 0) end
@@ -159,7 +179,7 @@ local function makeItem(source)
 	-- PoB поднимает качество до предела, а сравнивать надо вещь такой, какая она сейчас.
 	if item.base.quality and source.quality then item.quality = source.quality end
 	item:BuildModList()
-	return item, unknown
+	return item, unknown, idle
 end
 -- Что получилось у самой вещи: сверяем с числами, которые написала игра.
 local function own(item)
@@ -338,6 +358,40 @@ local function giveRewards(list)
 	return given
 end
 
+-- Всё, что написано об умениях персонажа, его дереве и надетом. Чего здесь нет совсем, того у него нет.
+local function findAbsent()
+	local text = {}
+	local function add(x) if type(x) == "string" then text[#text + 1] = x:lower():gsub("_", " ") end end
+	local kinds = {}
+	for name, id in pairs(SkillType) do kinds[id] = name end
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		for _, gem in ipairs(group.gemList or {}) do
+			local e = gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect
+			add(gem.nameSpec)
+			if e then
+				add(e.name) add(e.description)
+				for id in pairs(e.skillTypes or {}) do add(kinds[id]) end
+				for _, set in ipairs(e.statSets or {}) do
+					add(set.label)
+					for _, s in ipairs(set.constantStats or {}) do add(s[1]) end
+					for _, s in ipairs(set.stats or {}) do add(s) end
+				end
+			end
+		end
+	end
+	for _, node in pairs(build.spec.nodes) do if node.alloc then for _, line in ipairs(node.sd or {}) do add(line) end end end
+	for _, slot in pairs(build.itemsTab.slots) do
+		local item = build.itemsTab.items[slot.selItemId]
+		for _, list in ipairs(item and { "implicitModLines", "explicitModLines", "runeModLines", "enchantModLines" } or {}) do
+			-- Само непонятое свойство надетой вещи нужным его не делает, а вот умение от неё делает.
+			for _, m in ipairs(item[list] or {}) do if m.line:lower():find("grants skill", 1, true) or m.line:lower():find("also affect you", 1, true) or m.line:lower():find("trigger", 1, true) then add(m.line) end end
+		end
+	end
+	local all, out = table.concat(text, "\n"), {}
+	for _, word in ipairs(WORDS) do if not all:find(word, 1, true) then out[#out + 1] = word end end
+	return out
+end
+
 local commands = {}
 -- Разобранные вещи для комплектов: одна и та же встречается в сотнях, держим её до следующей загрузки персонажа.
 local kept = {}
@@ -384,6 +438,7 @@ function commands.load(q)
 	local skill = pick_ and pick_.name
 	if pick_ then build.mainSocketGroup = pick_.group end
 	local unknown = {}
+	absent = {}
 	for slot, source in pairs(q.worn or {}) do
 		local item, missed = makeItem(source)
 		build.itemsTab:AddItem(item, true)
@@ -402,6 +457,12 @@ function commands.load(q)
 			end
 			unknown[name] = missed
 		end
+	end
+	absent = findAbsent()
+	for name, list in pairs(unknown) do
+		local left = {}
+		for _, line in ipairs(list) do if not foreign(line) then left[#left + 1] = line end end
+		unknown[name] = left
 	end
 	for _, name in ipairs({ "Weapon 1", "Weapon 2" }) do unknown[name] = unknown[spot(name)] end
 	kept = {}
@@ -426,7 +487,7 @@ function commands.load(q)
 	local main = env and env.player and env.player.mainSkill
 	local repeats = nil
 	if main and main.skillTypes then repeats = main.skillTypes[SkillType.Barrageable] and true or false end
-	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given }
+	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, absent = absent }
 end
 -- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
 local REACH = 7
@@ -461,13 +522,13 @@ local function socketsFor(item)
 	return slots, out
 end
 function commands.swap(q)
-	local item, unknown = makeItem(q.item)
+	local item, unknown, idle = makeItem(q.item)
 	local out, sockets = {}, nil
 	if not q.slots then q.slots, sockets = socketsFor(item) end
 	local list = {}
 	for i, slot in ipairs(q.slots) do list[i] = { repSlotName = spot(slot), repItem = item, addNodes = pathOf(slot) } end
 	for i, o in ipairs(measure(list)) do out[q.slots[i]] = o end
-	return { base = now, slots = out, sockets = sockets, own = own(item), unknown = unknown }
+	return { base = now, slots = out, sockets = sockets, own = own(item), unknown = unknown, idle = idle }
 end
 
 -- Дерево. Крупные таланты рядом с взятыми и сами взятые. Считаем их потом порциями, чтобы не задерживать вещи.

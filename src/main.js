@@ -7,7 +7,7 @@ const { judge, inspect, sameItem } = require("./judge");
 const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active } = require("./wear");
 const { remember, clean, rank } = require("./seen");
 const { createExact, findEngine, gain } = require("./exact");
-const { toEnglish } = require("./english");
+const { toEnglish, russianName } = require("./english");
 const { isFlask, charmHint } = require("./flasks");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
@@ -19,6 +19,7 @@ const { adviseGems } = require("./gems");
 const { readLoot, judgeLoot } = require("./loot");
 const { SPOTS, spotOf, cleanPin } = require("./spot");
 const { wornView } = require("./worn");
+const { goalOf } = require("./goals");
 const { rewards, cleanTold, forEngine } = require("./rewards");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
@@ -185,7 +186,7 @@ function refreshBuild() {
   if (state !== lastState) { lastState = state; pushCharacter(); }
 }
 function current() {
-  const out = { ...profile, worth };
+  const out = { ...profile, worth, mainSkill: exact.state().skill };
   if (build && !profile.manual) {
     // Движок уже посчитал персонажа со всеми отметками. Пока он считает, прикидываем сами.
     const e = exact.state().base;
@@ -219,7 +220,7 @@ const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
 // Имена в билде английские. Если вещь уже смотрели в игре, показываем её русское имя.
 // Русские названия уникальных вещей и камней известны заранее.
 const gem = (name) => GEMS[name] || name;
-const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, name: seen.find((s) => sameItem(s.item, w))?.item.name || (w.rarity === "unique" && UNIQUES[w.pobName || w.name]) || w.name }));
+const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, name: seen.find((s) => sameItem(s.item, w))?.item.name || (w.rarity === "unique" && UNIQUES[w.pobName || w.name]) || russianName(w) }));
 
 // Какой билд стоит за советом. Своих важностей у этапа может не быть, и об этом говорим прямо.
 function guide() {
@@ -278,7 +279,7 @@ function character() {
     rewards: build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], used: exact.state().used }) : null,
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
-    worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place], inSet(w.place))), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
+    worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place], inSet(w.place), goalOf(p))), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
       detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), gems: adviseGems(exact.gems(), profile.keep),
   };
@@ -501,7 +502,7 @@ function draw(item) {
   show({ ...result, potential: result.error ? null : upgrade(item, result, place), source: item }, shownAt);
 }
 // Надетая вещь: та же оценка и тот же совет, что в окне.
-const wornCard = (on, item, rivals) => wornView(item, on.place, judge(item, current(), [on]), rivals, exact.state().wornMissed?.[on.place], inSet(on.place));
+const wornCard = (on, item, rivals) => wornView(item, on.place, judge(item, current(), [on]), rivals, exact.state().wornMissed?.[on.place], inSet(on.place), goalOf(current()));
 // На что это место меняется в посчитанном комплекте.
 const inSet = (place) => setsShown()?.list?.flatMap((s) => s.items).find((i) => i.place === place)?.name;
 // Строка о том, стоит ли вкладываться. Точные числа приходят чуть позже и обновляют карточку.

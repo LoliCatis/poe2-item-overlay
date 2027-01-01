@@ -76,7 +76,9 @@ const PART = { Beam: "Луч" };
 function damageNote({ damage, detail, skillName }) {
   const d = detail || {}, name = skillName || "главное умение", beam = d.parts?.find((p) => PART[p.name]);
   const line = (title, n, text) => el("div", "", null, el("span", "", title), el("b", "", number(n)), el("small", "", text));
+  const apart = d.sheet && d.effects?.length && damage > d.sheet * 1.2;
   return el("div", "damage", null,
+    apart ? el("p", "", `Оба числа верные. Окно игры показывает один обычный выстрел, ${number(d.sheet)}. ${number(damage)} выходит, когда одновременно действуют временные эффекты из списка ниже, в окне игры их нет.`) : null,
     d.sheet ? line("Обычный выстрел, урон в секунду", d.sheet, `${name}. Это число сверяй с окном умения в игре`) : null,
     line(d.effects?.length ? "Со всеми эффектами, урон в секунду" : "Урон в секунду", damage, `${d.effects?.length ? `Потолок, когда сработало всё: ${d.effects.map((e) => `«${e.name}» ${percent(e.more)}`).join(", ")}. ` : `${name}. `}Обычный враг в 4 метрах`),
     beam ? line(`${PART[beam.name]}, урон за выстрел`, beam.hit, `Бьёт ${beam.chain ? `ещё до ${beam.chain} целей` : "другие цели"}, в урон выше не входит`) : null);

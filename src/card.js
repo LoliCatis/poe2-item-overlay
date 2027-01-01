@@ -32,7 +32,7 @@ function answer(r, c) {
   }
   if (e && c.again && r.advice.label === "Спорная замена" && /повторный выстрел/.test(r.advice.why)) return { ...r.advice, why: "Точная прибавка неизвестна. Свой лук пока сохрани" };
   // Проценты показаны ниже крупно, под решением остаётся сама оговорка.
-  const debt = e && r.advice.why.split(/, но (?=придётся вернуть)/)[1];
+  const debt = e && r.advice.why.split(/, но (?=придётся вернуть|просядет хаос)/)[1];
   if (debt) return { ...r.advice, why: debt };
   const instead = c?.exact && c.name ? `${r.slot === "jewel" ? "Вместо" : "Вместо надетого:"} «${c.name}»` : c?.exact && c.where || "";
   return bare && instead ? { ...r.advice, why: instead } : r.advice;
@@ -54,7 +54,7 @@ function compareBlock(c, full, why) {
   return real.length ? el("div", "block", null, ...real) : null;
 }
 // Три самых заметных перемены. Особые свойства, которые пропадут, сверх них, а остаток назван плюсами и минусами.
-const MATTERS = { "Здоровье": 0.15, "Мана": 0.05, "Дух": 0.5, "Урон по боссу": 1, "Мана при стрельбе": 3, "Шанс уклониться": 1.5, "Огонь": 1, "Холод": 1, "Молния": 1, "Хаос": 0.4, "Атак в секунду": 300, "Здоровье за убийство": 0.3, "Скорость атаки": 2, "Скорость бега": 3, "Число снарядов": 50, "Пробивание целей": 0.3, "Бонус к уровню камней": 15, "Места под обереги": 20, "Редкость находок": 0.3 };
+const MATTERS = { "Здоровье": 0.15, "Мана": 0.05, "Дух": 0.5, "Урон по боссу": 1, "Мана при стрельбе": 3, "Шанс уклониться": 1.5, "Огонь": 1.5, "Холод": 1.5, "Молния": 1.5, "Хаос": 1, "Атак в секунду": 300, "Здоровье за убийство": 0.3, "Скорость атаки": 2, "Скорость бега": 3, "Число снарядов": 50, "Пробивание целей": 0.3, "Бонус к уровню камней": 15, "Места под обереги": 20, "Редкость находок": 0.3 };
 function shortChanges(c) {
   // Урон по боссу отдельно, только если он меняется иначе, чем обычный.
   const rows = changes(c).filter((r) => r.name !== "Урон по боссу" || Math.abs(r.good - (c.exact?.damage || 0)) >= 2), size = (r) => Math.abs(r.good) * (MATTERS[r.name] ?? 0.5);
@@ -101,7 +101,8 @@ function drawCard(card, r) {
   if (r.worn === "new") add(a, el("div", "block", r.left && r.instead && !r.both ? `Снял «${r.left}»? Нажми ${r.wearKey} и на «${r.instead}»` : "Отменить можно в окне «Мой персонаж»"));
   if (r.need && !r.worn && r.advice?.why !== r.need.toLowerCase()) add(a, el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
   if (c) add(a, compareBlock(c, full, said.why), c.other && otherBlock(c.other));
-  if (r.facts?.length && (full || (r.loot && !r.stats.length))) add(a, factList(r));
+  // У валюты и карт пояснение предупреждает: сфера дорогая, свойство случайное, монстры сильнее тебя. Его не прячем.
+  if (r.facts?.length && (full || r.loot)) add(a, factList(r));
   if (r.strip) add(b, statStrip(r.stats));
   else if ((full && !r.meters) || r.loot) add(b, ...statList(r.loot && !full ? danger(r.stats) : r.stats, !r.mine));
   // В коротком виде статы видны там, где сравнивать не с чем: у надетой, у флакона и без точного расчёта.
