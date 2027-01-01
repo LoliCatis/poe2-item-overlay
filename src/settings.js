@@ -377,7 +377,7 @@ function drawRunes(c) {
   tiers.addEventListener("change", (e) => save({ runeTier: e.target.value }));
   const focused = document.activeElement?.id === "runeTier";
   const holes = plate("Пустые гнёзда", open.length ? el("ul", "talents rewards", null, ...open.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", placeName(x.slot, x.place)), el("span", "bonus", x.empty === 1 ? "1 пустое" : `${x.empty} пустых`)), el("small", "", x.name)))) : el("p", "", unknown.length || unread.length ? "На остальном надетом пустых гнёзд нет." : "На надетом пустых гнёзд не вижу."),
-    altered.length ? el("p", "warn", `Руны изменились: ${quote(altered)}. Нажми на этих вещах ${c.profile.wearKey}, иначе числа ниже посчитаны без новых рун.`) : null,
+    altered.length ? el("p", "warn", `Руны изменились: ${quote(altered)}. Нажми на этих вещах ${c.profile.wearKey}, пока что всё посчитано без новых рун.`) : null,
     unread.length ? el("p", "warn", `Не знаю, сколько пустых гнёзд: ${quote(unread)}. Игра записала их незнакомо, проверь по самой вещи.`) : null,
     unknown.length ? el("p", "warn", `Не знаю, сколько гнёзд: ${quote(unknown)}. Нажми на этих вещах ${c.profile.hotkey}, и я их увижу.`) : null,
     el("p", "", `Добавил гнездо или вставил руну? Нажми на вещи ${c.profile.wearKey}.`), el("label", "", "Какие руны считать", tiers));
