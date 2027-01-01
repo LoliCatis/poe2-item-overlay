@@ -1,6 +1,6 @@
 "use strict";
 // Надетые вещи, которые игрок отметил сам, без Path of Building.
-const { inspect, resistsOf, sameItem } = require("./judge");
+const { judge, resistsOf, sameItem } = require("./judge");
 
 const PLACES = {
   bow: ["Weapon 1"], quiver: ["Weapon 2"], helmet: ["Helmet"], body_armour: ["Body Armour"], gloves: ["Gloves"],
@@ -19,10 +19,10 @@ function mergeWorn(build, marks) {
   return [...build.filter((w) => !taken.has(w.place)), ...mine.map(([place, m]) => ({ ...m.item, place }))];
 }
 
-// Куда надеть: свободное место, а если заняты оба кольца, то вместо слабого.
+// Куда надеть: свободное место, а если заняты оба кольца, то вместо того, которое советовала карточка.
 function placeFor(item, worn, profile) {
   const places = PLACES[item.slot] || [];
-  return places.find((p) => !at(worn, p)) || inspect(worn.filter((w) => places.includes(w.place)), profile)[0]?.place || null;
+  return places.find((p) => !at(worn, p)) || (places.length && judge(item, profile, worn).compare?.place) || null;
 }
 
 function mark(marks, item, build, profile) {

@@ -35,6 +35,9 @@ function cleanProfile(raw) {
   if (raw && HOTKEYS.includes(raw.wearKey)) out.wearKey = raw.wearKey;
   if (out.wearKey === out.hotkey) out.wearKey = HOTKEYS.find((k) => k !== out.hotkey && k >= "F5") || "F5";
   out.saveUnknown = raw?.saveUnknown === true;
+  // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
+  const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
+  out.numbersAt = Number.isFinite(raw?.numbersAt) ? raw.numbersAt : untouched ? DEFAULT_PROFILE.numbersAt : 0;
   out.manual = raw?.manual === true;
   for (const key of ["pobFile", "pobFolder"]) out[key] = typeof raw?.[key] === "string" ? raw[key] : "";
   const bow = raw?.bow;
@@ -106,6 +109,16 @@ function current() {
   }
   return out;
 }
+// Совет не точнее данных, поэтому карточка и окно всегда говорят, откуда они и насколько свежие.
+const STALE = 3 * 24 * 3600e3;
+function freshness() {
+  const fromBuild = build && !profile.manual;
+  const time = fromBuild ? build.time : profile.numbersAt;
+  const day = time && new Date(time).toLocaleDateString("ru", { day: "numeric", month: "long" });
+  const old = !time || Date.now() - time > STALE;
+  const what = fromBuild ? `Персонаж из Path of Building от ${day}` : day ? `Цифры вписаны вручную ${day}` : "Цифры персонажа не сверены с игрой";
+  return { old, text: old && time ? `${what}. Могли устареть, сверь с игрой` : what };
+}
 const resists = ({ fire, cold, lightning, chaos }) => ({ fire, cold, lightning, chaos });
 
 // Урон своего лука в файле PoB не записан: помним его с последней проверки в игре.
@@ -116,7 +129,7 @@ function character() {
   const p = current();
   return {
     profile, now: p, hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
-    emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
+    fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, life: build.life, mana: build.mana, spirit: build.spirit, evade: build.evade },
     worn: inspect(worn(), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, worn(), !!build), latest,
   };
@@ -134,7 +147,7 @@ function wear(item) {
   if (!r) return false;
   const byHand = !build || profile.manual;
   setMarks(r.marks, byHand && r.old ? swap(resists(profile), r.old, item) : null);
-  return true;
+  return r;
 }
 function unwear(place) {
   const r = unmark(marks, place);
@@ -234,13 +247,13 @@ function judgeItem(item) {
     result.advice = rank(next, current(), worn(), !!build).find((x) => x.id === id)?.advice;
     if (result.advice) { latest = id; setSeen(next); } else pushCharacter();
   }
-  show(result.compare?.text === "Это сейчас на тебе" || result.error ? result : { ...result, wearKey: profile.wearKey });
+  show(result.compare?.text === "Это сейчас на тебе" || result.error ? result : { ...result, wearKey: profile.wearKey, fresh: freshness() });
 }
 function wearItem(item) {
   const result = judge(item, current(), worn());
   if (result.error) return show(result);
   const done = wear(item);
-  show({ ...judge(item, current(), worn()), worn: done ? "new" : "already" });
+  show({ ...judge(item, current(), worn()), worn: done ? "new" : "already", instead: done && done.old?.name });
 }
 
 function disarm() {
@@ -281,7 +294,9 @@ ipcMain.handle("character", () => character());
 ipcMain.handle("save", (_, raw) => {
   disarm();
   failed.clear();
-  profile = cleanProfile({ ...profile, ...raw });
+  // Сохранил цифры, значит сверил их.
+  const checked = raw && Object.keys(LIMITS).some((k) => k in raw) ? { numbersAt: Date.now() } : null;
+  profile = cleanProfile({ ...profile, ...raw, ...checked });
   const r = store();
   refreshBuild();
   pushCharacter();

@@ -54,3 +54,17 @@ test("второй комплект оружия берём, когда он в�
   const active = other.replace(/<ItemSet\b([^>]*)>/, (_, a) => `<ItemSet${a.replace(/ weaponSet="\d"/, "")} weaponSet="2">`);
   assert.equal(parseBuild(active).worn.find((w) => w.slot === "bow").place, "Weapon 1");
 });
+test("кольцо сравнивается с обоими, первым идёт выгодный обмен", () => {
+  const r = (name, place, ...m) => ({ ...ru("Кольца", "Редкий", [name, "Кольцо"], ...m), place });
+  const weak = r("Слабое", "Ring 1", "+10% к сопротивлению огню"), good = r("Сильное", "Ring 2", "+35% к сопротивлению холоду", "+100 к максимуму здоровья");
+  const c = judge(ru("Кольца", "Редкий", ["Новое", "Кольцо"], "+30% к сопротивлению молнии"), P, [good, weak]).compare;
+  assert.deepEqual([c.name, c.verdict, c.other.name, c.other.verdict], ["Слабое", "better", "Сильное", "worse"]);
+  assert.deepEqual(c.other.resists.map((x) => [x.key, x.to]), [["cold", -11], ["lightning", 71]]);
+  assert.equal(judge(ru("Пояса", "Редкий", ["А", "Пояс"], "+50 к максимуму здоровья"), P, [good, weak]).compare, null);
+});
+test("требование считаем без ловкости снятой вещи", () => {
+  const old = { ...ru("Обувь", "Редкий", ["Старые", "Сапоги"], "+20 к ловкости"), place: "Boots" };
+  const next = { ...ru("Обувь", "Редкий", ["Новые", "Сапоги"], "+90 к максимуму здоровья"), requires: { level: 1, str: 0, dex: 110, int: 0 } };
+  assert.equal(judge(next, P).need, "");
+  assert.match(judge(next, P, [old]).need, /110 ловкости, а без снятой вещи останется 102/);
+});

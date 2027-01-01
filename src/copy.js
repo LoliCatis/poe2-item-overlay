@@ -22,6 +22,8 @@ async function copyItem({ active, press, stamp, hasText, read, sleep }) {
     if (now !== last) { last = now; calm = 0; log.changes++; continue; }
     calm += STEP;
     if (now === first || calm < SETTLE || !hasText()) continue;
+    // Игрок успел уйти в другую программу: в буфере может быть уже её текст, не читаем.
+    if (!active()) return { text: "", reason: "away", log };
     log.reads++;
     try { text = (await read()) || ""; } catch { text = ""; }
   }

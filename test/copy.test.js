@@ -59,6 +59,13 @@ test("русский лук со скриншота разбирается це�
   assert.equal(judge(item, DEFAULT_PROFILE).dps, "DPS 205");
 });
 
+test("ушёл в другое окно, пока ждали: буфер не читаем", async () => {
+  const f = fake([[20, bow]]);
+  let checks = 0;
+  const r = await copyItem({ ...f, active: () => checks++ === 0 });
+  assert.deepEqual([r.reason, r.text, r.log.reads, f.presses()], ["away", "", 0, 1]);
+});
+
 const sample = parseBuild(fs.readFileSync(path.join(__dirname, "pob-sample.xml"), "utf8"));
 test("пустой билд персонажем не считается, даже выбранный", () => {
   const builds = { new: { ...sample, name: "Unnamed build", level: 1, worn: [], imported: false }, me: { ...sample, name: "me", imported: true } };

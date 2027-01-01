@@ -107,9 +107,10 @@ function draw(c) {
   const when = b && new Date(b.time).toLocaleString("ru", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   $("from").textContent = [auto && b.className, `${c.now.level} уровень`].filter(Boolean).join(", ");
   $("source").textContent = [
-    auto ? `Цифры из Path of Building от ${when}` : "Цифры вписаны вручную",
+    c.fresh.text,
     b && (auto ? "" : `вещи из Path of Building от ${when}`), b?.setTitle && `комплект «${b.setTitle}»`,
     c.marked.length && `отмечено в игре: ${c.marked.length}`].filter(Boolean).join(", ");
+  $("source").className = c.fresh.old ? "old" : "";
   $("toggle").hidden = !picked;
   $("toggle").textContent = settingsOpen ? "К вещам" : "Настройки";
 

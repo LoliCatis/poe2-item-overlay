@@ -57,6 +57,11 @@ function resistsOf(item) {
   const sums = sumMods(item.mods);
   return Object.fromEntries(Object.entries(RESISTS).map(([key, [, ...refs]]) => [key, given(sums, refs)]));
 }
+const ATTRIBUTES = {
+  str: ["# to Strength", "# to all Attributes", "# to Strength and Dexterity", "# to Strength and Intelligence"],
+  dex: ["# to Dexterity", "# to all Attributes", "# to Strength and Dexterity", "# to Dexterity and Intelligence"],
+  int: ["# to Intelligence", "# to all Attributes", "# to Strength and Intelligence", "# to Dexterity and Intelligence"],
+};
 const given = (sums, refs) => refs.reduce((n, ref) => n + (sums.get(ref)?.value || 0), 0);
 
 // Балл вещи: набранные очки против трёх лучших префиксов и трёх суффиксов слота.
@@ -90,29 +95,47 @@ function sameItem(a, b) {
   return x.size === y.size && [...x].every(([ref, s]) => y.has(ref) && Math.abs(s.value - y.get(ref).value) <= 0.5);
 }
 
-// Сравнение с надетым. Из колец берём то, которое слабее: менять будешь его.
+// Персонаж без этой вещи: её сопротивления и характеристики уже не считаются.
+function without(sums, profile) {
+  const bare = { ...profile };
+  for (const [key, [, ...refs]] of Object.entries(RESISTS)) bare[key] = profile[key] - given(sums, refs);
+  for (const [key, refs] of Object.entries(ATTRIBUTES)) bare[key] = profile[key] - given(sums, refs);
+  return bare;
+}
+
+// Сравнение с каждой надетой вещью этого слота. Первой идёт та, которую выгоднее сменить.
 function versus(item, sums, profile, worn) {
-  const options = worn.filter((w) => w.slot === item.slot).map((w) => {
+  const unique = (x) => x.rarity === "unique";
+  return worn.filter((w) => w.slot === item.slot).map((w) => {
     const old = sumMods(w.mods);
     // Сопротивления персонажа уже включают надетую вещь, поэтому сначала снимаем её.
-    const bare = { ...profile };
-    for (const [key, [, ...refs]] of Object.entries(RESISTS)) bare[key] = profile[key] - given(old, refs);
-    return { w, old, bare, before: rate(w, old, bare).score };
-  }).sort((a, b) => a.before - b.before);
-  if (!options.length) return null;
-  const mine = worn.find((w) => sameItem(w, item));
-  if (mine) return { same: true };
-  const { w, old, bare, before } = options[0];
-  const weights = weightsFor(item.slot, bare);
-  const diff = new Map();
-  for (const [ref, s] of sums) diff.set(ref, s.value - (old.get(ref)?.value || 0));
-  const lost = [...old.values()].filter((s) => !sums.has(s.ref) && weights[s.ref])
-    .sort((a, b) => weights[b.ref] - weights[a.ref]).map((s) => russian(s.ref, s.values));
-  const resists = Object.entries(RESISTS).map(([key, [name, ...refs]]) => {
-    const from = profile[key], to = Math.round(bare[key] + given(sums, refs));
-    return { key, name, from, to };
-  }).filter((r) => r.from !== r.to);
-  return { name: w.name, unique: w.rarity === "unique", before, bare, diff, lost, resists, worn: w };
+    const bare = without(old, profile);
+    const weights = weightsFor(item.slot, bare);
+    const now = rate(item, sums, bare), before = rate(w, old, bare).score;
+    const diff = new Map();
+    for (const [ref, s] of sums) diff.set(ref, s.value - (old.get(ref)?.value || 0));
+    const lost = [...old.values()].filter((s) => !sums.has(s.ref) && weights[s.ref])
+      .sort((x, y) => weights[y.ref] - weights[x.ref]).map((s) => russian(s.ref, s.values));
+    const resists = Object.entries(RESISTS).map(([key, [name, ...refs]]) => {
+      const from = profile[key], to = Math.round(bare[key] + given(sums, refs));
+      return { key, name, from, to };
+    }).filter((r) => r.from !== r.to);
+    return { worn: w, bare, now, before, gain: now.score - before, diff, view: { name: w.name, place: w.place, lost, resists, ...words(item, w, now.score, before, unique(item) || unique(w)) } };
+  }).sort((x, y) => (unique(x.worn) - unique(y.worn)) || y.gain - x.gain || x.before - y.before);
+}
+function words(item, w, score, before, unique) {
+  if (unique) return { verdict: "same", text: `Надето: ${w.name}` };
+  const dps = bowDps(item), mine = dps && bowDps(w);
+  // У лука главное урон, поэтому при известном DPS сравниваем по нему.
+  if (mine) {
+    const gain = dps / mine - 1;
+    return { verdict: gain >= 0.03 ? "better" : gain <= -0.03 ? "worse" : "same",
+      text: `${gain >= 0.03 ? "Лучше надетого" : gain <= -0.03 ? "Хуже надетого" : "Примерно как надетый"}: DPS ${dps} против ${mine}` };
+  }
+  if (dps) return { verdict: "same", text: `По статам ${score} против ${before}`, unsure: "сначала отметь свой лук надетым, чтобы сравнить DPS" };
+  const d = score - before;
+  return { verdict: d >= 3 ? "better" : d <= -3 ? "worse" : "same",
+    text: `${d >= 8 ? "Лучше надетой" : d >= 3 ? "Немного лучше надетой" : d <= -8 ? "Хуже надетой" : d <= -3 ? "Немного хуже надетой" : "Примерно как надетая"}: ${score} против ${before}` };
 }
 
 function judge(item, profile, worn = []) {
@@ -121,8 +144,10 @@ function judge(item, profile, worn = []) {
   if (item.unidentified) return { error: "Сначала опознай вещь", name: item.name, base: item.base };
 
   const sums = sumMods(item.mods);
-  const cmp = versus(item, sums, profile, worn);
-  const r = rate(item, sums, cmp?.bare || profile);
+  const mine = worn.some((w) => sameItem(w, item));
+  const options = mine ? [] : versus(item, sums, profile, worn);
+  const cmp = options[0];
+  const r = cmp?.now || rate(item, sums, mine ? without(sums, profile) : profile);
 
   const stats = r.rows.map(({ s, weight, top, quality, grade }) => ({
     text: s.count > 1 ? russian(s.ref, s.values) : s.text,
@@ -137,46 +162,24 @@ function judge(item, profile, worn = []) {
 
   const notes = [];
   const q = item.requires;
+  const have = cmp?.bare || profile;
+  const short = (key, name) => q[key] > have[key] && `${q[key]} ${name}${q[key] > profile[key] ? "" : `, а без снятой вещи останется ${have[key]}`}`;
   const miss = [
     q.level > profile.level && `${q.level} уровень`,
-    q.str > profile.str && `${q.str} силы`,
-    q.dex > profile.dex && `${q.dex} ловкости`,
-    q.int > profile.int && `${q.int} интеллекта`,
+    short("str", "силы"), short("dex", "ловкости"), short("int", "интеллекта"),
   ].filter(Boolean);
   const need = miss.length ? `Пока не наденешь, требуется ${miss.join(", ")}` : "";
   if (r.slow) notes.push("Нет скорости передвижения");
 
-  let dpsText = "";
   const dps = bowDps(item);
-  if (dps) {
-    const old = cmp?.worn && bowDps(cmp.worn);
-    if (!old) dpsText = `DPS ${dps}`;
-  }
+  const dpsText = dps && !(cmp && bowDps(cmp.worn)) ? `DPS ${dps}` : "";
 
   const unique = item.rarity === "unique";
   if (unique) notes.push("Уникальная вещь: её особые свойства считай сам");
   let compare = null;
-  if (cmp?.same) compare = { verdict: "same", text: "Это сейчас на тебе" };
-  else if (cmp && (unique || cmp.unique)) compare = { verdict: "same", text: `Надето: ${cmp.name}`, lost: cmp.lost, resists: cmp.resists };
-  else if (cmp) {
-    const d = r.score - cmp.before;
-    compare = {
-      verdict: d >= 3 ? "better" : d <= -3 ? "worse" : "same",
-      text: `${d >= 8 ? "Лучше надетой" : d >= 3 ? "Немного лучше надетой" : d <= -8 ? "Хуже надетой" : d <= -3 ? "Немного хуже надетой" : "Примерно как надетая"}: ${r.score} против ${cmp.before}`,
-      name: cmp.name, lost: cmp.lost, resists: cmp.resists,
-    };
-    // У лука главное урон, поэтому при известном DPS сравниваем по нему.
-    const mine = dps && bowDps(cmp.worn);
-    if (mine) {
-      const gain = dps / mine - 1;
-      compare.verdict = gain >= 0.03 ? "better" : gain <= -0.03 ? "worse" : "same";
-      compare.text = `${gain >= 0.03 ? "Лучше надетого" : gain <= -0.03 ? "Хуже надетого" : "Примерно как надетый"}: DPS ${dps} против ${mine}`;
-    } else if (dps) {
-      compare.unsure = "сначала нажми клавишу на своём луке, чтобы сравнить DPS";
-      compare.verdict = "same";
-      compare.text = `По статам ${r.score} против ${cmp.before}`;
-    }
-  }
+  if (mine) compare = { verdict: "same", text: "Это сейчас на тебе" };
+  // Второе кольцо показываем рядом: что будет, если сменить его.
+  else if (cmp) compare = { ...cmp.view, other: options[1]?.view || null };
   return {
     name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, dpsValue: dps, need, notes, stats, compare,
     score: unique ? null : r.score,
@@ -199,7 +202,8 @@ function versusText(diff, value) {
 // Надетые вещи для окна персонажа, слабые сверху.
 function inspect(worn, profile) {
   return worn.map((w) => {
-    const r = judge(w, profile);
+    // Надетую вещь судим так же, как новую: по тому, что она закрывает.
+    const r = judge(w, profile, [w]);
     return {
       place: w.place, slot: w.slot, name: w.name, base: w.base, score: r.score, grade: r.grade, label: r.label,
       stats: (r.stats || []).map((s) => {
