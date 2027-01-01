@@ -71,6 +71,16 @@ function drawDoll(c) {
   if (order.length) $("doll").after(Object.assign(el("p", "legend", "Цифры показывают, что менять в первую очередь."), { id: "legend" }));
   if (focused) $("doll").querySelector(`[data-place=${focused}]`)?.focus();
 }
+// Что входит в урон: число из окна умения в игре, потолок со всеми эффектами и отдельная часть, которую с ним не складываем.
+const PART = { Beam: "Луч" };
+function damageNote({ damage, detail, skillName }) {
+  const d = detail || {}, name = skillName || "главное умение", beam = d.parts?.find((p) => PART[p.name]);
+  const line = (title, n, text) => el("div", "", null, el("span", "", title), el("b", "", number(n)), el("small", "", text));
+  return el("div", "damage", null,
+    d.sheet ? line("Обычный выстрел, урон в секунду", d.sheet, `${name}. Это число сверяй с окном умения в игре`) : null,
+    line(d.effects?.length ? "Со всеми эффектами, урон в секунду" : "Урон в секунду", damage, `${d.effects?.length ? `Потолок, когда сработало всё: ${d.effects.map((e) => `«${e.name}» ${percent(e.more)}`).join(", ")}. ` : `${name}. `}Обычный враг в 4 метрах`),
+    beam ? line(`${PART[beam.name]}, урон за выстрел`, beam.hit, `Бьёт ${beam.chain ? `ещё до ${beam.chain} целей` : "другие цели"}, в урон выше не входит`) : null);
+}
 function drawNumbers(c) {
   const b = c.build, auto = b && !c.profile.manual;
   $("orbs").replaceChildren(...["fire", "cold", "lightning", "chaos"].map((key) => {
@@ -80,7 +90,7 @@ function drawNumbers(c) {
   }));
   const nums = [["Сила", c.now.str], ["Ловкость", c.now.dex], ["Интеллект", c.now.int]];
   if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit], ["Уклонение", c.evade == null ? null : `${Math.round(c.evade)}%`]);
-  $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", typeof v === "number" ? number(v) : v))), c.exact.damage ? el("small", "", `Урон ${number(c.exact.damage)}: ${c.exact.skill || "главное умение"} по обычному врагу в 4 метрах, как считает Path of Building. Вблизи он больше.`) : "");
+  $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", typeof v === "number" ? number(v) : v))), c.exact.damage ? damageNote(c.exact) : "");
 }
 // Подробно о том, как улучшить выбранную вещь. Ответ приходит отдельно и перерисовывает окно.
 function hope(x) {
@@ -239,7 +249,7 @@ function drawTree(c) {
   if (t.error) return tell("Дерево посчитать не вышло. Причина записана в log.txt рядом с программой.");
   const part = (name, n) => (n == null ? null : el("span", trend(n), null, `${name} `, el("b", "", percent(n))));
   const row = (x, full) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "", points(x.points))),
-    full ? el("div", "gains", null, part("урон", x.damage), part("по боссу", x.boss), part("живучесть", x.life)) : null,
+    full ? el("div", "gains", null, part("урон", x.damage), splits(x) ? part("обычным выстрелом", x.hit) : null, part("по боссу", x.boss), part("живучесть", x.life)) : null,
     x.after ? el("small", "", `Дальше по пути за «${x.after}», посчитано сверх него`) : null, x.when ? el("small", "warn", upper(x.when)) : null,
     el("small", "", x.stats.join("; ")), x.odd ? el("small", "warn", "Часть свойств движок не понял, польза может быть больше") : null);
   $("page-tree").replaceChildren(el("div", "plan", null,
@@ -302,7 +312,7 @@ function drawSettings(c) {
   $("focus").value = c.profile.focus;
   // Выбранное умение оставляем в списке, даже если в этом билде его нет.
   const skills = [...new Set([...(c.exact.skills || []), c.profile.skill].filter(Boolean))];
-  $("skill").replaceChildren(new Option(c.exact.skill && !c.profile.skill ? `Из билда: ${c.exact.skill}` : "Из билда", ""), ...skills.map((s) => new Option(s, s)));
+  $("skill").replaceChildren(new Option(c.exact.skill && !c.profile.skill ? `Из билда: ${c.exact.skillName}` : "Из билда", ""), ...skills.map((s) => new Option(c.exact.names[s] || s, s)));
   $("skill").value = c.profile.skill;
   $("saveUnknown").checked = c.profile.saveUnknown;
   $("pobFile").replaceChildren(new Option(c.builds.length ? "Свежий персонаж" : "Билдов пока нет", ""), ...c.builds.map((x) => new Option(x.name, x.file)));

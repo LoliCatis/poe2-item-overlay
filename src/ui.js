@@ -52,15 +52,19 @@ function verdict(r, ...extra) {
   return el("div", `verdict ${a ? a.tone : r.grade}`, null, el("span", "medal", null, icon(r.icon || r.slot)),
     el("div", "", null, el("span", "word", a ? a.label : r.label), a?.why ? el("span", "why-not", upper(a.why)) : null, under, ...extra));
 }
+// Обычный выстрел называем отдельно, только если он меняется заметно иначе.
+const splits = (e) => e.hit != null && Math.abs(e.hit - e.damage) >= 1;
 // Две главные цифры: урон и живучесть.
 function hero(e, small) {
   const cell = (name, n, a, b) => el("div", trend(n), null, el("span", "", name), el("strong", Math.round(n || 0) ? "" : "none", percent(n)),
     a != null && b != null && !small ? el("small", "", `${number(a)} → ${number(b)}`) : null);
-  return el("div", `hero${small ? " small" : ""}`, null, cell("Урон", e.damage, e.was?.damage, e.now?.damage), cell("Живучесть", e.life, e.was?.endure, e.now?.endure));
+  const damage = cell("Урон", e.damage, e.was?.damage, e.now?.damage);
+  if (splits(e)) damage.append(el("small", "", `обычный выстрел ${percent(e.hit)}`));
+  return el("div", `hero${small ? " small" : ""}`, null, damage, cell("Живучесть", e.life, e.was?.endure, e.now?.endure));
 }
 // Что изменится, строками: название, было, станет, разница. Урон и живучесть уже показаны крупно.
 const RESIST = { fire: "Огонь", cold: "Холод", lightning: "Молния", chaos: "Хаос" };
-const COMFORT_ICON = { speed: "speed", run: "move", arrows: "arrow", pierce: "arrow", flight: "arrow", lifekill: "life", manakill: "mana", rarity: "rarity" };
+const COMFORT_ICON = { speed: "speed", run: "move", arrows: "arrow", pierce: "arrow", flight: "arrow", lifekill: "life", manakill: "mana", gems: "other", rarity: "rarity" };
 function changes(v) {
   if (v.rows) return v.rows;
   const rows = [], e = v.exact;
@@ -78,7 +82,7 @@ function changes(v) {
   for (const x of v.resists || []) add(x.key, RESIST[x.key], `${x.from}%`, `${x.to}%`, signed(x.to - x.from), x.to - x.from);
   for (const x of v.extra || v.comfort || []) {
     if (x.from === x.to) continue;
-    const digits = x.id === "speed" && x.unit !== "%" ? 2 : 1, name = x.name || { speed: "Скорость атаки", run: "Скорость бега", arrows: "Число снарядов", pierce: "Пробивание целей", flight: "Скорость снарядов", lifekill: "Здоровье за убийство", manakill: "Мана за убийство", rarity: "Редкость находок" }[x.id];
+    const digits = x.id === "speed" && x.unit !== "%" ? 2 : 1, name = x.name || { speed: "Скорость атаки", run: "Скорость бега", arrows: "Число снарядов", pierce: "Пробивание целей", flight: "Скорость снарядов", lifekill: "Здоровье за убийство", manakill: "Мана за убийство", gems: "Уровень камней умений", rarity: "Редкость находок" }[x.id];
     add(COMFORT_ICON[x.id], x.id === "speed" && x.unit !== "%" ? "Атак в секунду" : name, exactly(x.from, digits) + (x.unit || ""), exactly(x.to, digits) + (x.unit || ""),
       x.id === "speed" && x.from ? `${signed((x.to / x.from - 1) * 100, 1)}%` : signed(x.to - x.from, digits) + (x.unit || ""), x.to - x.from);
   }

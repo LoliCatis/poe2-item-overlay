@@ -3,7 +3,7 @@
 const { judge, sameItem } = require("./judge");
 const { takeMod } = require("./item");
 
-const { weigh, gain, PLACES } = require("./exact");
+const { weighBoth, gain, PLACES } = require("./exact");
 const { STAGES, ready } = require("./build");
 const { isFlask, adviseFlask, PLACES: FLASK_PLACES } = require("./flasks");
 const { applyJewel, adviseJewel } = require("./jewel");
@@ -56,8 +56,8 @@ function applyExact(r, exact, item, profile, known) {
     const e = exact.places.find((p) => p.place === v.place);
     // Сопротивления движок знает точнее: с деревом, пределом и всем надетым.
     const resists = e?.was?.fire == null ? v.resists : ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to);
-    const kind = e && weigh(e, focus, min);
-    return e && { ...v, resists, other: undefined, unsure: undefined, exact: e, kind, ...holes(e), extra: comfort(v, e), contest: kind === "better" ? contest(v, e, profile) : "", verdict: EXACT_VERDICT[kind] };
+    const { kind, split } = e ? weighBoth(e, focus, min) : {};
+    return e && { ...v, resists, other: undefined, unsure: undefined, exact: e, kind, split, ...holes(e), extra: comfort(v, e), contest: kind === "better" || (split && kind === "trade") ? contest(v, e, profile) : "", verdict: EXACT_VERDICT[kind] };
   });
   if (!views.length || views.some((v) => !v)) return { ...r, sure: quickLevel() };
   views.sort((a, b) => EXACT_ORDER.indexOf(a.kind) - EXACT_ORDER.indexOf(b.kind) || !!a.contest - !!b.contest || gain(b.exact, focus) - gain(a.exact, focus));
@@ -78,17 +78,17 @@ const EXACT_VERDICT = { better: "better", same: "same", worse: "worse", trade: "
 const EXACT_ORDER = ["better", "trade", "same", "worse", "breaks"];
 
 function adviseExact(x, best, profile) {
-  const { kind, contest: doubt, falls, lift, free, exact: e } = x.r.compare, word = WORDS[x.r.sure.level];
+  const { kind, split, contest: doubt, falls, lift, free, exact: e } = x.r.compare, word = WORDS[x.r.sure.level];
   const behind = best && best !== x ? `есть лучше: ${best.item.name}` : "";
   if (kind === "breaks") return ["Не надевай", `не хватит ${e.broken.join(" и ")} для остального`];
   if (kind === "worse") return [word.worse, say(e)];
   // Урон и живучесть те же, а сопротивления могли измениться сильно.
   if (kind === "same" && falls.length) return [word.worse, `урон и живучесть почти те же, но станет ниже: ${falls.join(", ")}`];
-  if (kind === "same") return behind ? ["Не нужна", behind] : ["Норм", lift ? `урон и живучесть почти те же, зато ${lift}` : free ? "место свободно, но почти ничего не даёт" : "примерно как надетая"];
+  if (kind === "same") return behind ? ["Не нужна", behind] : ["Норм", split || (lift ? `урон и живучесть почти те же, зато ${lift}` : free ? "место свободно, но почти ничего не даёт" : "примерно как надетая")];
   if (x.r.need) return behind ? ["Не нужна", behind] : ["Придержи", x.r.need.toLowerCase()];
   // Выживать станет заметно труднее: это уже не дело вкуса.
   if (risky(x.r.compare, profile)) return ["Рискованно", [say(e), ...falls].join(", ")];
-  if (kind === "trade") return ["Спорная замена", say(e)];
+  if (kind === "trade") return ["Спорная замена", doubt || split || say(e)];
   if (doubt) return ["Спорная замена", doubt];
   return behind ? ["Норм", `лучше надетой, но ${behind}`] : [word.better, say(e) || (free ? "место свободно" : "лучше надетой")];
 }

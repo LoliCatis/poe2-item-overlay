@@ -134,6 +134,7 @@ const COMFORT = [
   { id: "flight", name: "Скорость снарядов", unit: "%", refs: ["#% increased Projectile Speed"] },
   { id: "lifekill", name: "Здоровье за убийство", refs: ["Gain # Life per enemy killed"] },
   { id: "manakill", name: "Мана за убийство", refs: ["Gain # Mana per enemy killed"] },
+  { id: "gems", name: "Уровень камней умений", refs: ["Spell", "Attack", "Projectile", "Elemental", "Fire", "Cold", "Lightning", "Chaos", "Physical", "Melee", "Minion", "Mark", "Curse"].map((kind) => `# to Level of all ${kind} Skills`) },
   { id: "rarity", name: "Редкость находок", unit: "%", refs: ["#% increased Rarity of Items found in Map", "#% increased Rarity of Items found"] },
 ];
 

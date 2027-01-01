@@ -55,7 +55,8 @@ const losses = (view, e) => [...comfort(view, e).filter((x) => x.drop > 0.5 && (
 function prices(view, e, up) {
   const { was, now } = e, out = [], minus = (n) => `−${show(n)}%`;
   if (!was || !now) return out;
-  const boss = was.boss > 0 && now.boss != null ? (1 - now.boss / was.boss) * 100 : 0;
+  // По боссу берём худший из двух расчётов.
+  const boss = Math.max(0, ...["boss", "hitBoss"].map((k) => (was[k] > 0 && now[k] != null ? (1 - now[k] / was[k]) * 100 : 0)));
   if (boss >= 2 && up < boss * 3) out.push(`урон по боссу ${minus(boss)}`);
   // При малой прибавке эти свойства строже проверяет losses.
   if (up >= SMALL_GAIN) for (const x of comfort(view, e)) {

@@ -2,7 +2,7 @@
 // Самоцветы. Весов из гайда для них нет, поэтому и вещь, и каждое свойство судим только по расчёту движка.
 const TIERS = require("./data/tiers.json");
 const { passive } = require("./passives");
-const { gain, weigh } = require("./exact");
+const { gain, weighBoth } = require("./exact");
 const { jewelBase } = require("./item");
 const { points } = require("./words");
 const { levelOf, holes, risky } = require("./advice");
@@ -44,8 +44,8 @@ function applyJewel(r, exact, item, focus) {
   const all = exact.places.filter((p) => p.socket).map((p) => {
     const e = { ...p, socket: undefined }, s = p.socket, free = !s.points && !s.has;
     const resists = ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to);
-    const kind = weigh(e, focus);
-    return { place: p.place, kind, points: s.points, free, name: s.has || "", resists, exact: e, ...holes(e), text: "", verdict: { better: "better", worse: "worse", breaks: "worse" }[kind] || "same",
+    const { kind, split } = weighBoth(e, focus);
+    return { place: p.place, kind, split, points: s.points, free, name: s.has || "", resists, exact: e, ...holes(e), text: "", verdict: { better: "better", worse: "worse", breaks: "worse" }[kind] || "same",
       where: s.points ? `Гнездо ${near(s)}, до него ${points(s.points)} вместе с гнездом` : `${free ? "Пустое гнездо" : `Вместо «${s.has}»`} ${near(s)}` };
   }).sort((a, b) => BETTER.indexOf(a.kind) - BETTER.indexOf(b.kind) || Math.round((gain(b.exact, focus) - gain(a.exact, focus)) * 10) || a.points - b.points || b.free - a.free || a.place.localeCompare(b.place));
   const open = all.filter((v) => !v.points), best = open[0] || all.slice().sort((a, b) => gain(b.exact, focus) / b.points - gain(a.exact, focus) / a.points)[0];
@@ -66,7 +66,7 @@ function adviseJewel(x, list, profile) {
   if (v.kind === "breaks") return ["Не вставляй", `не хватит ${e.broken.join(" и ")} для остального`];
   if (v.kind !== "worse" && risky(v, profile)) return ["Рискованно", say(e)];
   if (v.kind === "better" && v.falls.length) return ["Спорная замена", `${say(e)}, но станет ниже: ${v.falls.join(", ")}`];
-  if (v.kind === "trade") return ["Спорная замена", say(e)];
+  if (v.kind === "trade") return ["Спорная замена", v.split || say(e)];
   if (v.kind === "worse") return ["Не нужен", v.free ? say(e) : "хуже вставленного"];
   if (v.free && g < TINY) return ["Не нужен", "на урон и живучесть не влияет"];
   const put = r.sure.level === "high" ? "Вставь" : "Вероятно поможет";

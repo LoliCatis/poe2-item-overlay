@@ -87,6 +87,14 @@ function weigh(e, focus = "even", min = 1) {
   if (e.broken?.length || e.speed || up >= min || kind === "same") return kind;
   return down < min ? "same" : "worse";
 }
+// Урон считаем дважды: со всеми эффектами и обычным выстрелом. Если выводы разные, прямо говорим об этом и решает игрок.
+function weighBoth(e, focus = "even", min = 1) {
+  const all = weigh(e, focus, min), hit = e.hit == null ? all : weigh({ ...e, damage: e.hit }, focus, min);
+  if (all === hit) return { kind: all, split: "" };
+  const digits = Math.round(e.damage) === Math.round(e.hit) ? 1 : 0, show = (n) => { const v = Math.abs(n).toFixed(digits).replace(".", ","); return Number(v.replace(",", ".")) ? `${n > 0 ? "+" : "−"}${v}%` : "так же"; };
+  const split = `обычным выстрелом урон ${show(e.hit)}, со всеми эффектами ${show(e.damage)}${Math.abs(e.life) >= 1 ? `, живучесть ${e.life > 0 ? "+" : "−"}${Math.abs(Math.round(e.life))}%` : ""}`;
+  return { kind: [all, hit].every((k) => k === "same" || k === "worse") ? "same" : "trade", split };
+}
 function weighAll(e, focus) {
   const { speed, broken: lost = [] } = e;
   const d = (e.damage ?? 0) * FOCUS[focus].damage, l = (e.life ?? 0) * FOCUS[focus].life;
@@ -103,7 +111,7 @@ function mana(o) {
   const net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) - o.ManaPerSecondCost;
   return { net: Math.round(net * 10) / 10, seconds: net < 0 ? Math.round((o.ManaUnreserved ?? o.Mana ?? 0) / -net) : null };
 }
-const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
 // О чём предупредить даже на короткой карточке.
 function warnings(was, now) {
   const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);
@@ -118,7 +126,7 @@ function readSwap(item, source, r) {
   const missed = [...source.missed, ...(r.unknown || [])];
   const places = Object.entries(Array.isArray(r.slots) ? {} : r.slots).map(([place, o]) => ({
     place, broken: broken(o, r.base), ...(r.sockets ? { socket: r.sockets[place] } : {}),
-    damage: pct(o.CombinedDPS, r.base.CombinedDPS),
+    damage: pct(o.CombinedDPS, r.base.CombinedDPS), hit: pct(o.HitDPS, r.base.HitDPS),
     life: pct(o.TotalEHP, r.base.TotalEHP),
     was: numbers(r.base), now: numbers(o), warn: warnings(numbers(r.base), numbers(o)),
     speed: Math.round(((o.EffectiveMovementSpeedMod || 0) - (r.base.EffectiveMovementSpeedMod || 0)) * 100),
@@ -126,13 +134,13 @@ function readSwap(item, source, r) {
   return { places, missed, exact: matches(item, r.own) };
 }
 function swapped(o, base) {
-  return { damage: pct(o.CombinedDPS, base.CombinedDPS), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), was: numbers(base), now: numbers(o), warn: warnings(numbers(base), numbers(o)),
+  return { damage: pct(o.CombinedDPS, base.CombinedDPS), hit: pct(o.HitDPS, base.HitDPS), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), was: numbers(base), now: numbers(o), warn: warnings(numbers(base), numbers(o)),
     speed: Math.round(((o.EffectiveMovementSpeedMod || 0) - (base.EffectiveMovementSpeedMod || 0)) * 100) };
 }
 
 // Таланты из дерева: что даёт каждый вместе с путём до него и что потеряешь, если снять.
-function talent(t, o, base, boss) {
-  return { ...t, damage: pct(o.CombinedDPS, base.CombinedDPS), boss: pct(o.BossDPS, boss), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), speed: 0,
+function talent(t, o, base) {
+  return { ...t, damage: pct(o.CombinedDPS, base.CombinedDPS), boss: pct(o.BossDPS, base.BossDPS), hit: pct(o.HitDPS, base.HitDPS), hitBoss: pct(o.HitBossDPS, base.HitBossDPS), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), speed: 0,
     other: ["ManaRegenRecovery", "Mana", "SpiritUnreserved", "EffectiveMovementSpeedMod", "ManaPerSecondCost"].some((k) => Math.abs((o[k] || 0) - (base[k] || 0)) > Math.abs(base[k] || 0) * 0.01) };
 }
 
@@ -145,7 +153,7 @@ const RETRY = 3000;
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = {}, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, pairs = null, pairsKey = "", pairsWanted = null;
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], wornMissed = {}, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, pairs = null, pairsKey = "", pairsWanted = null;
   let again = null;
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
@@ -201,7 +209,7 @@ function createExact({ spawn, log, changed }) {
       if (base !== from || job) return;
       if (r.error) { treeWanted = false; tree = { error: r.error }; log({ engine: r.error }); return changed(); }
       const list = (x) => (Array.isArray(x) ? x : []); // пустой список Lua приходит как {}
-      tree = { used: r.used, boss: r.boss, take: [], taken: [], rest: [...list(r.take).map((t) => ({ ...t, kind: "take", via: list(t.via) })), ...list(r.taken).map((t) => ({ ...t, kind: "taken", others: list(t.others) }))] };
+      tree = { used: r.used, base: r.base, take: [], taken: [], rest: [...list(r.take).map((t) => ({ ...t, kind: "take", via: list(t.via) })), ...list(r.taken).map((t) => ({ ...t, kind: "taken", others: list(t.others) }))] };
       tree.total = tree.rest.length;
     }
     const part = tree.rest.splice(0, 10);
@@ -209,7 +217,7 @@ function createExact({ spawn, log, changed }) {
       const r = await c.ask({ cmd: "talents", ids: part.map((t) => t.id) }, 20000);
       if (base !== from || job) return;
       if (r.error) { treeWanted = false; tree = { error: r.error }; log({ engine: r.error }); return changed(); }
-      part.forEach(({ kind, ...t }, i) => tree[kind].push(talent(t, r.list[i], base, tree.boss)));
+      part.forEach(({ kind, ...t }, i) => tree[kind].push(talent(t, r.list[i], tree.base)));
     }
     if (!tree.rest.length) { treeWanted = false; changed(); }
   }
@@ -230,7 +238,7 @@ function createExact({ spawn, log, changed }) {
           const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills }, 60000);
           // Пока грузили, персонаж сменился или расчёт выключили: этот ответ уже ничей.
           if (job || key !== q.key) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; skill = r.skill || ""; skills = r.skills || []; wornMissed = missedOn(r.unknown); problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.values(wornMissed).flat().length }); }
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; wornMissed = missedOn(r.unknown); problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.values(wornMissed).flat().length }); }
           changed();
           continue;
         }
@@ -298,9 +306,9 @@ function createExact({ spawn, log, changed }) {
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
     tree: () => (!job && tree && (tree.error || !tree.rest.length) ? tree : null),
     get: (item) => (!job && results.get(item)) || null,
-    state: () => ({ ready: !!base && !job, base: job ? null : base, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
+    state: () => ({ ready: !!base && !job, base: job ? null : base, detail: job ? null : detail, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
     stop: () => c?.stop(),
   };
 }
 
-module.exports = { createExact, weigh, gain, findEngine, client, readSwap, matches, toEnglish, PLACES };
+module.exports = { createExact, weigh, weighBoth, gain, findEngine, client, readSwap, matches, toEnglish, PLACES };

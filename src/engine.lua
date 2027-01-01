@@ -196,6 +196,30 @@ local function enter(e)
 	config.input, config.placeholder = e.input, e.placeholder
 	config.modList, config.enemyModList, config.enemyLevel = e.modList, e.enemyModList, e.level
 end
+-- Метки, заряженные выстрелы и прочие умения, которые ещё надо успеть применить. Ауры и вестники работают всегда, их не трогаем.
+local timed = {}
+local function findTimed()
+	timed = {}
+	for i, group in ipairs(build.skillsTab.socketGroupList) do
+		local own, always = nil, false
+		for _, gem in ipairs(group.gemList) do
+			local e = gem.enabled and gem.gemData and gem.gemData.grantedEffect
+			if e and not e.support then
+				own = own or gem.nameSpec
+				always = always or e.skillTypes[SkillType.Persistent] or e.skillTypes[SkillType.HasReservation]
+			end
+		end
+		if group.enabled and own and not always and i ~= build.mainSocketGroup then timed[#timed + 1] = { group = group, name = own } end
+	end
+end
+-- Обычный выстрел: главное умение без них.
+local function plainly(f)
+	for _, x in ipairs(timed) do x.group.enabled = false end
+	local ok, r = pcall(f)
+	for _, x in ipairs(timed) do x.group.enabled = true end
+	if not ok then error(r, 0) end
+	return r
+end
 local function against(kind)
 	local config = build.configTab
 	local set = config.configSets and config.configSets[config.activeConfigSetId] or config
@@ -212,6 +236,65 @@ local function against(kind)
 	check()
 	e.calc, e.base = build.calcsTab:GetMiscCalculator()
 	return e
+end
+-- Четыре расчёта каждой замены: обычный враг и босс, со всеми эффектами и обычным выстрелом.
+local function measure(list)
+	local out = {}
+	local function each(e, full, put)
+		enter(e)
+		for i, over in ipairs(list) do put(i, e.calc(over, nil, nil, not full)) end
+	end
+	local boss, hit, hitBoss = {}, {}, {}
+	each(enemies.boss, false, function(i, o) boss[i] = o.CombinedDPS end)
+	plainly(function()
+		each(enemies.boss, false, function(i, o) hitBoss[i] = o.CombinedDPS end)
+		each(enemies.usual, false, function(i, o) hit[i] = o.CombinedDPS end)
+	end)
+	each(enemies.usual, true, function(i, o)
+		out[i] = pick(o)
+		out[i].BossDPS, out[i].HitDPS, out[i].HitBossDPS = boss[i], hit[i], hitBoss[i]
+	end)
+	return out
+end
+local now -- то же для надетого
+-- Из чего складывается урон: число из окна умения в игре, что добавляет каждый эффект и отдельные части умения.
+local function makeup()
+	local out = { effects = {}, parts = {} }
+	enter(enemies.usual)
+	local calc = function() return enemies.usual.calc({}, nil, nil, true) end
+	plainly(function()
+		local plain = calc().CombinedDPS or 0
+		for _, x in ipairs(timed) do
+			x.group.enabled = true
+			local more = plain > 0 and (calc().CombinedDPS / plain - 1) * 100 or 0
+			x.group.enabled = false
+			if more >= 1 then out.effects[#out.effects + 1] = { name = x.name, more = more } end
+		end
+		-- Окно умения в игре не знает ни врага, ни расстояния до него.
+		local tab = build.calcsTab
+		local mode, number = tab.input.misc_buffMode, tab.input.skill_number
+		tab.input.misc_buffMode, tab.input.skill_number = "BUFFED", build.mainSocketGroup
+		local function sheet() return tab.calcs.buildOutput(build, "CALCS").player.output end
+		local ok, err = pcall(function()
+			out.sheet = sheet().TotalDPS
+			for _, gem in ipairs(build.skillsTab.socketGroupList[build.mainSocketGroup].gemList) do
+				local e = gem.enabled and gem.gemData and gem.gemData.grantedEffect
+				if e and not e.support and #e.statSets > 1 then
+					local was = gem.statSetCalcs
+					for i, set in ipairs(e.statSets) do
+						gem.statSetCalcs = { index = i, [e.id] = i }
+						local o = sheet()
+						out.parts[i] = { name = set.label, hit = o.AverageDamage, chain = o.ChainMax }
+					end
+					gem.statSetCalcs = was
+					break
+				end
+			end
+		end)
+		tab.input.misc_buffMode, tab.input.skill_number = mode, number
+		if not ok then error(err, 0) end
+	end)
+	return out
 end
 -- Активные умения билда. links: сколько поддержек с ним связано, по ним видно главное.
 local function activeSkills()
@@ -283,7 +366,10 @@ function commands.load(q)
 	for _, name in ipairs({ "Weapon 1", "Weapon 2" }) do unknown[name] = unknown[spot(name)] end
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }
-	return { base = pick(enemies.usual.base), boss = enemies.boss.base.CombinedDPS, skill = skill, skills = names, unknown = unknown }
+	findTimed()
+	now = measure({ {} })[1]
+	local ok, detail = pcall(makeup)
+	return { base = now, detail = ok and detail or nil, skill = skill, skills = names, unknown = unknown }
 end
 -- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
 local REACH = 7
@@ -321,17 +407,10 @@ function commands.swap(q)
 	local item, unknown = makeItem(q.item)
 	local out, sockets = {}, nil
 	if not q.slots then q.slots, sockets = socketsFor(item) end
-	enter(enemies.boss)
-	local bosses = {}
-	for _, slot in ipairs(q.slots) do bosses[slot] = enemies.boss.calc({ repSlotName = spot(slot), repItem = item, addNodes = pathOf(slot) }, nil, nil, true).CombinedDPS end
-	enter(enemies.usual)
-	for _, slot in ipairs(q.slots) do
-		out[slot] = pick(enemies.usual.calc({ repSlotName = spot(slot), repItem = item, addNodes = pathOf(slot) }))
-		out[slot].BossDPS = bosses[slot]
-	end
-	local base = pick(enemies.usual.base)
-	base.BossDPS = enemies.boss.base.CombinedDPS
-	return { base = base, slots = out, sockets = sockets, own = own(item), unknown = unknown }
+	local list = {}
+	for i, slot in ipairs(q.slots) do list[i] = { repSlotName = spot(slot), repItem = item, addNodes = pathOf(slot) } end
+	for i, o in ipairs(measure(list)) do out[q.slots[i]] = o end
+	return { base = now, slots = out, sockets = sockets, own = own(item), unknown = unknown }
 end
 
 -- Дерево. Крупные таланты рядом с взятыми и сами взятые. Считаем их потом порциями, чтобы не задерживать вещи.
@@ -362,26 +441,17 @@ function commands.tree()
 			end
 		end
 	end
-	return { take = take, taken = taken, used = (build.spec:CountAllocNodes()), boss = enemies.boss.base.CombinedDPS }
+	return { take = take, taken = taken, used = (build.spec:CountAllocNodes()), base = now }
 end
 function commands.talents(q)
-	local out, sets = {}, {}
+	local sets = {}
 	for i, id in ipairs(q.ids) do
 		local node, set = build.spec.nodes[id], {}
 		for _, n in pairs(node.alloc and node.depends or node.path) do set[n] = true end
 		set[node] = true
 		sets[i] = node.alloc and { removeNodes = set } or { addNodes = set }
 	end
-	-- Пробивание сопротивлений видно только на боссе, у обычного врага их нет.
-	enter(enemies.boss)
-	local bosses = {}
-	for i, set in ipairs(sets) do bosses[i] = enemies.boss.calc(set, nil, nil, true).CombinedDPS end
-	enter(enemies.usual)
-	for i, set in ipairs(sets) do
-		out[i] = pick(enemies.usual.calc(set))
-		out[i].BossDPS = bosses[i]
-	end
-	return { list = out }
+	return { list = measure(sets) }
 end
 
 -- Две замены сразу: первую вещь надеваем, вторую примеряем, потом возвращаем как было.
@@ -391,20 +461,14 @@ function commands.pairs(q)
 	build.itemsTab:AddItem(first, true)
 	place.selItemId = first.id
 	local ok, err = pcall(function()
-		for _, kind in ipairs({ "boss", "usual" }) do
-			enter(enemies[kind])
-			for i, other in ipairs(q.list) do
-				local o = enemies[kind].calc({ repSlotName = spot(other.slot), repItem = (makeItem(other.item)) }, nil, nil, kind == "boss")
-				if kind == "boss" then out[i] = o.CombinedDPS else local boss = out[i] out[i] = pick(o) out[i].BossDPS = boss end
-			end
-		end
+		local list = {}
+		for i, other in ipairs(q.list) do list[i] = { repSlotName = spot(other.slot), repItem = (makeItem(other.item)) } end
+		out = measure(list)
 	end)
 	place.selItemId = old
 	build.itemsTab:DeleteItem(first)
 	if not ok then error(err, 0) end
-	local base = pick(enemies.usual.base)
-	base.BossDPS = enemies.boss.base.CombinedDPS
-	return { list = out, base = base }
+	return { list = out, base = now }
 end
 
 -- Одна вещь в разных видах на одном месте: как есть, с качеством, с новым свойством.

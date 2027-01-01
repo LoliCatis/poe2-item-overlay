@@ -15,6 +15,7 @@ const { options, variants, potential } = require("./potential");
 const { adviseTree } = require("./tree");
 const { roomPlan, bestFind } = require("./room");
 const { pairPlan, bestPairs } = require("./pairs");
+const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const { FOCUS, COMFORT, DEFAULT_PROFILE, STAGES, ready } = require("./build");
 
 const GAME = "Path of Exile 2";
@@ -154,12 +155,14 @@ const gear = ({ fire, cold, lightning, chaos, str, dex, int }) => ({ fire, cold,
 const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
   w.slot === "bow" && !w.props.aps && profile.bow?.name === w.name ? { ...w, props: { ...w.props, phys: profile.bow.phys, ele: profile.bow.ele, aps: profile.bow.aps } } : w);
 // Имена в билде английские. Если вещь уже смотрели в игре, показываем её русское имя.
-const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, name: seen.find((s) => sameItem(s.item, w))?.item.name || w.name }));
+// Русские названия уникальных вещей и камней известны заранее.
+const gem = (name) => GEMS[name] || name;
+const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, name: seen.find((s) => sameItem(s.item, w))?.item.name || (w.rarity === "unique" && UNIQUES[w.pobName || w.name]) || w.name }));
 
 // Какой билд стоит за советом. Своих важностей у этапа может не быть, и об этом говорим прямо.
 function guide() {
   const { name, title, author } = STAGES[profile.stage];
-  return { stage: name, title, author, skill: exact.state().skill || "", borrowed: !ready(profile.stage), focus: FOCUS[profile.focus].name };
+  return { stage: name, title, author, skill: gem(exact.state().skill || ""), borrowed: !ready(profile.stage), focus: FOCUS[profile.focus].name };
 }
 // Билд знает всё надетое, поэтому место без вещи в нём действительно свободно.
 const known = () => (build ? { unread: build.unread.filter((p) => !marks[p]) } : false);
@@ -185,7 +188,8 @@ function character() {
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
-    exact: (({ ready: on, base, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level),
+    exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
+      detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level),
   };
 }
 const pushCharacter = () => {

@@ -1,6 +1,6 @@
 "use strict";
 // Две находки вместе. По одной они могут ничего не давать: одна закрывает сопротивление, другая возвращает урон.
-const { gain, weigh } = require("./exact");
+const { gain, weighBoth } = require("./exact");
 const { contest, losses, prices } = require("./advice");
 
 const PER_PLACE = 4, TOTAL = 16, LEAST = 3, MORE = 1.5;
@@ -28,7 +28,7 @@ function both(a, b) {
 }
 function bestPairs(done, { focus, min, keep = [], risk = 10 }) {
   const view = ({ id, name, slot, place, old }) => ({ id, name, slot, place, old });
-  return done.map((p) => ({ ...p, kind: weigh(p.e, focus, min), score: worth(p.e, focus), view: both(p.a, p.b) }))
+  return done.map((p) => ({ ...p, kind: weighBoth(p.e, focus, min).kind, score: worth(p.e, focus), view: both(p.a, p.b) }))
     .filter((p) => ["better", "trade"].includes(p.kind) && !(p.e.life <= -risk) && p.score >= LEAST && p.score >= Math.max(p.a.alone, p.b.alone, 0) + MORE && !contest(p.view, p.e, { keep }, true))
     .sort((x, y) => y.score - x.score).slice(0, 3).map((p) => ({ items: [view(p.a), view(p.b)], e: p.e, kind: p.kind, lost: losses(p.view, p.e), price: prices(p.view, p.e, Math.max(p.e.damage, p.e.life)) }));
 }
