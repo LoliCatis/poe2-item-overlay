@@ -1,5 +1,6 @@
 "use strict";
 const TIERS = require("./data/tiers.json");
+const { russianBase } = require("./english");
 const { weightsFor, measured, realGain, COMFORT } = require("./build");
 const { russian, jewelBase } = require("./item");
 const { isFlask, judgeFlask } = require("./flasks");
@@ -242,7 +243,7 @@ function inspect(worn, profile) {
     // Надетую вещь судим так же, как новую: по тому, что она закрывает.
     const r = judge(w, profile, [w]);
     return {
-      place: w.place, slot: w.slot, name: r.facts ? r.name : w.name, base: w.base, score: r.score, grade: r.grade, label: r.label, rarity: w.rarity, item: w, facts: r.facts, meters: r.meters, next: r.next, short: r.short, icon: r.icon,
+      place: w.place, slot: w.slot, name: r.facts ? r.name : w.name, base: r.meters ? r.base : russianBase(w.base), score: r.score, grade: r.grade, label: r.label, rarity: w.rarity, item: w, facts: r.facts, meters: r.meters, next: r.next, short: r.short, icon: r.icon,
       stats: (r.stats || []).map((s) => {
         const sum = s.ref && sumMods(w.mods).get(s.ref);
         return { ...s, text: sum && !/[а-я]/i.test(s.text) ? russian(s.ref, sum.values) : s.text };

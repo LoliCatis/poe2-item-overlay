@@ -6,9 +6,12 @@ const ROWS = 3; // столько плюсов и минусов видно бе
 
 function head(r) {
   const of = r.meters ? (r.slot === "charm" ? null : "Основа") : r.slot === "jewel" ? null : "Статы", known = of && r.grade !== "unknown" && !r.loot;
-  const rank = known ? el("span", `rank ${r.grade}`, null, pips(r.grade), `${of} ${(r.meters ? BASE_WORD : STATS_WORD)[r.grade]}`) : null;
+  const rank = known ? el("span", `rank ${r.grade}`, null, pips(r.grade), `${of} ${(r.meters ? BASE_WORD : talk.many)[r.grade]}`) : null;
   const on = r.mine || r.worn ? el("span", "on", r.slot === "jewel" ? "Вставлен" : "Надето") : null;
-  return el("div", "name", null, el("b", r.rarity || "", r.name), r.base && r.base !== r.name ? el("span", "", r.base) : null, rank || on ? el("div", "tags", null, rank, on) : null);
+  // Насколько верить совету. Почему не полностью, сказано внизу карточки.
+  const trust = !r.sure || r.waiting || r.worn || r.loot ? null : el("span", `trust ${SURE[r.sure.level][1]}`, SURE[r.sure.level][0]);
+  const g = r.guide, context = g && !r.loot ? el("div", "context", null, icon("arrow"), [g.skill, g.author || g.title, g.stage].filter(Boolean).join(" · ")) : null;
+  return el("div", "name", null, context, el("b", r.rarity || "", r.name), r.base && r.base !== r.name ? el("span", "", r.base) : null, rank || on || trust ? el("div", "tags", null, rank, on, trust) : null);
 }
 // Совет для карточки. Проценты урона и живучести стоят ниже крупно, поэтому под советом пишем, вместо чего надевать.
 const NUMBERS = /^(урон [+−]\d+%(, )?)?(живучесть [+−]\d+%)?$/;
@@ -27,6 +30,10 @@ function answer(r, c) {
     const why = { "Спорная замена": "В чём-то лучше, в чём-то хуже. Решать тебе", "Хуже надетой": `Оставь «${c.name}»`, "Похоже, хуже": `Оставь «${c.name}»`, "Вероятно хуже": `Оставь «${c.name}»`, "Надень": `Вместо «${c.name}»` }[r.advice.label];
     if (why) return { ...r.advice, why };
   }
+  if (e && c.again && r.advice.label === "Спорная замена" && /повторный выстрел/.test(r.advice.why)) return { ...r.advice, why: "Точная прибавка неизвестна. Свой лук пока сохрани" };
+  // Проценты показаны ниже крупно, под решением остаётся сама оговорка.
+  const debt = e && r.advice.why.split(/, но (?=придётся вернуть)/)[1];
+  if (debt) return { ...r.advice, why: debt };
   const instead = c?.exact && c.name ? `${r.slot === "jewel" ? "Вместо" : "Вместо надетого:"} «${c.name}»` : c?.exact && c.where || "";
   return bare && instead ? { ...r.advice, why: instead } : r.advice;
 }
@@ -46,27 +53,40 @@ function compareBlock(c, full, why) {
   const real = parts.filter(Boolean);
   return real.length ? el("div", "block", null, ...real) : null;
 }
-// Самое заметное без таблицы: потери никогда не прячем целиком, остаток честно считаем.
+// Три самых заметных перемены. Особые свойства, которые пропадут, сверх них, а остаток назван плюсами и минусами.
+const MATTERS = { "Здоровье": 0.15, "Мана": 0.05, "Дух": 0.5, "Урон по боссу": 1, "Мана при стрельбе": 3, "Шанс уклониться": 1.5, "Огонь": 1, "Холод": 1, "Молния": 1, "Хаос": 0.4, "Атак в секунду": 300, "Здоровье за убийство": 0.3, "Скорость атаки": 2, "Скорость бега": 3, "Число снарядов": 50, "Пробивание целей": 0.3, "Бонус к уровню камней": 15, "Места под обереги": 20, "Редкость находок": 0.3 };
 function shortChanges(c) {
   // Урон по боссу отдельно, только если он меняется иначе, чем обычный.
-  const rows = changes(c).filter((r) => r.name !== "Урон по боссу" || Math.abs(r.good - (c.exact?.damage || 0)) >= 2), up = rows.filter((r) => r.good > 0), down = rows.filter((r) => r.good < 0), rest = Math.max(0, up.length - ROWS) + Math.max(0, down.length - ROWS);
-  const line = (tone) => (r) => el("li", tone, null, icon(r.icon), el("span", "", r.name), el("b", "", r.by || r.to), el("small", "", `${r.from} → ${r.to}`));
+  const rows = changes(c).filter((r) => r.name !== "Урон по боссу" || Math.abs(r.good - (c.exact?.damage || 0)) >= 2), size = (r) => Math.abs(r.good) * (MATTERS[r.name] ?? 0.5);
+  const top = [...rows].sort((x, y) => size(y) - size(x)).slice(0, ROWS), rest = rows.filter((r) => !top.includes(r)), n = (f) => rest.filter(f).length;
+  const line = (r) => el("li", r.good > 0 ? "up" : "down", null, icon(r.icon), el("span", "", r.name), el("b", "", r.by || r.to), el("small", "", `${r.from} → ${r.to}`));
   const said = (tone, t) => el("li", `${tone} text`, null, icon("other"), el("span", "", t));
-  const list = [...down.slice(0, ROWS).map(line("down")), ...gone(c).map((t) => said("down", t)), ...up.slice(0, ROWS).map(line("up")), ...(c.gained || []).map((t) => said("up", `Появится: ${t}`))];
-  return list.length ? el("ul", "moves", null, ...list, rest ? el("li", "more", `и ещё ${rest}`) : null) : null;
+  const plural = (k, one, few, many) => (k ? `${k} ${k % 10 === 1 && k !== 11 ? one : k % 10 > 1 && k % 10 < 5 && (k < 10 || k > 20) ? few : many}` : "");
+  const list = [...top.filter((r) => r.good < 0).map(line), ...gone(c).map((t) => said("down", t)), ...top.filter((r) => r.good > 0).map(line), ...(c.gained || []).map((t) => said("up", `Появится: ${t}`))];
+  const more = [plural(n((r) => r.good < 0), "минус", "минуса", "минусов"), plural(n((r) => r.good > 0), "плюс", "плюса", "плюсов")].filter(Boolean).join(" и ");
+  return list.length ? el("ul", "moves", null, ...list, more ? el("li", "more", `и ещё ${more}`) : null) : null;
+}
+// Чего движок не посчитал на луке, который снимают. Потолок знаем, а самой прибавки нет.
+function againBlock(c, full) {
+  if (!c.again || !(c.exact?.damage > 0)) return null;
+  return el("div", "block unseen", null, el("b", "", "Не учтено в расчёте"), el("div", "", null, "Повторный выстрел твоего лука", el("b", "", `−${c.again}% шанса`)),
+    full ? el("span", "", `Полный ли урон у повтора и занимает ли он время, игра не пишет. Больше ${c.again}% урона он не даёт.`) : null);
 }
 // Второе кольцо коротко: главное уже сказано про первое.
 function otherBlock(c) {
   if (!c.exact) return el("div", "block other", null, el("h3", "", `Вместо «${c.name}»`), c.text && !/^Надето/.test(c.text) ? el("span", "", c.text) : null);
   const part = (name, n) => el("span", trend(n), null, `${name} `, el("b", "", percent(n)));
-  return el("div", "block other", null, el("h3", "", c.where || `А если вместо «${c.name}»`), part("урон", c.exact.damage), part("живучесть", c.exact.life));
+  return el("div", "block other", null, el("h3", "", c.where || `А если вместо «${c.name}»`), part("урон", c.exact.damage), part("живучесть", c.exact.life), c.note ? el("small", "", `Почему не сюда: ${c.note}`) : null);
 }
 const nextBlock = (x) => el("div", "block hope", null, el("b", "good", "Следующее улучшение"), el("span", "", x.next.text));
+// У путевого камня в коротком виде остаётся то, чего стоит бояться.
+const danger = (stats) => { const bad = stats.filter((s) => ["trash", "mid"].includes(s.grade) || s.label === "Не распознал"); return bad.length ? bad : stats; };
 function keys(r, full) {
   const key = (k, text) => (k ? el("span", "key", null, el("kbd", "", k), text) : null), idle = r.worn || r.error || r.moving;
-  return el("div", "keys", null, key(puts(r) || r.mine || idle || r.loot ? "" : r.wearKey, r.slot === "jewel" ? "уже вставлен" : "уже на мне"), idle || r.loot ? null : key(r.viewKey, full ? "короче" : "подробнее"));
+  return el("div", "keys", null, key(r.mine || idle || r.loot ? "" : r.wearKey, r.slot === "jewel" ? "он вставлен" : "она на мне"), idle ? null : key(r.viewKey, full ? "короче" : "подробнее"));
 }
 function drawCard(card, r) {
+  setTalk(r.plain);
   const layout = el("div", "cols"), a = el("div", "col"), b = el("div", "col");
   card.replaceChildren(layout);
   layout.append(a, b);
@@ -76,21 +96,21 @@ function drawCard(card, r) {
   const add = (to, ...list) => to.append(...list.filter(Boolean));
   const said = answer(r, c);
   add(a, head(r), verdictBox(r.icon || r.slot, said));
-  if (c?.exact) add(a, hero(c.exact));
+  if (c?.exact) add(a, hero(c.exact, false, c.again && c.exact.damage > 0 ? "Урон по расчёту" : undefined), againBlock(c, full));
   if (r.meters) add(a, meterBlock(r.meters));
   if (r.worn === "new") add(a, el("div", "block", r.left && r.instead && !r.both ? `Снял «${r.left}»? Нажми ${r.wearKey} и на «${r.instead}»` : "Отменить можно в окне «Мой персонаж»"));
-  if (!r.worn && puts(r) && r.wearKey) add(a, el("div", "block need", null, el("kbd", "", r.wearKey), el("span", "", r.slot === "jewel" ? "Вставил? Нажми на нём в гнезде, и я запомню" : "Надел? Нажми на этой вещи, и я запомню")));
   if (r.need && !r.worn && r.advice?.why !== r.need.toLowerCase()) add(a, el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
   if (c) add(a, compareBlock(c, full, said.why), c.other && otherBlock(c.other));
-  if (r.facts?.length && (full || r.loot)) add(a, factList(r));
+  if (r.facts?.length && (full || (r.loot && !r.stats.length))) add(a, factList(r));
   if (r.strip) add(b, statStrip(r.stats));
-  else if ((full && !r.meters) || r.loot) add(b, ...statList(r.stats, !r.mine));
-  else if (!r.worn) add(b, ...statLines(r.stats));
+  else if ((full && !r.meters) || r.loot) add(b, ...statList(r.loot && !full ? danger(r.stats) : r.stats, !r.mine));
+  // В коротком виде статы видны там, где сравнивать не с чем: у надетой, у флакона и без точного расчёта.
+  else if (!r.worn && !c?.exact) add(b, ...statLines(r.stats));
   const notes = full ? [r.dps, ...(r.notes || [])].filter(Boolean) : [];
   if (notes.length) add(b, el("div", "junk", null, ...notes.map((n) => el("div", "", n))));
   if (r.next && !r.worn && (r.mine || full)) add(b, nextBlock(r));
-  if (r.potential && !r.worn && (full || r.mine || r.advice?.tone !== "trash")) add(b, el("div", "block hope", null, el("b", r.potential.tone, r.potential.label), el("span", "", upper(r.potential.why))));
-  const g = r.guide, sure = r.worn || r.waiting || !r.sure || (!full && r.sure.level === "high") ? null : sureLine(r.sure);
+  if (r.potential && !r.worn && (full || r.mine)) add(b, el("div", "block hope", null, el("b", r.potential.tone, r.potential.label), el("span", "", upper(r.potential.why))));
+  const g = r.guide, sure = r.worn || r.waiting || !r.sure || (!full && (r.sure.level === "high" || c?.again)) ? null : sureLine(r.sure);
   layout.after(el("div", "foot", null, sure, keys(r, full),
-    g && full ? el("div", "extra", guideLine(g)) : null, g?.borrowed && !r.loot && !r.meters ? el("div", "warn", BORROWED) : null, r.fresh?.old && !r.loot ? el("div", "warn", r.fresh.text) : null));
+    g?.borrowed && !r.loot && !r.meters ? el("div", "warn", BORROWED) : null, r.fresh?.old && !r.loot ? el("div", "warn", r.fresh.text) : null));
 }

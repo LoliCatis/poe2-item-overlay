@@ -45,21 +45,29 @@ const signed = (n, d = 0) => `${n > 0 ? "+" : "−"}${d ? exactly(Math.abs(n), d
 
 // --- Вывод ---
 // Он всегда один. Есть совет по вещи, значит крупно он, а качество статов поясняет его мелко.
-const STATS_WORD = { trash: "говно", mid: "средние", good: "хорошие", top: "отличные" };
+// Два стиля: разговорный и обычный. Выбирают в настройках, сами оценки от него не меняются.
+const TALK = {
+  rude: { one: { trash: "Говно", mid: "Так себе", good: "Годно", top: "Имба" }, many: { trash: "говно", mid: "так себе", good: "годные", top: "имба" } },
+  plain: { one: { trash: "Слабо", mid: "Средне", good: "Хорошо", top: "Отлично" }, many: { trash: "слабые", mid: "средние", good: "хорошие", top: "отличные" } },
+};
+let talk = TALK.rude;
+const setTalk = (plain) => { talk = plain ? TALK.plain : TALK.rude; };
+const GRADES_SAID = new Set(["Отлично", "Хорошо", "Так себе", "Говно"]); // так оценки называет judge.js
+const markOf = (s) => (GRADES_SAID.has(s.label) ? talk.one[s.grade] || s.label : s.label);
 const BASE_WORD = { trash: "слабая", mid: "средняя", good: "хорошая", top: "лучшая" };
 const verdictBox = (ic, { label, tone, why }, ...extra) => el("div", `verdict ${tone}`, null, el("span", "medal", null, icon(ic)),
   el("div", "", null, el("span", "word", label), why ? el("span", "why-not", upper(why)) : null, ...extra));
 function verdict(r, ...extra) {
   const a = r.advice || { label: r.label, tone: r.grade, why: "" }, known = r.grade !== "unknown" && !r.meters;
-  return verdictBox(r.icon || r.slot, a, known ? el("div", "own", null, el("span", "", "Статы:"), el("b", r.grade, STATS_WORD[r.grade]), el("span", r.grade, null, pips(r.grade))) : null, ...extra);
+  return verdictBox(r.icon || r.slot, a, known ? el("div", "own", null, el("span", "", "Статы:"), el("b", r.grade, talk.many[r.grade]), el("span", r.grade, null, pips(r.grade))) : null, ...extra);
 }
 // Обычный выстрел называем отдельно, только если он меняется заметно иначе.
 const splits = (e) => e.hit != null && Math.abs(e.hit - e.damage) >= 1;
 // Две главные цифры: урон и живучесть.
-function hero(e, small) {
+function hero(e, small, name = "Урон") {
   const cell = (name, n, a, b) => el("div", trend(n), null, el("span", "", name), el("strong", Math.round(n || 0) ? "" : "none", percent(n)),
     a != null && b != null && !small ? el("small", "", `${number(a)} → ${number(b)}`) : null);
-  const damage = cell("Урон", e.damage, e.was?.damage, e.now?.damage);
+  const damage = cell(name, e.damage, e.was?.damage, e.now?.damage);
   if (splits(e)) damage.append(el("small", "", `обычный выстрел ${percent(e.hit)}`));
   return el("div", `hero${small ? " small" : ""}`, null, damage, cell("Живучесть", e.life, e.was?.endure, e.now?.endure));
 }
@@ -113,25 +121,24 @@ function statList(stats, delta = true) {
       text.append(el("div", "sub", null, s.quality ? el("span", `roll ${s.quality}`, `выпало ${ROLL[s.quality]}${s.tier ? `, T${s.tier}` : ""}`) : null,
         el("span", "", s.use), diff ? el("span", delta && s.delta > 0 ? "up" : delta && s.delta < 0 ? "down" : "", diff) : null));
     }
-    return el("li", s.grade, null, icon(statIcon(s.ref)), text, el("span", "mark", s.label));
+    return el("li", s.grade, null, icon(statIcon(s.ref)), text, el("span", "mark", markOf(s)));
   }));
   return [main.length ? list : null, junk.length ? el("p", "junk", `Билду не нужно: ${junk.map((s) => s.text).join("; ")}`) : null];
 }
 // Обычный вид: одно свойство, одна строка и одно слово.
 function statLines(stats) {
-  const main = stats.filter((s) => s.weight || !s.ref || s.grade !== "unknown"), idle = (s) => s.ref && !s.weight && s.label === "Не нужно";
+  const main = stats.filter((s) => s.weight || !s.ref || s.grade !== "unknown" || s.label === "Не учтено"), idle = (s) => s.ref && !s.weight && s.label === "Не нужно";
   const list = main.filter((s) => !idle(s)), junk = stats.length - list.length;
-  return [list.length ? el("ul", "lines", null, ...list.map((s) => el("li", s.grade, null, icon(statIcon(s.ref)), el("span", "", s.text), s.label ? el("span", "mark", s.label) : null))) : null,
+  return [list.length ? el("ul", "lines", null, ...list.map((s) => el("li", s.grade, null, icon(statIcon(s.ref)), el("span", "", s.text), s.label ? el("span", "mark", markOf(s)) : null))) : null,
     junk && list.length ? el("p", "junk", `Ненужных тебе свойств: ${junk}`) : null];
 }
 // Низкий экран: те же статы одной строкой значков, ненужные пропущены.
 const statStrip = (stats) => el("div", "strip", null, ...stats.filter((s) => s.weight).map((s) => { const i = el("span", s.grade, null, icon(statIcon(s.ref))); i.title = s.text; return i; }));
 
 // --- Достоверность и билд ---
-const SURE = { high: ["Точность высокая", "good"], medium: ["Точность средняя", "mid"], low: ["Точность низкая", "down"], none: ["Не посчитано", "unknown"] };
+const SURE = { high: ["Точность высокая", "good"], medium: ["Точность средняя", "mid"], low: ["Точность приблизительная", "down"], none: ["Не посчитано", "unknown"] };
 const sureLine = (s) => (s ? el("div", "sure", null, el("b", SURE[s.level][1], SURE[s.level][0]), el("span", "", `: ${s.text}`)) : null);
 const byWhom = (g) => (g.author ? `${g.title}, автор ${g.author}` : g.title);
-const guideLine = (g) => [g.id === "me" ? "По твоему персонажу" : `Билд: ${byWhom(g)}`, g.stage.toLowerCase(), g.skill].filter(Boolean).join(", ");
 const BORROWED = "Важностей статов у этого гайда пока нет, показываю пользу для твоего персонажа";
 
 // Пора надевать: дальше игрок нажмёт F5.

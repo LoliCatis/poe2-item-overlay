@@ -60,7 +60,7 @@ function drawDoll(c) {
     if (live) {
       b.type = "button";
       b.title = w ? `${PLACES[slot]}: ${w.name}` : PLACES[slot];
-      b.setAttribute("aria-label", `${PLACES[slot]}${w ? ` ${w.name}: ${w.label}` : ""}${up ? ", есть лучше" : ""}${n ? `, менять ${n}-м` : ""}`);
+      b.setAttribute("aria-label", `${PLACES[slot]}${w ? ` ${w.name}: ${w.advice.label}` : ""}${up ? ", есть лучше" : ""}${n ? `, менять ${n}-м` : ""}`);
       b.setAttribute("aria-pressed", String(cell === picked));
       b.addEventListener("click", () => { choose(cell); draw(last); });
     }
@@ -127,7 +127,7 @@ function sideBySide(now, next) {
   const key = (s) => s.ref || s.text, all = [...new Set([...next.stats.filter((s) => s.weight), ...now.stats.filter((s) => s.weight), ...next.stats, ...now.stats].map(key))];
   const cell = (list, k) => {
     const s = list.find((x) => key(x) === k);
-    return s ? el("td", s.weight ? "" : "junk-row", null, s.text, s.weight ? el("span", `mark ${s.grade}`, null, el("b", "", s.label), s.tier ? `T${s.tier}` : "") : null) : el("td", "none", "нет");
+    return s ? el("td", s.weight ? "" : "junk-row", null, s.text, s.weight ? el("span", `mark ${s.grade}`, null, el("b", "", markOf(s)), s.tier ? `T${s.tier}` : "") : null) : el("td", "none", "нет");
   };
   return el("table", "side", null, el("thead", "", null, el("tr", "", null, el("th", "", null, el("small", "", "На тебе"), now.name), el("th", "", null, el("small", "", "Найдена"), next.name))),
     el("tbody", "", null, ...all.map((k) => el("tr", "", null, cell(now.stats, k), cell(next.stats, k)))));
@@ -150,7 +150,7 @@ function drawItem(c) {
   // Надетые стоят между теми, что лучше, и остальными.
   const at = rows.filter(([o]) => o < 1).length;
   const worn = gems.length ? gems.map((g) => [0, row(g, "Вставлен", "worn", "", () => { pickedId = g.place; })])
-    : Object.keys(CELLS).filter((k) => CELLS[k][0] === slot && wornIn(c, k)).map((k) => [0, row(wornIn(c, k), "На тебе", "worn", wornIn(c, k).label, () => { picked = k; pickedId = null; })]);
+    : Object.keys(CELLS).filter((k) => CELLS[k][0] === slot && wornIn(c, k)).map((k) => [0, row(wornIn(c, k), "На тебе", "worn", wornIn(c, k).advice.label, () => { picked = k; pickedId = null; })]);
   rows.splice(at, 0, ...worn);
 
   const parts = [], title = el("div", "title", null, el("h2", "", PLACES[slot]));
@@ -425,7 +425,7 @@ function drawSample(c) {
   $("sample").parentElement.style.zoom = 1;
   $("sample").style.zoom = c.profile.scale / 100;
   $("sample").style.setProperty("--o", `${c.profile.opacity}%`);
-  drawCard($("sample"), { ...(real || SAMPLE), guide: c.guide, wearKey: c.profile.wearKey, viewKey: c.profile.viewKey, full: c.profile.full });
+  drawCard($("sample"), { ...(real || SAMPLE), guide: c.guide, wearKey: c.profile.wearKey, viewKey: c.profile.viewKey, full: c.profile.full, plain: c.profile.plain });
 }
 // Своё место: карточку перетаскивают прямо на экране, потом нажимают «Готово».
 let moving = false;
@@ -461,6 +461,7 @@ function drawSettings(c) {
   }
   for (const id of ["scale", "opacity", "min", "risk"]) { if (document.activeElement !== $(id)) $(id).value = c.profile[id]; $(`${id}Out`).textContent = `${$(id).value}%`; }
   $("full").checked = c.profile.full;
+  $("talk").value = c.profile.plain ? "plain" : "rude";
   drawSpot(c);
   const had = document.activeElement?.dataset?.tick;
   $("keep").replaceChildren($("keep").querySelector("legend"), ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep })));
@@ -480,6 +481,7 @@ function draw(c) {
   const fresh = c.latest && last && c.latest !== last.latest && c.seen.find((s) => s.id === c.latest);
   const first = !last;
   last = c;
+  setTalk(c.profile.plain);
   const b = c.build, auto = b && !c.profile.manual;
   if (fresh) { choose(cellOf(c, fresh.slot), fresh.id); tab = "hero"; }
   if (!picked || !(wornIn(c, picked) || c.seen.some((s) => s.slot === CELLS[picked][0]))) {
@@ -540,6 +542,7 @@ async function save(change) {
   if (r.ok) note = setTimeout(() => { $("state").textContent = ""; }, 1500);
 }
 for (const id of ["hotkey", "wearKey", "viewKey", "focus", "skill", "pobFile", "target"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+$("talk").addEventListener("change", (e) => save({ plain: e.target.value === "plain" }));
 $("spot").addEventListener("change", (e) => {
   // Пока своё место не выбрано, сохранять нечего: сначала показываем карточку, её надо поставить.
   if (e.target.value === "fixed" && !last.profile.pin) { moving = true; window.api.moveCard("start", { ...SAMPLE, wearKey: last.profile.wearKey, viewKey: last.profile.viewKey }); drawSpot(last); return; }

@@ -1,17 +1,23 @@
 "use strict";
 // Что делать с надетой вещью: оставить, искать замену или уже есть чем заменить.
-const { weakOf } = require("./advice");
+const { weakOf, unseen } = require("./advice");
 
 const quote = (s) => s.toLowerCase();
 // r: оценка надетой вещи. place: где она лежит. rivals: просмотренные вещи с их советами, те же, что в окне.
 // Совет о замене берём из них дословно, чтобы карточка надетой не спорила с карточкой новой.
-function adviseWorn(r, place, rivals) {
-  const say = (label, tone, why) => ({ label, tone, why, go: false });
-  const here = rivals.filter((x) => x.slot === r.slot), fits = here.filter((x) => x.compare?.place === place);
+// inSet: чем это место занято в комплекте, который посчитан на вкладке «Комплект».
+function adviseWorn(r, place, rivals, inSet) {
+  const say = (label, tone, why) => ({ label, tone, why, go: false }), power = (x) => (x.compare?.exact ? Math.max(0, x.compare.exact.damage || 0) + Math.max(0, x.compare.exact.life || 0) : 0);
+  const here = rivals.filter((x) => x.slot === r.slot), fits = here.filter((x) => x.compare?.place === place).sort((a, b) => power(b) - power(a)), of = (label) => fits.find((x) => x.advice.label === label);
   const better = fits.find((x) => x.advice.go);
   if (better) return say("Есть замена", "good", `«${better.name}», ${quote(better.advice.label)}: ${better.advice.why}`);
-  const doubt = fits.find((x) => x.advice.label === "Спорная замена");
-  const looked = here.some((x) => x.waiting) ? "другие ещё считаю" : doubt ? `на выбор есть «${doubt.name}»` : here.length ? "лучше среди просмотренных нет" : "других на это место я ещё не видел";
+  // Кольцо подходит на обе руки, но выгоднее на другую.
+  const both = here.find((x) => x.advice.go && x.compare.other?.place === place && x.compare.other.kind === "better" && !x.compare.other.contest);
+  const maybe = of("Предварительно интересно"), doubt = of("Спорная замена"), later = of("Придержи");
+  const looked = here.some((x) => x.waiting) ? "другие ещё считаю" : both ? `«${both.name}» подошло бы и сюда, но выгоднее вместо «${both.compare.name}»`
+    : maybe ? `возможно, лучше «${maybe.name}», но посчитать точно не вышло` : doubt ? `на выбор есть «${doubt.name}»`
+    : later ? `на будущее есть «${later.name}»: ${later.advice.why}` : inSet ? `отдельно лучше нет, но в «Комплекте» на это место встаёт «${inSet}»`
+    : here.length ? "лучше среди просмотренных нет" : "других на это место я ещё не видел";
   if (r.meters) return wornFlask(r, say, looked);
   const unsure = r.grade === "unknown";
   if (unsure) return say("Пока оставь", "mid", `${r.slot === "jewel" ? "" : r.rarity === "unique" ? "особые свойства уникальной вещи не сравниваю, " : "свойства оценил не полностью, "}${looked}`);
@@ -24,8 +30,10 @@ function wornFlask(r, say, looked) {
   return { top: say("Оставь", "top", "лучшая основа для твоего уровня"), good: say("Оставь", "good", "хороший флакон для твоего уровня") }[r.grade] || say("Пока оставь", "mid", "основа уже слабовата, но свойства её вытягивают");
 }
 // Надетая вещь целиком: оценка, совет и чему в ней не верить. Одна и та же на карточке и в окне.
-function wornView(item, place, r, rivals, missed) {
-  const weak = weakOf(item, missed);
-  return { ...r, mine: true, place, advice: adviseWorn(r, place, rivals), ...(weak ? { sure: { level: "medium", text: weak } } : {}) };
+function wornView(item, place, r, rivals, missed, inSet) {
+  const weak = weakOf(item, missed), advice = adviseWorn(r, place, rivals, inSet);
+  // Слабой вещь вышла без непонятого свойства: гнать её рано.
+  const told = weak && advice.label === "Ищи замену" ? { ...advice, label: "Пока оставь", tone: "mid", why: advice.why.replace("вещь слабая", "по понятным статам вещь слабая") } : advice;
+  return { ...r, mine: true, place, advice: told, ...(weak ? { stats: unseen(r.stats, item, missed), sure: { level: "medium", text: weak } } : {}) };
 }
 module.exports = { adviseWorn, wornView };

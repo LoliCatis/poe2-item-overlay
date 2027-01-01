@@ -29,6 +29,9 @@ function lines(mod) {
   });
   return [...new Set([...all, ...all.filter((t) => /^\d/.test(t)).map((t) => `+${t}`)])];
 }
+// Русское имя основы для вещей из импорта: там оно английское.
+const RU = new Map(Object.entries(NAMES).map(([ru, en]) => [en, ru]));
+const russianBase = (base) => RU.get(base) || base;
 const english = (name) => NAMES[name] || (/[а-я]/i.test(name) ? NAMES[LONGEST.find((n) => name.includes(n))] : name) || null;
 
 // null: основу или свойство перевести не смогли, точный расчёт по такой вещи был бы враньём.
@@ -48,4 +51,4 @@ function toEnglish(item) {
   return { head, mods: item.mods.map((m) => lines(m).map((l) => l.replace(/\n/g, " "))), missed, ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
 }
 
-module.exports = { toEnglish, lines: (m) => lines(m).map((l) => l.replace(/\n/g, " ")) };
+module.exports = { russianBase, toEnglish, lines: (m) => lines(m).map((l) => l.replace(/\n/g, " ")) };

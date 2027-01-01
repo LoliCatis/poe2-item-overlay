@@ -68,6 +68,7 @@ function cleanProfile(raw) {
   out.full = raw?.full === true;
   // Вид карточки.
   for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
+  out.plain = raw?.plain === true;
   out.pin = cleanPin(raw?.pin);
   out.spot = SPOTS[raw?.spot] && (raw.spot !== "fixed" || out.pin) ? raw.spot : DEFAULT_PROFILE.spot;
   out.saveUnknown = raw?.saveUnknown === true;
@@ -277,7 +278,7 @@ function character() {
     rewards: build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], used: exact.state().used }) : null,
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
-    worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place])), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
+    worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place], inSet(w.place))), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
       detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), gems: adviseGems(exact.gems(), profile.keep),
   };
@@ -409,7 +410,7 @@ function show(result, at) {
   shownAt = at || screen.getCursorScreenPoint();
   send();
 }
-const send = () => overlay.webContents.send("result", { ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, full: profile.full, scale: profile.scale, opacity: profile.opacity });
+const send = () => overlay.webContents.send("result", { ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, full: profile.full, plain: profile.plain, scale: profile.scale, opacity: profile.opacity });
 function hide() {
   shownAt = null;
   if (overlay.isVisible()) overlay.hide();
@@ -430,7 +431,7 @@ function startMoving(sample) {
   const pin = profile.pin || { x: 0.35, y: 0.25 };
   overlay.setBounds(spotOf({ spot: "fixed", pin }, { x: area.x, y: area.y }, area, width, height));
   overlay.setIgnoreMouseEvents(false);
-  overlay.webContents.send("result", { ...sample, guide: guide(), scale: profile.scale, opacity: profile.opacity, moving: true });
+  overlay.webContents.send("result", { ...sample, guide: guide(), scale: profile.scale, opacity: profile.opacity, plain: profile.plain, moving: true });
   overlay.showInactive();
 }
 function stopMoving(keep) {
@@ -500,7 +501,9 @@ function draw(item) {
   show({ ...result, potential: result.error ? null : upgrade(item, result, place), source: item }, shownAt);
 }
 // Надетая вещь: та же оценка и тот же совет, что в окне.
-const wornCard = (on, item, rivals) => wornView(item, on.place, judge(item, current(), [on]), rivals, exact.state().wornMissed?.[on.place]);
+const wornCard = (on, item, rivals) => wornView(item, on.place, judge(item, current(), [on]), rivals, exact.state().wornMissed?.[on.place], inSet(on.place));
+// На что это место меняется в посчитанном комплекте.
+const inSet = (place) => setsShown()?.list?.flatMap((s) => s.items).find((i) => i.place === place)?.name;
 // Строка о том, стоит ли вкладываться. Точные числа приходят чуть позже и обновляют карточку.
 function upgrade(item, r, place) {
   const p = current(), o = options(item, p), sure = exact.get(item);

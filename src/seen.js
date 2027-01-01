@@ -9,8 +9,8 @@ const { applyJewel, adviseJewel } = require("./jewel");
 
 const LIMIT = 200;
 // С этими советами вещь пора примерить.
-const GO = new Set(["Надень", "Вероятно лучше", "Вставь", "Вероятно поможет"]);
-const { levelOf, quickLevel, againLost, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
+const GO = new Set(["Надень", "Надень с оговоркой", "Вероятно лучше", "Вставь", "Вероятно поможет"]);
+const { levelOf, quickLevel, againLost, unseen, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
 
 // Редкую вещь узнаём по имени: после перековки это она же, старая запись не нужна.
 const again = (a, b) => (a.rarity === "rare" && b.rarity === "rare" ? a.slot === b.slot && a.name === b.name && a.base === b.base : sameItem(a, b));
@@ -67,8 +67,10 @@ function applyExact(r, exact, item, profile, known) {
   // Непонятое на снимаемой вещи делает замену только хуже, поэтому вывод «хуже» оно не ослабляет.
   const blind = { level: "medium", text: "надетую вещь я не разобрал, какие её свойства пропадут, не знаю" };
   for (const x of views) if (x.unread && x.sure.level === "high") x.sure = blind;
+  // Второе место бывает выгоднее по числам, но не даром: говорим, почему выбрано не оно.
+  if (other && gain(other.exact, focus) > gain(v.exact, focus) + 0.5) other.note = other.contest || (other.kind === "trade" ? "там выигрываешь одно, а теряешь другое" : other.kind === "breaks" ? `не хватит ${other.exact.broken.join(" и ")}` : "");
   const sure = v.unread && levelOf(item, exact).level !== "low" ? blind : levelOf(item, exact, loses ? null : v.place, known.game(v.place));
-  return { ...r, sure, compare: { ...v, other } };
+  return { ...r, stats: unseen(r.stats, item, exact.missed), sure, compare: { ...v, other } };
 }
 // Места, где сравнивать не с чем: свободные и те, где лежит вещь, которую не удалось разобрать.
 function openPlaces(item, { worn, full }) {

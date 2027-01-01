@@ -1,6 +1,6 @@
 "use strict";
 // Насколько верить расчёту и какими словами об этом говорить. Твёрдо советуем, только когда движок понял всё.
-const { COMFORT } = require("./build");
+const { COMFORT, STAGES } = require("./build");
 const { toEnglish } = require("./english");
 
 const WORDS = {
@@ -9,7 +9,7 @@ const WORDS = {
   low: { better: "Предварительно интересно", worse: "Похоже, хуже" },
 };
 const TONE = {
-  "Надень": "top", "Вероятно лучше": "good", "Предварительно интересно": "mid", "Норм": "mid", "Придержи": "mid", "На потом": "good", "Спорная замена": "mid", "Недостаточно данных": "unknown",
+  "Надень": "top", "Надень с оговоркой": "good", "Вероятно лучше": "good", "Предварительно интересно": "mid", "Норм": "mid", "Придержи": "mid", "На потом": "good", "Спорная замена": "mid", "Недостаточно данных": "unknown",
   "Не нужна": "trash", "Не надевай": "trash", "Хуже надетой": "trash", "Вероятно хуже": "trash", "Похоже, хуже": "trash",
   "Рискованно": "trash",
   "Вставь": "top", "Вероятно поможет": "good", "Не вставляй": "trash", "Не нужен": "trash",
@@ -30,6 +30,11 @@ function weakOf(item, missed) {
   if (!missed?.length) return "";
   const n = againOf(item);
   return `движок не понял: «${own(item, missed).join("», «")}»${n ? `. Для умений, которые можно повторять, это до +${Math.round(n)}% урона` : ""}. Вещь может быть сильнее, чем я показываю`;
+}
+// Свойство, которого движок не понял, ненужным не называем: пользы от него просто не видно.
+function unseen(stats, item, missed) {
+  const lines = missed?.length ? own(item, missed) : [];
+  return lines.length ? stats.map((s) => (lines.includes(s.text) ? { ...s, grade: "unknown", label: "Не учтено", weight: 0 } : s)) : stats;
 }
 const quickLevel = () => ({ level: "low", text: "быстрая оценка по статам, урон не посчитан" });
 
@@ -91,13 +96,13 @@ function contest(view, e, profile, openly = false) {
   const pinned = lost.filter((x) => profile.keep?.includes(x.id));
   if (pinned.length) return `упадёт ${pinned.map(name).join(", ")}, а ты просил не терять`;
   const up = Math.max(e.damage || 0, e.life || 0), shot = Math.min(e.damage || 0, e.hit ?? (e.damage || 0));
-  if (view.again > 0 && shot < view.again) return `урон ${shot < 0 ? "−" : "+"}${show(shot)}%, но на твоём луке шанс ${view.again}% повторить выстрел. В расчёт он не входит, а это до +${view.again}% урона`;
+  if (view.again > 0 && shot < view.again) return `расчёт не учёл повторный выстрел твоего лука (шанс ${view.again}%), точная прибавка неизвестна. Свой лук пока сохрани`;
   const gone = up < SMALL_GAIN ? losses(view, e) : [], price = openly ? [] : prices(view, e, up);
   const said = [gone.length && `потеряешь: ${gone.join(", ")}`, price.join(", ")].filter(Boolean).join("; ");
   return said ? `прибавка ${up < SMALL_GAIN ? "всего " : ""}${show(up)}%, но ${said}` : "";
 }
 // Сопротивления стихиям до и после: что провалится и закрывает ли вещь самое слабое место.
-const ELEMENTS = { fire: "огонь", cold: "холод", lightning: "молния" }, WEAK = 45, SAFE = 60;
+const CAP = 75, ELEMENTS = { fire: "огонь", cold: "холод", lightning: "молния" }, WEAK = 45, SAFE = 60;
 function holes(e) {
   if (e?.was?.fire == null) return { falls: [], weak: "", lift: "" };
   const keys = Object.keys(ELEMENTS), low = keys.reduce((a, b) => (e.was[b] < e.was[a] ? b : a));
@@ -111,6 +116,14 @@ function holes(e) {
 const risky = (v, profile) => v.exact.life <= -profile.risk;
 // Последняя проверка перед твёрдым словом, одна для вещей, самоцветов, флаконов и оберегов. Новый вид вещи её не обойдёт:
 // совет она может только смягчить. old: снимаемая вещь, нужна там, где движок не считал. costs: цена, которую назвал сам вид вещи.
+// Сопротивление стихии упадёт ниже предела, но ещё не до опасного: надевать можно, а вернуть его придётся.
+// После кампании игра снимет ещё часть, поэтому говорим, сколько останется тогда.
+function owes(e, profile) {
+  if (e?.was?.fire == null) return "";
+  const later = STAGES[profile.stage]?.penalty - STAGES.farmer.penalty || 0;
+  const list = Object.keys(ELEMENTS).filter((k) => e.now[k] < CAP && e.was[k] - e.now[k] >= 5);
+  return list.length ? `придётся вернуть ${list.map((k) => `${ELEMENTS[k]}: ${Math.round(e.was[k])} → ${Math.round(e.now[k])}%${later ? `, после кампании ${Math.round(e.now[k] - later)}%` : ""}`).join("; ")}` : "";
+}
 const SOFT = { "Надень": WORDS, "Вставь": { medium: { better: "Вероятно поможет" }, low: { better: "Вероятно поможет" } } };
 function seal([label, why], { view, old, sure, profile }) {
   if (!SOFT[label]) return { advice: [label, why], sure };
@@ -124,6 +137,7 @@ function seal([label, why], { view, old, sure, profile }) {
     if (old.unknown?.length) trust = { level: "medium", text: `на надетом не понял: «${old.unknown.join("», «")}». Выгода может быть меньше` };
     else if (old.rarity === "unique") trust = { level: "medium", text: "надето уникальное, его особые свойства я не сравниваю" };
   }
-  return { advice: [trust.level === "high" ? label : SOFT[label][trust.level]?.better || "Недостаточно данных", why], sure: trust };
+  const debt = owes(e, profile), firm = debt && label === "Надень" ? "Надень с оговоркой" : label;
+  return { advice: [trust.level === "high" ? firm : SOFT[label][trust.level]?.better || "Недостаточно данных", debt ? `${why}, но ${debt}` : why], sure: trust };
 }
-module.exports = { seal, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };
+module.exports = { seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };
