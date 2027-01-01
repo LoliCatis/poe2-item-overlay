@@ -115,17 +115,43 @@ function readSwap(item, source, r) {
   return { places, missed, exact: matches(item, r.own) };
 }
 
+// Таланты из дерева: что даёт каждый вместе с путём до него и что потеряешь, если снять.
+function talent(t, o, base) {
+  return { ...t, damage: pct(o.CombinedDPS, base.CombinedDPS), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), speed: 0,
+    other: ["ManaRegenRecovery", "Mana", "SpiritUnreserved", "EffectiveMovementSpeedMod", "ManaPerSecondCost"].some((k) => Math.abs((o[k] || 0) - (base[k] || 0)) > Math.abs(base[k] || 0) * 0.01) };
+}
+
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = 0, problem = "", results = new Map(), running = false, job = null, items = [];
+  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = 0, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false;
+  // Порция талантов за раз: вещь, на которую нажали, ждёт не дольше неё.
+  async function nextTalents() {
+    const from = base;
+    if (!tree) {
+      const r = await c.ask({ cmd: "tree" }, 20000);
+      if (base !== from || job) return;
+      if (r.error) { treeWanted = false; tree = { error: r.error }; log({ engine: r.error }); return changed(); }
+      const list = (x) => (Array.isArray(x) ? x : []); // пустой список Lua приходит как {}
+      tree = { used: r.used, take: [], taken: [], rest: [...list(r.take).map((t) => ({ ...t, kind: "take" })), ...list(r.taken).map((t) => ({ ...t, kind: "taken", others: list(t.others) }))] };
+      tree.total = tree.rest.length;
+    }
+    const part = tree.rest.splice(0, 10);
+    if (part.length) {
+      const r = await c.ask({ cmd: "talents", ids: part.map((t) => t.id) }, 20000);
+      if (base !== from || job) return;
+      if (r.error) { treeWanted = false; tree = { error: r.error }; log({ engine: r.error }); return changed(); }
+      part.forEach(({ kind, ...t }, i) => tree[kind].push(talent(t, r.list[i], base)));
+    }
+    if (!tree.rest.length) { treeWanted = false; changed(); }
+  }
   async function run() {
     if (running) return;
     running = true;
     try {
-      while (job || (base && items.some((s) => !results.has(s)))) {
+      while (job || (base && (items.some((s) => !results.has(s)) || treeWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map();
+          job = null; base = null; results = new Map(); tree = null;
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -138,6 +164,7 @@ function createExact({ spawn, log, changed }) {
           continue;
         }
         const item = items.findLast((s) => !results.has(s));
+        if (!item) { await nextTalents(); continue; }
         const source = toEnglish(item), now = results;
         const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };
         const got = { ...readSwap(item, source, r), wornMissed };
@@ -166,6 +193,8 @@ function createExact({ spawn, log, changed }) {
       }
       run();
     },
+    askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
+    tree: () => (tree && (tree.error || !tree.rest.length) ? tree : null),
     get: (item) => results.get(item) || null,
     state: () => ({ ready: !!base, base, skill, skills, problem, busy: !base && !problem && !!key }),
     stop: () => c?.stop(),

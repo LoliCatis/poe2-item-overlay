@@ -218,6 +218,8 @@ function commands.load(q)
 	local config = build.configTab
 	local input = config.configSets and config.configSets[config.activeConfigSetId].input or config.input
 	input.resistancePenalty = q.penalty
+	-- Обычно PoB ставит врага в двух метрах, а из лука стреляют издалека.
+	input.enemyDistance = input.enemyDistance or 40
 	config:BuildModList()
 	-- Основное умение ищем по имени: после импорта PoB часто выбирает первое попавшееся.
 	-- Сначала выбранное игроком, потом из гайда, потом то, где больше всего поддержек.
@@ -255,6 +257,47 @@ function commands.swap(q)
 	local base = pick(enemies.usual.base)
 	base.BossDPS = enemies.boss.base.CombinedDPS
 	return { base = base, slots = out, own = own(item), unknown = unknown }
+end
+
+-- Дерево. Крупные таланты рядом с взятыми и сами взятые. Считаем их потом порциями, чтобы не задерживать вещи.
+local REACH = 7
+local function about(node)
+	return { id = node.id, name = node.dn, text = node.sd, odd = (node.unknown or node.extra) and true or nil }
+end
+function commands.tree()
+	local take, taken = {}, {}
+	for _, node in pairs(build.spec.nodes) do
+		if node.type == "Notable" and not node.ascendancyName then
+			if node.alloc then
+				local t, points, others = about(node), 0, {}
+				for _, d in ipairs(node.depends or {}) do
+					if d.alloc then
+						points = points + 1
+						if d ~= node and d.type ~= "Normal" then others[#others + 1] = { id = d.id, name = d.dn } end
+						if d.unknown or d.extra then t.odd = true end
+					end
+				end
+				t.points, t.others = points, others
+				taken[#taken + 1] = t
+			elseif node.path and node.pathDist and node.pathDist <= REACH then
+				local t = about(node)
+				t.points = node.pathDist
+				take[#take + 1] = t
+			end
+		end
+	end
+	return { take = take, taken = taken, used = (build.spec:CountAllocNodes()) }
+end
+function commands.talents(q)
+	local out = {}
+	enter(enemies.usual)
+	for i, id in ipairs(q.ids) do
+		local node, set = build.spec.nodes[id], {}
+		for _, n in pairs(node.alloc and node.depends or node.path) do set[n] = true end
+		set[node] = true
+		out[i] = pick(enemies.usual.calc(node.alloc and { removeNodes = set } or { addNodes = set }))
+	end
+	return { list = out }
 end
 
 function HANDLE(text)

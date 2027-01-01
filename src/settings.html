@@ -63,7 +63,7 @@ summary{cursor:pointer;color:var(--dim)}details p{margin-top:6px}
 label{display:grid;gap:4px;color:var(--dim)}
 input,select{min-height:42px;padding:6px 10px;background:var(--ink);color:var(--bone);border:1px solid #6b563b;width:100%}
 .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
-.over{font-weight:500;color:var(--dim);font-size:.75em}.hands{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--raised)}.hands span{flex-basis:100%;font-weight:700;color:#e6b94e}.hands .btn{min-height:36px;padding:0 14px}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.instead{margin-top:10px;font-weight:700}.trust{display:block;margin-top:8px;color:var(--dim);font-size:14px}
+.over{font-weight:500;color:var(--dim);font-size:.75em}.hands{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--raised)}.hands span{flex-basis:100%;font-weight:700;color:#e6b94e}.hands .btn{min-height:36px;padding:0 14px}.talents{padding-left:24px;margin:10px 0}.talents li{padding:9px 0;border-top:1px solid #33281d}ul.talents{list-style:none;padding-left:0}.talent{display:flex;justify-content:space-between;gap:12px}.talent b{font-size:18px}.talent span{color:var(--dim);white-space:nowrap}.talents small{display:block;color:var(--dim);font-size:15px;margin-top:3px}#tree h3{margin-top:16px}#treeBtn[aria-pressed=true]{background:var(--bronze);color:#fff}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.instead{margin-top:10px;font-weight:700}.trust{display:block;margin-top:8px;color:var(--dim);font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .check{display:flex;align-items:center;gap:10px;color:var(--bone)}
 .check input{width:20px;min-height:20px;accent-color:#e6b94e}
@@ -74,7 +74,7 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 </style>
 </head>
 <body>
-<header><div><h1 id="name"></h1><p id="from"></p><p id="source"></p></div><div id="stages" role="group" aria-label="Билд"></div><button class="btn" id="toggle" type="button"></button></header>
+<header><div><h1 id="name"></h1><p id="from"></p><p id="source"></p></div><div id="stages" role="group" aria-label="Билд"></div><button class="btn" id="treeBtn" type="button">Дерево</button><button class="btn" id="toggle" type="button"></button></header>
 <main>
 <div>
 <div id="doll"></div>
@@ -83,6 +83,7 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 </div>
 <div>
 <div class="plate" id="item"></div>
+<div class="plate pane" id="tree" hidden></div>
 <div class="plate pane" id="settings">
 <div id="empty">
 <h2>Покажи, что на тебе надето</h2>

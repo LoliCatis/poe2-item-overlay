@@ -1,4 +1,4 @@
-"""Собирает src/data/{tiers,lines,bases,names}.json.
+"""Собирает src/data/{tiers,lines,bases,names,passives}.json.
 
 Источники:
   mods.json  https://github.com/repoe-fork/poe2 (data/mods.json)
@@ -64,6 +64,15 @@ for r in rows("ru", "items.ndjson"):
     if "name" in r and ((slot and r.get("namespace") == "ITEM") or r.get("namespace") == "UNIQUE"):
         names[r["name"]] = r["refName"]
 
+# Русские названия крупных талантов дерева, ключ: номер таланта.
+passives = {}
+for r in rows("ru", "stats.ndjson"):
+    for stat in r.get("stats", [r]):
+        if stat.get("ref") == "Allocates #":
+            for m in stat["matchers"]:
+                if "value" in m:
+                    passives[str(m["value"])] = m["string"].replace("Активирует ", "")
+
 NUM = r"\(?-?\d+(?:\.\d+)?(?:-+\d+(?:\.\d+)?)?\)?"
 
 
@@ -114,7 +123,7 @@ for table in tiers.values():
     for group in table.values():
         group["tiers"].sort(key=lambda t: (t[0], t[1]))
 
-for name, data in {"tiers": {"version": version, "slots": tiers}, "lines": lines, "bases": bases, "names": names}.items():
+for name, data in {"tiers": {"version": version, "slots": tiers}, "lines": lines, "bases": bases, "names": names, "passives": passives}.items():
     (out / f"{name}.json").write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
 print({k: len(v) for k, v in tiers.items()})

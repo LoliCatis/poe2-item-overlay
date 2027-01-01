@@ -8,7 +8,7 @@ const CELLS = {
   r1: ["ring", "Ring 1"], body: ["body_armour"], r2: ["ring", "Ring 2"], r3: ["ring", "Ring 3"],
   gloves: ["gloves"], belt: ["belt"], boots: ["boots"],
 };
-let last = null, picked = null, pickedId = null, settingsOpen = false;
+let last = null, picked = null, pickedId = null, settingsOpen = false, treeOpen = false;
 
 for (const [id, name] of Object.entries(FIELDS)) {
   const input = el("input");
@@ -35,7 +35,7 @@ function drawDoll(c) {
       b.title = w ? `${PLACES[slot]}: ${w.name}` : PLACES[slot];
       b.setAttribute("aria-label", `${PLACES[slot]}${w ? ` ${w.name}: ${w.label}` : ""}${up ? ", есть лучше" : ""}`);
       b.setAttribute("aria-pressed", String(!settingsOpen && cell === picked));
-      b.addEventListener("click", () => { choose(cell); settingsOpen = false; draw(last); });
+      b.addEventListener("click", () => { treeOpen = false; choose(cell); settingsOpen = false; draw(last); });
     }
     return b;
   }).filter(Boolean));
@@ -55,7 +55,7 @@ function button(text, onClick) {
   return b;
 }
 function drawItem(c) {
-  $("item").hidden = settingsOpen || !picked;
+  $("item").hidden = settingsOpen || treeOpen || !picked;
   if (!picked) return;
   const slot = CELLS[picked][0], w = wornIn(c, picked), seen = c.seen.filter((s) => s.slot === slot);
   const cand = seen.find((s) => s.id === pickedId);
@@ -106,11 +106,32 @@ function drawItem(c) {
   const list = $("item").querySelector(".list");
   if (list) list.scrollTop = scroll;
 }
+// Дерево: сверху то, что даёт больше всего на одно очко, снизу взятое без заметной пользы.
+const points = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "очко" : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? "очка" : "очков"}`;
+function drawTree(c) {
+  $("tree").hidden = !treeOpen;
+  $("treeBtn").setAttribute("aria-pressed", String(treeOpen));
+  if (!treeOpen) return;
+  const say = (...text) => $("tree").replaceChildren(el("h2", "", "Дерево"), ...text.map((t) => el("p", "", t)));
+  if (!c.exact.on) return say(c.exact.busy ? "Запускаю расчёт…" : "Дерево считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
+  const t = c.tree;
+  if (!t) { window.api.tree(); return say("Считаю таланты рядом с твоими, это несколько секунд…"); }
+  if (t.error) return say("Дерево посчитать не вышло. Причина записана в log.txt рядом с программой.");
+  const row = (x, n) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "", points(x.points))),
+    ...(n ? [exactLine({ damage: x.damage, life: x.life }, true)] : []),
+    el("small", "", x.stats.join("; ")), ...(x.odd ? [el("small", "warn", "Часть свойств движок не понял, польза может быть больше")] : []));
+  const weak = t.weak.length ? [el("h3", "", "Взято, но почти не помогает"), el("p", "", "Если снять, урон и живучесть изменятся меньше чем на полпроцента."), el("ul", "talents", null, ...t.weak.map((x) => row(x, false)))] : [el("p", "", "Бесполезных крупных талантов среди взятых не нашёл.")];
+  $("tree").replaceChildren(el("h2", "", "Куда вложить очки"),
+    el("p", "", "Сверху самое выгодное на одно очко. Очки и прибавка посчитаны вместе с путём. Название можно вбить в поиск на дереве в игре."),
+    ...(t.take.length ? [el("ol", "talents", null, ...t.take.map((x) => row(x, true)))] : [el("p", "", "Рядом нет талантов, которые заметно прибавят урон или живучесть.")]), ...weak,
+    ...(t.unknown.length ? [el("p", "", `Не могу судить, движок понял не всё: ${t.unknown.join(", ")}.`)] : []),
+    el("p", "", "Считается по последнему импорту. Взял новые очки, импортируй персонажа в Path of Building ещё раз. Смену правил и таланты восхождения не советую, их решай сам."));
+}
 function draw(c) {
   const fresh = c.latest && last && c.latest !== last.latest && c.seen.find((s) => s.id === c.latest);
   last = c;
   const b = c.build, auto = b && !c.profile.manual;
-  if (fresh) { choose(cellOf(c, fresh.slot), fresh.id); settingsOpen = false; }
+  if (fresh) { choose(cellOf(c, fresh.slot), fresh.id); settingsOpen = treeOpen = false; }
   if (!picked || !(wornIn(c, picked) || c.seen.some((s) => s.slot === CELLS[picked][0]))) {
     const first = c.seen.find((s) => s.advice.label === "Надень") || c.worn[0] || c.seen[0];
     picked = null;
@@ -133,11 +154,14 @@ function draw(c) {
     b.setAttribute("aria-pressed", String(c.profile.stage === s.id));
     return b;
   }));
-  $("toggle").hidden = !picked;
-  $("toggle").textContent = settingsOpen ? "К вещам" : "Настройки";
+  $("toggle").hidden = !picked && !treeOpen;
+  $("treeBtn").hidden = !b || c.profile.manual;
+  if ($("treeBtn").hidden) treeOpen = false;
+  $("toggle").textContent = settingsOpen || treeOpen ? "К вещам" : "Настройки";
 
   drawDoll(c);
   drawItem(c);
+  drawTree(c);
   $("orbs").replaceChildren(...[["Огонь", "fire"], ["Холод", "cold"], ["Молния", "lightning"], ["Хаос", "chaos"]].map(([name, key]) => {
     const all = Math.round(c.now[key]), v = Math.min(75, all), fill = el("i");
     fill.style.height = `${Math.max(0, Math.min(100, (v / 75) * 100))}%`;
@@ -147,7 +171,7 @@ function draw(c) {
   if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit], ["Уклонение", c.evade == null ? null : `${Math.round(c.evade)}%`]);
   $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", v))));
 
-  $("settings").hidden = !settingsOpen;
+  $("settings").hidden = !settingsOpen || treeOpen;
   $("clear").hidden = !c.seen.length;
   $("clear").textContent = `Забыть просмотренные вещи (${c.seen.length})`;
   $("empty").hidden = !!b;
@@ -179,8 +203,9 @@ async function save(change) {
   const r = await window.api.save(change);
   $("state").textContent = r.ok ? "Сохранено" : `Не сохранилось: ${r.error}. Перенеси папку туда, где есть право записи`;
 }
-$("toggle").addEventListener("click", () => { settingsOpen = !settingsOpen; $("state").textContent = ""; draw(last); });
+$("toggle").addEventListener("click", () => { if (treeOpen) treeOpen = settingsOpen = false; else settingsOpen = !settingsOpen; $("state").textContent = ""; draw(last); });
 for (const id of ["hotkey", "wearKey", "viewKey", "focus", "skill"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+$("treeBtn").addEventListener("click", () => { treeOpen = true; settingsOpen = false; draw(last); });
 $("brief").addEventListener("change", (e) => save({ brief: e.target.checked }));
 $("saveUnknown").addEventListener("change", (e) => save({ saveUnknown: e.target.checked }));
 $("pobFile").addEventListener("change", (e) => save({ pobFile: e.target.value }));
