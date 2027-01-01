@@ -1,0 +1,67 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const { parseItem, matchLine } = require("../src/item");
+const { judge } = require("../src/judge");
+const { WEIGHTS, weightsFor, DEFAULT_PROFILE: P } = require("../src/build");
+const TIERS = require("../src/data/tiers.json");
+const LINES = require("../src/data/lines.json");
+const s = require("../src/sample");
+const stat = (r, ref) => r.stats.find((x) => x.ref === ref);
+
+test("русский нагрудник: одинаковые статы складываются", () => {
+  const item = parseItem(s.chestRu);
+  assert.equal(item.slot, "body_armour");
+  assert.deepEqual(item.requires, { level: 58, str: 0, dex: 110, int: 0 });
+  assert.deepEqual(item.unknown, []);
+  const r = judge(item, P);
+  assert.match(stat(r, "# to maximum Life").text, /всего 160/);
+  assert.equal(stat(r, "#% to Cold Resistance").grade, "top");
+  assert.equal(stat(r, "#% to Fire Resistance").grade, "trash");
+  assert.ok(["good", "top"].includes(r.grade), r.score);
+});
+test("английский лук: DPS и разбор урона", () => {
+  const item = parseItem(s.bowEn);
+  assert.equal(item.props.phys, 48.5);
+  assert.equal(item.props.ele, 86);
+  const r = judge(item, P);
+  assert.ok(r.facts.includes("DPS 161"));
+  assert.equal(stat(r, "#% increased Light Radius").grade, "trash");
+});
+test("кольцо без подробного текста, неизвестный стат не ругаем", () => {
+  const r = judge(parseItem(s.ringPlain), P);
+  assert.ok(stat(r, "#% to all Elemental Resistances"));
+  assert.equal(r.stats.at(-1).label, "Не распознал");
+  assert.match(r.notes.join(), /70 уровень/);
+});
+test("числа внутри текста и отрицательные статы", () => {
+  assert.equal(matchLine("5% increased Attack Speed per 10 Dexterity").value, 5);
+  assert.equal(matchLine("10% reduced Attack Speed").value, -10);
+});
+test("не вещь и неподдерживаемый класс", () => {
+  assert.equal(parseItem("пароль"), null);
+  assert.ok(judge(null, P).error);
+  assert.ok(judge(parseItem("Item Class: Jewels\nRarity: Rare\nA\nRuby\n--------\nItem Level: 5"), P).error);
+});
+test("каждый важный стат известен игре на обоих языках", () => {
+  for (const lang of ["ru", "en"]) {
+    const known = new Set(Object.values(LINES[lang]).map((x) => x[0]));
+    for (const slot of Object.keys(WEIGHTS))
+      for (const ref of Object.keys(weightsFor(slot, P))) assert.ok(known.has(ref), `${lang}: ${ref}`);
+  }
+});
+test("лучшие статы дают высокий балл, ненужные низкий, в каждом слоте", () => {
+  for (const slot of Object.keys(WEIGHTS)) {
+    const key = TIERS.slots[slot] ? slot : `${slot}:dex`;
+    const table = TIERS.slots[key], w = weightsFor(slot, P);
+    const refs = Object.keys(table).filter((k) => !k.includes(" + "));
+    const take = (type, f) => refs.filter((k) => table[k].type === type).sort(f).slice(0, 3);
+    const make = (f) => judge({
+      slot, rarity: "rare", props: { evasion: 100 }, requires: {}, unknown: [],
+      mods: [...take("prefix", f), ...take("suffix", f)].map((ref) => ({ ref, text: ref, value: 9999 })),
+    }, P);
+    const hi = make((a, b) => (w[b] || 0) - (w[a] || 0)), lo = make((a, b) => (w[a] || 0) - (w[b] || 0));
+    assert.equal(hi.score, 100, slot);
+    assert.ok(lo.score < 45, `${slot} ${lo.score}`);
+  }
+});

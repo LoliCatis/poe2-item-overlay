@@ -1,0 +1,116 @@
+"""Собирает src/data/{tiers,lines,bases}.json.
+
+Источники:
+  mods.json  https://github.com/repoe-fork/poe2 (data/mods.json)
+  тексты     https://github.com/Kvan7/Exiled-Exchange-2 (renderer/public/data, MIT)
+
+Запуск: python3 scripts/build-data.py <mods.json> <папка Exiled-Exchange-2> <версия игры>
+"""
+import json
+import pathlib
+import re
+import sys
+
+mods_path, ee2, version = sys.argv[1:4]
+out = pathlib.Path(__file__).resolve().parent.parent / "src" / "data"
+ee2 = pathlib.Path(ee2) / "renderer" / "public" / "data"
+
+ARMOUR = ["dex", "str", "int", "str_dex", "str_int", "dex_int", "str_dex_int"]
+SLOTS = {
+    "bow": ["bow", "ranged", "two_hand_weapon", "weapon"],
+    "quiver": ["quiver"],
+    "ring": ["ring"],
+    "amulet": ["amulet"],
+    "belt": ["belt"],
+}
+for slot in ("body_armour", "helmet", "gloves", "boots"):
+    for a in ARMOUR:
+        SLOTS[f"{slot}:{a}"] = [slot, f"{a}_armour", "armour"]
+
+CATEGORY = {"Bow": "bow", "Quiver": "quiver", "Ring": "ring", "Amulet": "amulet", "Belt": "belt",
+            "Body Armour": "body_armour", "Helmet": "helmet", "Gloves": "gloves", "Boots": "boots"}
+
+
+def rows(lang, name):
+    with open(ee2 / lang / name, encoding="utf-8") as f:
+        return [json.loads(x) for x in f if x.strip()]
+
+
+lines = {}
+for lang in ("en", "ru"):
+    table = {}
+    for r in rows(lang, "stats.ndjson"):
+        # Часть записей держит несколько вариантов одного текста в "stats".
+        for stat in r.get("stats", [r]):
+            for m in stat.get("matchers", []):
+                s = re.sub(r"\s+", " ", m["string"]).strip().lower()
+                entry = [stat["ref"]]
+                if m.get("negate"):
+                    entry.append(-1)
+                table.setdefault(s, entry)
+    lines[lang] = table
+
+bases = {}
+for lang in ("en", "ru"):
+    for r in rows(lang, "items.ndjson"):
+        slot = CATEGORY.get((r.get("craftable") or {}).get("category"))
+        if slot and r.get("namespace") == "ITEM":
+            bases[r["name"]] = slot
+
+NUM = r"\(?-?\d+(?:\.\d+)?(?:-+\d+(?:\.\d+)?)?\)?"
+
+
+def refs_of(text):
+    found = []
+    for line in text.split("\n"):
+        line = re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", r"\1", line)
+        line = re.sub(r"[+]?" + NUM, "#", line)
+        hit = lines["en"].get(re.sub(r"\s+", " ", line).strip().lower())
+        if not hit:
+            return None
+        found.append(hit[0])
+    return found
+
+
+mods = json.load(open(mods_path, encoding="utf-8"))
+tiers, skipped = {}, set()
+for mod in mods.values():
+    if mod["domain"] != "item" or mod["generation_type"] not in ("prefix", "suffix") or not mod["text"]:
+        continue
+    if mod["is_essence_only"]:
+        continue
+    slots = []
+    for slot, tags in SLOTS.items():
+        weight = next((w["weight"] for w in mod["spawn_weights"] if w["tag"] in tags or w["tag"] == "default"), 0)
+        if weight > 0:
+            slots.append(slot)
+    if not slots:
+        continue
+    refs = refs_of(mod["text"])
+    if not refs:
+        skipped.add(mod["text"].split("\n")[0][:90])
+        continue
+    # Значения берём из текста: там уже игровые единицы, а не внутренние.
+    clean = re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", r"\1", mod["text"])
+    values = []
+    for line in clean.split("\n"):
+        nums = [[abs(float(x)) for x in re.findall(r"\d+(?:\.\d+)?", n)] for n in re.findall(NUM, line)]
+        if not nums:
+            nums = [[1.0]]
+        values.append([round(sum(n[0] for n in nums) / len(nums), 2), round(sum(n[-1] for n in nums) / len(nums), 2)])
+    key = " + ".join(refs)
+    for slot in slots:
+        tiers.setdefault(slot, {}).setdefault(key, {"type": mod["generation_type"], "tiers": []})["tiers"].append(
+            [mod["required_level"], values])
+
+for table in tiers.values():
+    for group in table.values():
+        group["tiers"].sort(key=lambda t: (t[0], t[1]))
+
+for name, data in {"tiers": {"version": version, "slots": tiers}, "lines": lines, "bases": bases}.items():
+    (out / f"{name}.json").write_text(
+        json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
+print({k: len(v) for k, v in tiers.items()})
+print("без текста:", len(skipped))
+for s in sorted(skipped):
+    print("  ", s)

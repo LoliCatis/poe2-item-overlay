@@ -1,0 +1,128 @@
+"use strict";
+// Разбирает текст, который игра кладёт в буфер обмена, на русском и английском.
+const LINES = require("./data/lines.json");
+const BASES = require("./data/bases.json");
+
+const CLASSES = {
+  "Bows": "bow", "Луки": "bow",
+  "Quivers": "quiver", "Колчаны": "quiver",
+  "Rings": "ring", "Кольца": "ring",
+  "Amulets": "amulet", "Амулеты": "amulet",
+  "Belts": "belt", "Пояса": "belt",
+  "Body Armours": "body_armour", "Нательные доспехи": "body_armour",
+  "Helmets": "helmet", "Шлемы": "helmet",
+  "Gloves": "gloves", "Перчатки": "gloves",
+  "Boots": "boots", "Обувь": "boots",
+};
+const RARITY = {
+  Normal: "normal", Magic: "magic", Rare: "rare", Unique: "unique",
+  "Обычный": "normal", "Волшебный": "magic", "Редкий": "rare", "Уникальный": "unique",
+};
+const PROPS = {
+  "Armour": "armour", "Броня": "armour",
+  "Evasion Rating": "evasion", "Уклонение": "evasion",
+  "Energy Shield": "es", "Энергетический щит": "es",
+  "Physical Damage": "phys", "Физический урон": "phys",
+  "Elemental Damage": "ele", "Урон от стихий": "ele",
+  "Lightning Damage": "ele", "Урон от молнии": "ele",
+  "Cold Damage": "ele", "Урон от холода": "ele",
+  "Fire Damage": "ele", "Урон от огня": "ele",
+  "Attacks per Second": "aps", "Атак в секунду": "aps",
+  "Item Level": "ilvl", "Уровень предмета": "ilvl",
+};
+const MARK = /\s*\((implicit|rune|added rune|enchant|crafted|fractured|desecrated)\)$/;
+const UNSCALABLE = /\s+—\s+(Unscalable Value|Неизменяемое значение)$/;
+const NUMBER = /[+-]?\d+(?:[.,]\d+)?(?:\(-?\d[^)]*\))?/g;
+const BASE_NAMES = Object.keys(BASES).sort((a, b) => b.length - a.length);
+
+const isItem = (text) => /^(Item Class|Класс предмета): /.test(text);
+const num = (s) => parseFloat(s.replace(",", "."));
+const ranges = (s) =>
+  [...s.matchAll(/(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)/g)].reduce((sum, m) => sum + (num(m[1]) + num(m[2])) / 2, 0);
+
+// «+15(11-15)% к сопротивлению холоду» -> { ref: "#% to Cold Resistance", value: 15 }
+function matchLine(raw) {
+  const line = raw.replace(UNSCALABLE, "").replace(MARK, "").replace(/\s+/g, " ").trim();
+  const found = [...line.matchAll(NUMBER)];
+  const count = Math.min(found.length, 5);
+  // Часть чисел бывает постоянной частью текста («за каждые 10 ловкости»).
+  for (let mask = 0; mask < 1 << count; mask++) {
+    let out = "", at = 0;
+    const values = [];
+    found.forEach((m, i) => {
+      out += line.slice(at, m.index);
+      if (mask & (1 << i)) out += m[0];
+      else { out += "#"; values.push(num(m[0])); }
+      at = m.index + m[0].length;
+    });
+    out = (out + line.slice(at)).toLowerCase();
+    const hit = LINES.ru[out] || LINES.en[out];
+    if (hit) {
+      const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 1;
+      return { ref: hit[0], value: avg * (hit[1] || 1), text: line.replace(/(\d)\(-?\d[^)]*\)/g, "$1") };
+    }
+  }
+  return null;
+}
+
+function parseItem(text) {
+  if (!isItem(text)) return null;
+  const sections = text.replace(/\u200b/g, "").trim().split(/\r?\n-{8}\r?\n/).map((s) => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+  const head = sections.shift();
+  const after = (l) => (l || "").split(": ").slice(1).join(": ");
+  const itemClass = after(head[0]);
+  const rarity = RARITY[after(head[1])] || "other";
+  // Под шапкой игра может написать «Вы не можете использовать этот предмет…».
+  let names = head.slice(2);
+  if (names.length && /^(You cannot use|Вы не можете использовать)/.test(names[0])) {
+    names = names.slice(1);
+    if (!names.length && sections.length) names = sections.shift();
+  }
+  const base = names[names.length - 1] || "";
+  const baseKey = BASES[base] ? base : BASE_NAMES.find((b) => base.includes(b));
+  const slot = CLASSES[itemClass] || (baseKey && BASES[baseKey]) || null;
+
+  const item = {
+    itemClass, rarity, slot,
+    name: names[0] || "", base: names.length > 1 ? base : "",
+    props: {}, requires: {}, mods: [], unknown: [], unidentified: false,
+  };
+  const advanced = /^\{.+\}$/m.test(text);
+  let seenLevel = false;
+  for (const section of sections) {
+    let inMod = false;
+    for (const line of section) {
+      if (/^(Unidentified|Неопознано)/.test(line)) { item.unidentified = true; continue; }
+      const req = line.match(/^(?:Requires|Требуется): (.+)$/);
+      if (req) {
+        const r = req[1];
+        const pick = (re) => { const m = r.match(re); return m ? parseInt(m[1], 10) : 0; };
+        item.requires = {
+          level: pick(/(?:Level|Уровень)[^\d,]*(\d+)/),
+          str: pick(/(\d+)[^\d,]*(?:Str|Сил)/),
+          dex: pick(/(\d+)[^\d,]*(?:Dex|Ловк)/),
+          int: pick(/(\d+)[^\d,]*(?:Int|Инт)/),
+        };
+        continue;
+      }
+      const prop = !inMod && line.match(/^([^:{]+): (.+)$/);
+      if (prop && PROPS[prop[1]]) {
+        const key = PROPS[prop[1]];
+        if (key === "ilvl") { item.props.ilvl = parseInt(prop[2], 10); seenLevel = true; }
+        else if (key === "phys" || key === "ele") item.props[key] = (item.props[key] || 0) + ranges(prop[2]);
+        else item.props[key] = num(prop[2]);
+        continue;
+      }
+      if (/^\{.+\}$/.test(line)) { inMod = true; continue; }
+      if (line.startsWith("(")) continue;
+      const marked = MARK.test(line);
+      if (!(inMod || marked || (!advanced && seenLevel))) continue;
+      const hit = matchLine(line);
+      if (hit) item.mods.push(hit);
+      else if (inMod || marked || /\d/.test(line)) item.unknown.push(line.replace(/(\d)\(-?\d[^)]*\)/g, "$1"));
+    }
+  }
+  return item;
+}
+
+module.exports = { isItem, parseItem, matchLine };
