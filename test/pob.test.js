@@ -48,6 +48,8 @@ test("кольцо сравниваем со слабым из двух и по�
 test("надетая вещь узнаёт себя", () => {
   const ring = "Item Class: Rings\nRarity: Rare\nGrim Band\nGold Ring\n--------\nItem Level: 60\n--------\n10% increased Rarity of Items found (implicit)\n--------\nAdds 5 to 9 Fire damage to Attacks\n+15% to Cold Resistance";
   assert.equal(judge(parseItem(ring), DEFAULT_PROFILE, b.worn).compare.text, "Это сейчас на тебе");
+  // То же имя, но другой ролл: это уже другая вещь, её надо сравнивать.
+  assert.notEqual(judge(parseItem(ring.replace("+15%", "+40%")), DEFAULT_PROFILE, b.worn).compare.text, "Это сейчас на тебе");
 });
 test("список надетого на русском, слабые сверху", () => {
   const list = inspect(b.worn, DEFAULT_PROFILE);

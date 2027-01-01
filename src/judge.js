@@ -79,7 +79,12 @@ function rate(item, sums, profile) {
   return { rows, score, grade, slow };
 }
 
-const sameItem = (a, b) => a.slot === b.slot && a.name === b.name && a.mods.length === b.mods.length;
+// Та же вещь, только если совпали и статы, и их значения: её могли перековать после импорта.
+function sameItem(a, b) {
+  if (a.slot !== b.slot || a.name !== b.name) return false;
+  const x = sumMods(a.mods), y = sumMods(b.mods);
+  return x.size === y.size && [...x].every(([ref, s]) => y.has(ref) && Math.abs(s.value - y.get(ref).value) <= 0.5);
+}
 
 // Сравнение с надетым. Из колец берём то, которое слабее: менять будешь его.
 function versus(item, sums, profile, worn) {

@@ -61,8 +61,10 @@ function readBuild(entry) {
   return parsed.get(key);
 }
 function refreshBuild() {
-  builds = listBuilds(folders()).slice(0, 30);
-  const chosen = builds.find((b) => b.file === profile.pobFile);
+  const found = listBuilds(folders());
+  const chosen = found.find((b) => b.file === profile.pobFile);
+  builds = found.slice(0, 30);
+  if (chosen && !builds.includes(chosen)) builds.push(chosen); // выбранный руками не теряем
   // Без выбора берём свежего импортированного персонажа, а не чужой гайд.
   const all = chosen ? [] : builds.map(readBuild).filter(Boolean);
   const next = chosen ? readBuild(chosen) : all.find((b) => b.imported) || all[0] || null;
