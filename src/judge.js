@@ -90,10 +90,19 @@ function rate(item, sums, profile) {
   return { rows, score, grade, slow };
 }
 
+const CYRILLIC = /[а-я]/i;
 // Та же вещь, только если совпали и статы, и их значения: её могли перековать после импорта.
 function sameItem(a, b) {
-  if (a.slot !== b.slot || a.name !== b.name) return false;
+  if (a.slot !== b.slot) return false;
   const x = sumMods(a.mods), y = sumMods(b.mods);
+  if (a.name !== b.name) {
+    // В билде имена английские, в игре русские: одну вещь узнаём по свойствам.
+    if (CYRILLIC.test(a.name) === CYRILLIC.test(b.name) || a.rarity !== b.rarity) return false;
+    const both = [...x].filter(([ref]) => y.has(ref));
+    const extra = x.size + y.size - 2 * both.length;
+    return both.length >= Math.min(2, x.size) && both.length > 0 && extra <= (both.length >= 4 ? 2 : both.length >= 3 ? 1 : 0)
+      && both.every(([ref, s]) => Math.abs(s.value - y.get(ref).value) <= 0.5);
+  }
   return x.size === y.size && [...x].every(([ref, s]) => y.has(ref) && Math.abs(s.value - y.get(ref).value) <= 0.5);
 }
 

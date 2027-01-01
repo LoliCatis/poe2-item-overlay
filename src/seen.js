@@ -39,12 +39,11 @@ const ORDER = { better: 0, same: 2, worse: 3 };
 
 // Вещь, которая сейчас не нужна, но для билда после кампании лучше надетой и лучше остальных находок.
 // Судим по тирам высокого уровня, иначе «на потом» попало бы почти всё.
-// После шестой, последней главы игра снимает ещё 10% сопротивлений стихиям (хаос не трогает).
-const LATER_LEVEL = 80, LAST_PENALTY = 10;
+const LATER_LEVEL = 80;
 function keepForLater(list, profile, worn) {
   if (profile.stage === "farmer" || !ready("farmer")) return null;
   const later = { ...profile, stage: "farmer", level: Math.max(profile.level, LATER_LEVEL) };
-  for (const key of ["fire", "cold", "lightning"]) later[key] -= LAST_PENALTY;
+  for (const key of ["fire", "cold", "lightning"]) later[key] += STAGES.farmer.penalty - STAGES.leveling.penalty;
   const value = (x) => (x.item.slot === "bow" && x.r.dpsValue) || x.later.score || 0;
   return list.map((x) => ({ ...x, later: judge(x.item, later, worn) }))
     .filter((x) => ["good", "top"].includes(x.later.grade) && !x.later.compare?.unsure && !["worse", "same"].includes(x.later.compare?.verdict))

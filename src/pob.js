@@ -52,6 +52,14 @@ function parsePobItem(text) {
   return item;
 }
 
+function penaltyOf(xml) {
+  const active = (tags(xml, "Config")[0] || {}).activeConfigSet;
+  const sets = [...xml.matchAll(/<ConfigSet\b([^>]*)>([\s\S]*?)<\/ConfigSet>/g)].map((m) => ({ ...attrs(m[1]), body: m[2] }));
+  const set = sets.find((s) => s.id === active) || sets[0];
+  const input = set && tags(set.body, "Input").find((i) => i.name === "resistancePenalty");
+  return input && Number.isFinite(parseFloat(input.number)) ? parseFloat(input.number) : -60;
+}
+
 function parseBuild(xml) {
   // PoB пишет файл не за один раз: недописанный не трогаем.
   if (!/<PathOfBuilding2[\s>]/.test(xml) || !/<\/PathOfBuilding2>\s*$/.test(xml)) return null;
@@ -84,6 +92,8 @@ function parseBuild(xml) {
     str: int("Str"), dex: int("Dex"), int: int("Int"),
     fire: resist("Fire"), cold: resist("Cold"), lightning: resist("Lightning"), chaos: resist("Chaos"),
     life: int("Life"), mana: int("Mana"), spirit: int("Spirit"), evade: int("EvadeChance"),
+    // Штраф к стихиям, с которым PoB посчитал файл. Без записи это −60%, как после кампании.
+    penalty: penaltyOf(xml),
     setTitle: sets.length > 1 ? set.title || `№ ${sets.indexOf(set) + 1}` : "",
     imported: !!(tags(xml, "Import")[0] || {}).lastCharacterHash,
     worn,

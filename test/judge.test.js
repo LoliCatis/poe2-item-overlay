@@ -80,3 +80,16 @@ test("стат, который билду не нужен, не называет
   const junk = judge(parseItem(s.bowEn), P).stats.find((x) => !x.weight);
   assert.equal(junk.label, "Не нужно");
 });
+test("настоящее кольцо с русского клиента: всё распознано, тиры игры сходятся с таблицей, первый лучший", () => {
+  const item = parseItem(require("fs").readFileSync(require("path").join(__dirname, "ring-ru.txt"), "utf8"));
+  assert.deepEqual(item.unknown, []);
+  assert.equal(item.mods.length, 7);
+  const r = judge(item, P);
+  assert.ok(stat(r, "#% increased Rarity of Items found in Map").weight > 0);
+  assert.equal(stat(r, "#% to Fire Resistance").tier, null, "сумма двух свойств тира не имеет");
+  for (const m of item.mods.filter((x) => x.tier)) {
+    const { tiers } = TIERS.slots.ring[m.ref];
+    const at = tiers.findLastIndex((t) => m.value >= t[1][0][0]);
+    assert.equal(tiers.length - at, m.tier, m.ref);
+  }
+});

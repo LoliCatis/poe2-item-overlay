@@ -109,6 +109,7 @@ function draw(c) {
   $("source").textContent = [
     c.fresh.text,
     b && (auto ? "" : `вещи из Path of Building от ${when}`), b?.setTitle && `комплект «${b.setTitle}»`,
+    c.noGuide && "важность статов пока как на прокачке",
     c.marked.length && `отмечено в игре: ${c.marked.length}`].filter(Boolean).join(", ");
   $("source").className = c.fresh.old ? "old" : "";
   $("stages").replaceChildren(...(c.stages.length > 1 ? c.stages : []).map((s) => {
@@ -127,7 +128,7 @@ function draw(c) {
     return el("div", key, null, el("div", "orb", null, fill, icon(key)), el("b", "", `${v}%`), el("small", "", v < 75 ? `${name}, ещё ${75 - v}` : `${name}, хватает`));
   }));
   const nums = [["Сила", c.now.str], ["Ловкость", c.now.dex], ["Интеллект", c.now.int]];
-  if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit], ["Уклонение", b.evade == null ? null : `${b.evade}%`]);
+  if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit]);
   $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", v))));
 
   $("settings").hidden = !settingsOpen;

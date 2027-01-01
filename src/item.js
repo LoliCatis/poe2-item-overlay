@@ -33,11 +33,14 @@ const PROPS = {
 const MARK = /\s*\((implicit|rune|added rune|enchant|crafted|fractured|desecrated)\)$/;
 const UNSCALABLE = /\s+—\s+(Unscalable Value|Неизменяемое значение)$/;
 const NUMBER = /[+-]?\d+(?:[.,]\d+)?(?:\(-?\d[^)]*\))?/g;
+// В русских данных у редкости находок два имени: на вещи «#% повышение редкости найденных предметов».
+const ALIAS = { "#% increased Rarity of Items found": "#% increased Rarity of Items found in Map" };
 const BASE_NAMES = Object.keys(BASES).sort((a, b) => b.length - a.length);
 
 // Русский текст стата по его английскому имени, числа подставляем свои.
 const RU = {};
 for (const [text, [ref, sign]] of Object.entries(LINES.ru)) if (!sign && !RU[ref]) RU[ref] = text;
+for (const [from, to] of Object.entries(ALIAS)) if (RU[from]) RU[to] = RU[from];
 function russian(ref, values) {
   let i = 0;
   const t = (RU[ref] || ref).replace(/#/g, () => String(Math.round((values[i++] ?? 0) * 100) / 100).replace(".", ","));
@@ -76,7 +79,7 @@ function matchLine(raw) {
     const hit = LINES.ru[out] || LINES.en[out];
     if (hit) {
       const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 1;
-      return { ref: hit[0], value: avg * (hit[1] || 1), values, text: line.replace(/(\d)\(-?\d[^)]*\)/g, "$1") };
+      return { ref: ALIAS[hit[0]] || hit[0], value: avg * (hit[1] || 1), values, text: line.replace(/(\d)\(-?\d[^)]*\)/g, "$1") };
     }
   }
   return null;

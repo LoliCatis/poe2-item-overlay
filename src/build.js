@@ -112,10 +112,11 @@ function resistWeights({ fire, cold, lightning, chaos }) {
   };
 }
 
-// Два этапа. Пока у этапа нет своих важностей, окно его не предлагает.
+// Два этапа. penalty: сколько сопротивлений стихиям снимает игра, −50% в шестой главе и −60% после неё.
+// Пока у этапа нет своих важностей, работают важности прокачки.
 const STAGES = {
-  leveling: { name: "Прокачка", guide: GUIDE, weights: WEIGHTS },
-  farmer: { name: "После кампании", guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null },
+  leveling: { name: "Прокачка", penalty: -50, guide: GUIDE, weights: WEIGHTS },
+  farmer: { name: "После кампании", penalty: -60, guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null },
 };
 const ready = (stage) => !!STAGES[stage]?.weights;
 const weightsFor = (slot, profile) => ({ ...resistWeights(profile), ...(STAGES[ready(profile.stage) ? profile.stage : "leveling"].weights[slot]) });

@@ -3,7 +3,7 @@ const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, dialog, ipcMa
 const fs = require("fs");
 const path = require("path");
 const { parseItem } = require("./item");
-const { judge, inspect } = require("./judge");
+const { judge, inspect, sameItem } = require("./judge");
 const { mergeWorn, mark, unmark, swap, cleanMarks, active } = require("./wear");
 const { remember, clean, rank } = require("./seen");
 const { copyItem, ERRORS } = require("./copy");
@@ -21,6 +21,7 @@ const profilePath = path.join(home, "profile.json");
 const seenPath = path.join(home, "seen.json");
 const marksPath = path.join(home, "worn.json");
 
+const ELEMENTS = ["fire", "cold", "lightning"];
 const LIMITS = { level: [1, 100], str: [0, 2000], dex: [0, 2000], int: [0, 2000], fire: [-200, 90], cold: [-200, 90], lightning: [-200, 90], chaos: [-200, 90] };
 // F1 и F8 заняты самой игрой: показатели и снимок экрана.
 const HOTKEYS = Array.from({ length: 12 }, (_, i) => `F${i + 1}`).filter((k) => k !== "F1" && k !== "F8");
@@ -38,7 +39,7 @@ function cleanProfile(raw) {
     if (used.includes(out[id])) out[id] = HOTKEYS.find((k) => !used.includes(k) && k !== DEFAULT_PROFILE.viewKey);
     used.push(out[id]);
   }
-  out.stage = ready(raw?.stage) ? raw.stage : DEFAULT_PROFILE.stage;
+  out.stage = STAGES[raw?.stage] ? raw.stage : DEFAULT_PROFILE.stage;
   out.brief = raw?.brief === true;
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
@@ -110,6 +111,8 @@ function current() {
   const out = { ...profile };
   if (build && !profile.manual) {
     for (const key of Object.keys(LIMITS)) if (build[key] !== null) out[key] = build[key];
+    // PoB сам ставит штраф −60%, а в шестой главе он ещё −50%.
+    for (const key of ELEMENTS) if (build[key] !== null) out[key] += STAGES[profile.stage].penalty - build.penalty;
     // В файле цифры со старой вещью, а на персонаже уже отмеченная.
     for (const [place, m] of active(marks, build.worn)) Object.assign(out, swap(resists(out), build.worn.find((w) => w.place === place), m.item));
   }
@@ -129,15 +132,17 @@ const resists = ({ fire, cold, lightning, chaos }) => ({ fire, cold, lightning, 
 
 // Урон своего лука в файле PoB не записан: помним его с последней проверки в игре.
 const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
-  w.slot === "bow" && !w.props.aps && profile.bow?.name === w.name ? { ...w, props: { ...w.props, ...profile.bow } } : w);
+  w.slot === "bow" && !w.props.aps && profile.bow?.name === w.name ? { ...w, props: { ...w.props, phys: profile.bow.phys, ele: profile.bow.ele, aps: profile.bow.aps } } : w);
+// Имена в билде английские. Если вещь уже смотрели в игре, показываем её русское имя.
+const named = (list) => list.map((w) => ({ ...w, name: seen.find((s) => sameItem(s.item, w))?.item.name || w.name }));
 
 function character() {
   const p = current();
   return {
-    profile, now: p, stages: Object.keys(STAGES).filter(ready).map((id) => ({ id, name: STAGES[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
+    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), noGuide: !ready(profile.stage), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
-    build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, life: build.life, mana: build.mana, spirit: build.spirit, evade: build.evade },
-    worn: inspect(worn(), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, worn(), !!build), latest,
+    build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, life: build.life, mana: build.mana, spirit: build.spirit },
+    worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, worn(), !!build), latest,
   };
 }
 const pushCharacter = () => { if (settings) settings.webContents.send("character", character()); };
@@ -242,17 +247,18 @@ function journal(entry) {
   saveText("log.txt", `${history.slice(-200).join("\n")}\n`);
 }
 function judgeItem(item) {
-  const result = judge(item, current(), worn());
+  const result = judge(item, current(), named(worn()));
   if (item?.slot === "bow" && item.props.aps && result.compare?.text === "Это сейчас на тебе") {
     const { phys = 0, ele = 0, aps } = item.props;
-    profile.bow = { name: item.name, phys, ele, aps };
+    profile.bow = { name: (worn().find((w) => sameItem(w, item)) || item).name, phys, ele, aps };
     store();
   }
   if (!result.error) {
     const next = remember(seen, item);
     const id = next[next.length - 1].id;
     result.advice = rank(next, current(), worn(), !!build).find((x) => x.id === id)?.advice;
-    if (result.advice) { latest = id; setSeen(next); } else pushCharacter();
+    if (result.advice) latest = id;
+    setSeen(next); // надетую тоже помним: по ней узнаём русское имя
   }
   show(result.compare?.text === "Это сейчас на тебе" || result.error ? result : { ...result, wearKey: profile.wearKey, fresh: freshness() });
 }
@@ -265,10 +271,10 @@ function toggleView() {
   overlay.webContents.send("result", { ...last, viewKey: profile.viewKey, brief: profile.brief, stage: profile.stage === "leveling" ? "" : STAGES[profile.stage].name });
 }
 function wearItem(item) {
-  const result = judge(item, current(), worn());
+  const result = judge(item, current(), named(worn()));
   if (result.error) return show(result);
   const done = wear(item);
-  show({ ...judge(item, current(), worn()), worn: done ? "new" : "already", instead: done && done.old?.name });
+  show({ ...judge(item, current(), named(worn())), worn: done ? "new" : "already", instead: done && done.old?.name });
 }
 
 function disarm() {
@@ -313,8 +319,8 @@ ipcMain.handle("save", (_, raw) => {
   const checked = raw && Object.keys(LIMITS).some((k) => k in raw) ? { numbersAt: Date.now() } : null;
   const before = profile.stage;
   profile = cleanProfile({ ...profile, ...raw, ...checked });
-  // После кампании сопротивления падают, поэтому старые цифры просим сверить заново.
-  if (profile.stage !== before && !checked) profile.numbersAt = 0;
+  // После кампании игра снимает ещё 10% стихий. Вписанные руками цифры сдвигаем, билд из PoB сдвигает current().
+  if (profile.stage !== before && !checked) for (const key of ELEMENTS) profile[key] += STAGES[profile.stage].penalty - STAGES[before].penalty;
   const r = store();
   refreshBuild();
   pushCharacter();

@@ -66,3 +66,18 @@ test("поиск билдов: свежие сверху, пропавшая п�
   assert.deepEqual(listBuilds([dir, path.join(dir, "нет")]).map((x) => x.name), ["new", "old"]);
   fs.rmSync(dir, { recursive: true });
 });
+test("штраф к сопротивлениям берём из файла, без записи он как после кампании", () => {
+  const xml = fs.readFileSync(path.join(__dirname, "pob-sample.xml"), "utf8");
+  assert.equal(parseBuild(xml).penalty, -60);
+  assert.equal(parseBuild(xml.replace('<ConfigSet id="1">', '<ConfigSet id="1"><Input name="resistancePenalty" number="-50"/>')).penalty, -50);
+});
+test("одна вещь с английским и русским именем узнаётся по свойствам", () => {
+  const { sameItem } = require("../src/judge");
+  const { parseItem } = require("../src/item");
+  const { parsePobItem } = require("../src/pob");
+  const ru = parseItem(fs.readFileSync(path.join(__dirname, "ring-ru.txt"), "utf8"));
+  const en = (fire) => parsePobItem(`Rarity: RARE\nSun Grip\nRuby Ring\nItem Level: 57\nImplicits: 1\n{range:0.5}+21% to Fire Resistance\nAdds 2 to 35 Lightning damage to Attacks\n+77 to maximum Mana\n18% increased Rarity of Items found\n+18% to Lightning Resistance\n+${fire}% to Fire Resistance\nLeeches 5.39% of Physical Damage as Mana`);
+  assert.ok(sameItem(ru, en(12)));
+  assert.ok(!sameItem(ru, en(14)));
+  assert.ok(!sameItem(en(12), { ...en(12), name: "Other Grip" }), "на одном языке разные имена значат разные вещи");
+});
