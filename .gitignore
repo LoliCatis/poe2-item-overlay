@@ -2,3 +2,5 @@ node_modules/
 dist/
 profile.json
 seen.json
+log.txt
+last-item.txt

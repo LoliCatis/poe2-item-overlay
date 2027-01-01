@@ -50,7 +50,9 @@ function slotOf(itemClass, base) {
   return CLASSES[itemClass] || (key && BASES[key]) || null;
 }
 
-const isItem = (text) => /^(Item Class|Класс предмета): /.test(text);
+// В начале бывает метка кодировки или пустая строка, \s убирает и то и другое.
+const isItem = (text) => /^\s*(Item Class|Класс предмета):\s/.test(text);
+const looksLikeItem = (text) => isItem(text) || (/^-{8}\r?$/m.test(text) && /^\s*(Rarity|Редкость):/m.test(text));
 const num = (s) => parseFloat(s.replace(",", "."));
 const ranges = (s) =>
   [...s.matchAll(/(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)/g)].reduce((sum, m) => sum + (num(m[1]) + num(m[2])) / 2, 0);
@@ -139,4 +141,4 @@ function parseItem(text) {
   return item;
 }
 
-module.exports = { isItem, parseItem, matchLine, slotOf, russian, RARITY };
+module.exports = { isItem, looksLikeItem, parseItem, matchLine, slotOf, russian, RARITY };

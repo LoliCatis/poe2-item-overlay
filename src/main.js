@@ -2,10 +2,11 @@
 const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, dialog, ipcMain, nativeImage, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
-const { isItem, parseItem } = require("./item");
+const { parseItem } = require("./item");
 const { judge, inspect } = require("./judge");
 const { remember, clean, rank } = require("./seen");
-const { parseBuild, listBuilds } = require("./pob");
+const { copyItem, ERRORS } = require("./copy");
+const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
 const { DEFAULT_PROFILE } = require("./build");
 
 const GAME = "Path of Exile 2";
@@ -51,12 +52,12 @@ let overlay, settings, tray;
 let armed = false, busy = false, shownAt = null, hotkeyFailed = false;
 
 // --- Персонаж из Path of Building ---
-const folders = () => [
-  profile.pobFolder, path.join(home, "..", "Builds"),
-  path.join(app.getPath("documents"), "Path of Building (PoE2)", "Builds"),
-].filter(Boolean);
+function folders() {
+  const root = path.join(home, ".."), pob = path.join(app.getPath("documents"), "Path of Building (PoE2)");
+  return [...new Set([profile.pobFolder, path.join(root, "Builds"), path.join(pob, "Builds"), ...savePath(pob), ...(app.isPackaged ? buildFolders(root) : [])].filter(Boolean))];
+}
 const parsed = new Map();
-let build = null, builds = [], lastState = "";
+let build = null, emptyBuild = "", builds = [], lastState = "";
 
 function readBuild(entry) {
   const key = `${entry.file}|${entry.time}`;
@@ -75,10 +76,12 @@ function refreshBuild() {
   builds = found.slice(0, 30);
   if (chosen && !builds.includes(chosen)) builds.push(chosen); // выбранный руками не теряем
   // Без выбора берём свежего импортированного персонажа, а не чужой гайд.
-  const all = chosen ? [] : builds.map(readBuild).filter(Boolean);
-  const next = chosen ? readBuild(chosen) : all.find((b) => b.imported) || all[0] || null;
-  if (next || !chosen) build = next;
-  const state = JSON.stringify([build?.file, build?.time, builds.map((b) => b.file)]);
+  const next = pickBuild(builds, readBuild, chosen?.file);
+  // Пока PoB дописывает выбранный файл, держим прежние данные.
+  if (next.build || next.empty || !chosen) { build = next.build; emptyBuild = next.empty; }
+  // Без персонажа и так работают вписанные цифры. Когда он появится, возьмём его данные.
+  if (!build && profile.manual) { profile.manual = false; store(); }
+  const state = JSON.stringify([emptyBuild, build?.file, build?.time, builds.map((b) => b.file)]);
   if (state !== lastState) { lastState = state; pushCharacter(); }
 }
 function current() {
@@ -96,7 +99,7 @@ function character() {
   const p = current();
   return {
     profile, now: p, hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
-    builds: builds.map(({ file, name }) => ({ file, name })),
+    emptyBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, life: build.life, mana: build.mana, spirit: build.spirit, evade: build.evade },
     worn: inspect(build?.worn || [], p), seen: rank(seen, p, worn()), latest,
   };
@@ -135,14 +138,14 @@ function hide() {
   if (overlay.isVisible()) overlay.hide();
 }
 
-// Окно встаёт сбоку от подсказки игры: она рисуется по центру над курсором.
+// Подсказка игры шириной до 700 точек и рисуется рядом с курсором.
+// Окно встаёт к дальнему краю экрана, чтобы её не закрывать.
 function place(height) {
   if (!shownAt) return;
   const area = screen.getDisplayNearestPoint(shownAt).workArea;
   const w = 400, h = Math.min(height, area.height);
-  const gap = Math.round(area.height * 0.3);
   const onRight = shownAt.x > area.x + area.width / 2;
-  const x = onRight ? shownAt.x - gap - w : shownAt.x + gap;
+  const x = onRight ? area.x + 12 : area.x + area.width - w - 12;
   const y = shownAt.y - h / 2;
   const clamp = (v, lo, hi) => Math.round(Math.max(lo, Math.min(hi, v)));
   overlay.setBounds({ x: clamp(x, area.x, area.x + area.width - w), y: clamp(y, area.y, area.y + area.height - h), width: w, height: h });
@@ -157,17 +160,24 @@ async function onHotkey() {
   if (shownAt) return hide();
   busy = true;
   try {
-    const before = win.clipboardStamp();
-    win.pressCopy();
-    for (let i = 0; i < 25 && win.clipboardStamp() === before; i++) await sleep(20);
-    if (win.clipboardStamp() === before) return show({ error: "Вещь не скопировалась. Наведи курсор на вещь и нажми ещё раз" });
-    await sleep(30);
-    judgeClipboard();
+    const r = await copyItem({ press: win.pressCopy, stamp: win.clipboardStamp, hasText: win.clipboardHasText, read: () => clipboard.readText(), sleep });
+    journal({ reason: r.reason, ...r.log });
+    // Чужой текст из буфера на диск не попадает, только вещи.
+    if (r.reason === "item" || r.reason === "unknown") saveText("last-item.txt", r.text);
+    if (r.reason !== "item") return show({ error: ERRORS[r.reason] });
+    judgeText(r.text);
   } finally { busy = false; }
 }
-function judgeClipboard() {
-  const text = clipboard.readText();
-  if (!isItem(text)) return show({ error: "В буфере не вещь из игры" });
+function saveText(name, text) {
+  try { fs.writeFileSync(path.join(home, name), text); } catch (e) { console.error(e); }
+}
+// Журнал нажатий без содержимого буфера, хранит последние 200 строк.
+const history = [];
+function journal(entry) {
+  history.push(`${new Date().toISOString()} ${app.getVersion()} ${JSON.stringify(entry)}`);
+  saveText("log.txt", `${history.slice(-200).join("\n")}\n`);
+}
+function judgeText(text) {
   try {
     const item = parseItem(text);
     const result = judge(item, current(), worn());
@@ -184,7 +194,7 @@ function judgeClipboard() {
     }
     show(result);
   }
-  catch (e) { console.error(e); show({ error: "Не смог разобрать эту вещь" }); }
+  catch (e) { journal({ error: String(e.stack || e) }); show({ error: "Не смог разобрать эту вещь. Сохранил её текст в last-item.txt рядом с программой" }); }
 }
 
 function disarm() {
@@ -247,7 +257,14 @@ async function selfTest() {
   if (sample) { profile = cleanProfile({ pobFolder: path.dirname(sample), pobFile: sample }); refreshBuild(); }
   const result = judge(parseItem(chestRu), current(), worn());
   if (sample && result.compare?.verdict !== "better") throw new Error("Сравнение с PoB не сработало");
-  if (win) { win.activeTitle(); win.clipboardStamp(); }
+  if (win) {
+    win.activeTitle();
+    // Настоящий буфер Windows: пишем вещь с задержкой, как игра, и читаем тем же кодом.
+    const press = () => { clipboard.clear(); setTimeout(() => clipboard.writeText(chestRu), 200); };
+    const r = await copyItem({ press, stamp: win.clipboardStamp, hasText: win.clipboardHasText, read: () => clipboard.readText(), sleep });
+    console.log("COPY", JSON.stringify({ reason: r.reason, ...r.log }));
+    if (r.reason !== "item") throw new Error("Чтение буфера не сработало");
+  }
   await new Promise((r) => (overlay.webContents.isLoading() ? overlay.webContents.once("did-finish-load", r) : r()));
   show(result);
   await sleep(1500);

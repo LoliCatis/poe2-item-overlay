@@ -122,6 +122,7 @@ function draw(c) {
   $("clear").hidden = !c.seen.length;
   $("clear").textContent = `Забыть просмотренные вещи (${c.seen.length})`;
   $("empty").hidden = !!b;
+  $("why").textContent = c.emptyBuild ? `В билде «${c.emptyBuild}» нет вещей, поэтому я его не беру.` : "";
   $("folder").textContent = c.folder;
   // Форму не трогаем, пока в ней печатают.
   if (!$("form").contains(document.activeElement)) for (const id of Object.keys(FIELDS)) $(`f-${id}`).value = c.profile[id];

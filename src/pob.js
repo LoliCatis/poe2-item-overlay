@@ -110,4 +110,31 @@ function listBuilds(folders) {
   return [...found.values()].sort((a, b) => b.time - a.time);
 }
 
-module.exports = { parseBuild, parsePobItem, listBuilds };
+// Где Path of Building хранит билды: рядом с собой, если он переносной, или в папке из своих настроек.
+function buildFolders(root) {
+  const out = [];
+  let entries = [];
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    const dir = path.join(root, e.name);
+    out.push(path.join(dir, "Builds"), ...savePath(dir));
+  }
+  return out;
+}
+function savePath(dir) {
+  try {
+    const misc = fs.readFileSync(path.join(dir, "Settings.xml"), "utf8").match(/<Misc\b[^>]*?\bbuildPath="([^"]+)"/);
+    return misc ? [decode(misc[1])] : [];
+  } catch { return []; }
+}
+
+// Билд без вещей не персонаж: его цифры только запутают.
+function pickBuild(list, read, chosenFile) {
+  const chosen = list.find((e) => e.file === chosenFile);
+  const all = (chosen ? [chosen] : list).map(read).filter(Boolean);
+  const full = all.filter((b) => b.worn.length);
+  return { build: full.find((b) => b.imported) || full[0] || null, empty: full.length ? "" : all[0]?.name || "" };
+}
+
+module.exports = { parseBuild, parsePobItem, listBuilds, buildFolders, savePath, pickBuild };
