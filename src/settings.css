@@ -19,7 +19,7 @@ header p{margin-top:4px;color:var(--dim)}
 #guide b{color:var(--text);font-weight:500}
 #guide .warn{flex-basis:100%}
 #tabs{display:flex;flex-wrap:wrap;gap:4px;margin:14px 0 18px;border-bottom:1px solid var(--bronze)}
-#tabs button{min-height:44px;padding:0 20px;border:0;border-bottom:3px solid transparent;background:none;color:var(--dim);font:700 20px/1 Philosopher,"Segoe UI",serif}
+#tabs button{min-height:44px;padding:0 14px;border:0;border-bottom:3px solid transparent;background:none;color:var(--dim);font:700 20px/1 Philosopher,"Segoe UI",serif}
 #tabs button:hover{color:var(--text)}
 #tabs button[aria-selected=true]{color:var(--gold);border-bottom-color:var(--gold)}
 #tabs span{margin-left:8px;font:600 16px/1 "Fira Sans",sans-serif;color:#96d274}
@@ -122,6 +122,8 @@ main{flex:1}
 .log time{color:var(--dim);white-space:nowrap}
 /* Дерево */
 .talents{padding-left:26px;margin:10px 0 0}.talents li{padding:10px 0;border-top:1px solid var(--line)}
+#page-sync .sheet{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px}#page-sync .sheet .buttons{grid-column:1/-1}#page-sync .sheet input{width:100%}#page-sync .sheet small{display:block;color:var(--dim);font-size:15px}
+#page-sync p.big{color:var(--text);font-size:20px;font-weight:600}#page-sync p.good,#page-sync .talent .up{color:#9fc98a}#page-sync .talent .warn{color:#efc35c}#page-sync p.warn{color:#efc35c}#page-sync .talents .buttons{margin-top:8px}#page-sync ol.talents li{border:0;padding:4px 0}#page-sync .buttons{margin:12px 0 6px}
 ul.talents{list-style:none;padding-left:0}
 .talent{display:flex;justify-content:space-between;gap:12px}.talent b{font-size:18px}.talent span{color:var(--dim);white-space:nowrap}
 .talents small{display:block;color:var(--dim);font-size:16px;margin-top:3px}.talents small.warn{color:#efc35c}

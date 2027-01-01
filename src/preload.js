@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("api", {
   moveCard: (step, sample) => ipcRenderer.invoke("moveCard", step, sample),
   upgrade: (id) => ipcRenderer.invoke("upgrade", id),
   reward: (id, pick) => ipcRenderer.invoke("reward", id, pick),
+  notYet: (id, yes) => ipcRenderer.invoke("notYet", id, yes),
+  checkGame: (g) => ipcRenderer.invoke("checkGame", g),
   tree: () => ipcRenderer.invoke("tree"),
   gems: () => ipcRenderer.invoke("gems"),
   sets: () => ipcRenderer.invoke("sets"),

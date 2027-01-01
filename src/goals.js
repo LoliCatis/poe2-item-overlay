@@ -4,10 +4,10 @@ const { GUIDES } = require("./build");
 
 const SPIRIT = "# to Spirit";
 const sum = (item, ref) => (item?.mods || []).reduce((n, m) => n + (m.ref === ref ? m.value : 0), 0);
-// Гайд выбран сам или персонаж играет тем же главным умением, что и гайд на после кампании.
+// Только по явному выбору: включён сам гайд или игрок отметил, что готовится к нему. По умению не угадываем.
 function goalOf(profile) {
-  const g = GUIDES.farmer;
-  return g.needs && (profile.target === "farmer" || (profile.mainSkill && profile.mainSkill === g.skill)) ? { ...g, id: "farmer" } : null;
+  const id = [profile.target, profile.goal].find((x) => Object.hasOwn(GUIDES, x || "") && GUIDES[x].needs);
+  return id ? { ...GUIDES[id], id } : null;
 }
 const title = (g) => `«${g.title}»`;
 // Что пропадёт из нужного будущему билду, если снять old ради item.
@@ -22,4 +22,7 @@ function saves(goal, item) {
   const need = goal?.needs.amuletSpirit, has = sum(item, SPIRIT);
   return need && item.slot === "amulet" && has >= need ? `${has} духа на нём нужны для ${title(goal)}` : "";
 }
-module.exports = { goalOf, owed, saves };
+// Слово совета будущая цель не меняет: только просит не продавать снятое.
+const KEEP_OLD = new Set(["Надень", "Надень с оговоркой", "Вероятно лучше", "Предварительно интересно", "Спорная замена", "Рискованно", "Норм", "Придержи"]);
+const keepOld = (label, why, goal, old) => (KEEP_OLD.has(label) && old ? `${why}. Снятый не продавай: ${saves(goal, old)}` : why);
+module.exports = { keepOld, goalOf, owed, saves };

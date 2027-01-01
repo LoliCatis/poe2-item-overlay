@@ -83,7 +83,6 @@ function prices(view, e, up) {
     if (x.id === "arrows" && x.from - x.to >= 1) out.push("снарядов станет меньше");
   }
   const slots = comfort(view, e).find((x) => x.id === "charms" && x.drop > 0);
-  if (view.owed?.length) out.push(...view.owed, "снятый не продавай");
   if (slots) out.push(`мест под обереги станет ${slots.to} вместо ${slots.from}`);
   const dry = now.mana?.seconds;
   if (dry != null && dry < 30 && (was.mana?.seconds == null || dry < was.mana.seconds * 0.7)) out.push(`мана при стрельбе кончится за ${dry} с`);
@@ -98,7 +97,6 @@ function contest(view, e, profile, openly = false) {
   const lost = comfort(view, e).filter((x) => x.drop > 0.5), name = (x) => x.name.toLowerCase();
   const pinned = lost.filter((x) => profile.keep?.includes(x.id));
   if (pinned.length) return `упадёт ${pinned.map(name).join(", ")}, а ты просил не терять`;
-  if (view.owed?.length && !openly) return `${view.owed.join("; ")}. Надетый не продавай`;
   const up = Math.max(e.damage || 0, e.life || 0), shot = Math.min(e.damage || 0, e.hit ?? (e.damage || 0));
   if (view.again > 0 && shot < view.again) return `расчёт не учёл повторный выстрел твоего лука (шанс ${view.again}%), точная прибавка неизвестна. Свой лук пока сохрани`;
   const gone = up < SMALL_GAIN ? losses(view, e) : [], price = openly ? [] : prices(view, e, up);

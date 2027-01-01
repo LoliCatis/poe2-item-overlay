@@ -136,7 +136,7 @@ function* search(list, { keep = [], hold = [], risk = 10 } = {}) {
     const e = final.get(s.key), all = together(s.items);
     return {
       modes: tops.filter((t) => t.best?.key === s.key).map((t) => t.mode.name), sure: trust(s.items), special: all.special,
-      items: s.items.map(({ id, name, slot, place, old }) => ({ id, name, slot, place, old })), e, extra: comfort(all, e), price: prices(all, e, Math.max(e.damage, e.life)), ...holes(e),
+      items: s.items.map(({ id, name, slot, place, old }) => ({ id, name, slot, place, old })), e, extra: comfort(all, e), price: [...prices(all, e, Math.max(e.damage, e.life)), ...(all.owed.length ? [...all.owed, "снятый не продавай"] : [])], ...holes(e),
       resists: [...ELEMENTS, "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to),
     };
   });

@@ -37,7 +37,7 @@ function wornView(item, place, r, rivals, missed, inSet, goal) {
   // Слабой вещь вышла без непонятого свойства: гнать её рано.
   let told = weak && advice.label === "Ищи замену" ? { ...advice, label: "Пока оставь", tone: "mid", why: advice.why.replace("вещь слабая", "по понятным статам вещь слабая") } : advice;
   const spare = saves(goal, item);
-  if (spare) told = { ...told, ...(told.label === "Ищи замену" ? { label: "Пока оставь", tone: "mid" } : {}), why: `${told.why}. Не продавай: ${spare}` };
+  if (spare) told = { ...told, why: `${told.why}. Не продавай: ${spare}` };
   return { ...r, mine: true, place, advice: told, ...(weak ? { stats: unseen(r.stats, item, missed), sure: { level: "medium", text: weak } } : {}) };
 }
 module.exports = { adviseWorn, wornView };

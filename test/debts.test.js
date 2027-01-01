@@ -15,7 +15,7 @@ const { goalOf } = require("../src/goals");
 const { DEFAULT_PROFILE } = require("../src/build");
 
 const ME = { ...DEFAULT_PROFILE, fire: 75, lightning: 75, cold: 27 };
-const ARCHER = { ...ME, mainSkill: "Lightning Arrow" };
+const ARCHER = { ...ME, goal: "farmer" };
 const mod = (ref, value) => ({ ref, value, values: [value], text: ref.replace("#", value) });
 const thing = (slot, name, mods = []) => ({ slot, name, base: "", rarity: "rare", itemClass: "", props: {}, requires: {}, mods, unknown: [], v: 2 });
 const was = { damage: 1000, hit: 300, boss: 1000, hitBoss: 300, endure: 1000, life: 1500, pool: 700, spirit: 133, rate: 2, arrows: 2, charms: 3, run: 30, mana: null, fire: 75, cold: 27, lightning: 75, chaos: 30 };
@@ -43,17 +43,22 @@ test("хаос 30 → 1% тоже цена", () => {
 });
 
 const SPIRIT = [mod("# to Spirit", 33)];
-test("амулет с духом, нужным будущему билду, просто так не меняем", () => {
-  const r = ask("amulet", { old: SPIRIT, now: { spirit: 100 }, profile: ARCHER });
-  assert.equal(r.advice.label, "Спорная замена");
-  assert.match(r.advice.why, /«Lightning Arrow Farmer» нужен амулет от 30 духа.*не продавай/);
-  assert.equal(ask("amulet", { old: SPIRIT, e: { damage: 0, hit: 0 }, profile: ARCHER }).advice.label, "Хуже надетой");
-  assert.equal(ask("amulet", { old: SPIRIT, item: [mod("# to Spirit", 31)], profile: ARCHER }).advice.label, "Надень");
+test("амулет с духом для будущего билда: слово совета прежнее, но снятый просим не продавать", () => {
+  const note = /Снятый не продавай: 33 духа на нём нужны для «Lightning Arrow Farmer»/;
+  const both = (more) => [ME, ARCHER].map((profile) => ask("amulet", { old: SPIRIT, profile, ...more }).advice);
+  for (const [more, label] of [[{ now: { spirit: 100 } }, "Надень"], [{ e: { damage: 0, hit: 0 }, now: { cold: 39 } }, "Норм"]]) {
+    const [a, b] = both(more);
+    assert.deepEqual([a.label, b.label], [label, label]);
+    assert.doesNotMatch(a.why, /не продавай/);
+    assert.match(b.why, note);
+  }
+  assert.match(both({ e: { damage: 0, hit: 0 }, now: { cold: 39 } })[1].why, /холод 27 → 39%/);
+  assert.doesNotMatch(ask("amulet", { old: SPIRIT, item: [mod("# to Spirit", 31)], profile: ARCHER }).advice.why, /не продавай/);
 });
-test("требование принадлежит гайду: другому персонажу про него не говорим", () => {
-  assert.equal(goalOf({ ...ME, mainSkill: "Fireball" }), null);
-  assert.equal(ask("amulet", { old: SPIRIT, profile: { ...ME, mainSkill: "Fireball" } }).advice.label, "Надень");
+test("к билду готовятся по своему выбору: умение, гайд прокачки и свой билд требований не включают", () => {
+  for (const more of [{}, { target: "leveling" }, { target: "own1" }, { goal: "нет такого" }, { goal: "constructor" }]) assert.equal(goalOf({ ...ME, mainSkill: "Lightning Arrow", ...more }), null);
   assert.ok(goalOf({ ...ME, target: "farmer" }));
+  assert.ok(goalOf({ ...ME, target: "own1", goal: "farmer" }));
 });
 test("духа не хватает на включённые умения: надевать нельзя", () => {
   assert.deepEqual([ask("amulet", { e: { broken: ["3 духа"] } }).advice.label], ["Не надевай"]);
@@ -61,7 +66,7 @@ test("духа не хватает на включённые умения: на�
 test("надетый амулет с духом просит не продавать, снятый остаётся в запас", () => {
   const item = thing("amulet", "Цепь", SPIRIT), r = { slot: "amulet", grade: "trash" };
   const a = wornView(item, "Amulet", r, [], null, null, goalOf(ARCHER)).advice;
-  assert.equal(a.label, "Пока оставь");
+  assert.equal(a.label, "Ищи замену");
   assert.match(a.why, /Не продавай: 33 духа/);
   assert.equal(wornView(item, "Amulet", r, [], null, null, null).advice.label, "Ищи замену");
   const kept = ask("amulet", { item: SPIRIT, e: { damage: -9, hit: -9 }, profile: ARCHER });
@@ -98,6 +103,15 @@ test("лишняя стрела и больший повтор: худшей т�
   const bow = ask("bow", { item: again(40), old: again(21), e: { damage: -8, hit: -8 }, missed: ["X"] });
   assert.equal(bow.advice.label, "Спорная замена");
   assert.match(bow.advice.why, /выше на 19%/);
+  assert.equal(ask("bow", { item: again(40), old: again(21), e: { damage: -18, hit: -18 }, missed: ["X"] }).advice.label, "Вероятно хуже");
+  // Стрелы больше, но повтор надетого лука пропадёт: об этом говорим прямо.
+  const lost = ask("bow", { old: again(21), e: { damage: -3, hit: -3 }, now: { arrows: 2.5 } }).advice;
+  assert.equal(lost.label, "Хуже надетой");
+  assert.match(lost.why, /пропадёт повторный выстрел \(шанс 21%\)/);
+  assert.equal(ask("quiver", { e: { damage: -22, hit: -22 }, now: { arrows: 2.5 } }).advice.label, "Хуже надетой");
+  const blunt = ask("quiver", { old: [mod("#% Surpassing chance to Pierce a target", 100)], e: less, now: { arrows: 2.5 } }).advice;
+  assert.match(blunt.why, /пропадёт пробивание/);
+  assert.doesNotMatch(blunt.why, /до \+25%/);
   assert.equal(ask("bow", { item: again(40), old: again(21), e: { damage: -30, hit: -30 }, missed: ["X"] }).advice.label, "Вероятно хуже");
 });
 test("редкая вещь из импорта без русского имени названа по основе", () => {

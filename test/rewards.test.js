@@ -15,16 +15,16 @@ const state = (r, id) => r.list.find((x) => x.id === id);
 
 test("невзятая награда пройденной главы похожа на пропущенную, а экспедиция нет", () => {
   const r = ask({ talents: without(LIGHTNING, FIRE, VORANA) });
-  assert.deepEqual([LIGHTNING, FIRE, VORANA].map((id) => state(r, id).state), ["missed", "missed", "later"]);
-  assert.equal(r.list.filter((x) => x.state === "got").length, all.length - 3);
+  assert.deepEqual([LIGHTNING, FIRE, VORANA].map((id) => state(r, id).state), ["verification_required", "verification_required", "upcoming"]);
+  assert.equal(r.list.filter((x) => x.state === "import_confirmed").length, all.length - 3);
   assert.equal(state(r, LIGHTNING).zone, "Шпили Дешара");
   assert.equal(state(r, VORANA).helps, "");
 });
 test("до главы ещё не дошёл: это впереди, а не пропущено", () => {
   const r = ask({ talents: without(...all), level: 33 });
-  assert.equal(state(r, LIGHTNING).state, "missed");
-  assert.equal(state(r, FIRE).state, "ahead");
-  assert.equal(state(ask({ talents: without(...all), level: null }), LIGHTNING).state, "ahead", "уровень неизвестен");
+  assert.equal(state(r, LIGHTNING).state, "verification_required");
+  assert.equal(state(r, FIRE).state, "upcoming");
+  assert.equal(state(ask({ talents: without(...all), level: null }), LIGHTNING).state, "upcoming", "уровень неизвестен");
 });
 test("без импорта и на другом дереве ничего не утверждаем", () => {
   assert.ok(ask({ imported: false }).unknown);
@@ -49,10 +49,10 @@ test("отметка «уже взял» идёт в расчёт, пока её
   const told = cleanTold({ [LIGHTNING]: 0, [TATTOO]: 47471, [FIRE]: 5, 52660: 0, 1: 0, toString: 0 });
   assert.deepEqual(told, { [LIGHTNING]: 0, [TATTOO]: 47471 });
   const talents = without(LIGHTNING, TATTOO), r = ask({ talents, told });
-  assert.deepEqual([state(r, LIGHTNING).state, state(r, TATTOO).state, state(r, TATTOO).bonus], ["told", "told", "+5% к сопротивлению огню"]);
+  assert.deepEqual([state(r, LIGHTNING).state, state(r, TATTOO).state, state(r, TATTOO).bonus], ["user_confirmed", "user_confirmed", "+5% к сопротивлению огню"]);
   assert.deepEqual(forEngine(told, talents), [{ id: TATTOO, pick: 47471 }, { id: LIGHTNING }]);
   assert.deepEqual(forEngine(told, { tree: "1_0", nodes: all }), []);
-  assert.equal(state(ask({ told }), LIGHTNING).state, "got", "новый импорт главнее отметки");
+  assert.equal(state(ask({ told }), LIGHTNING).state, "import_confirmed", "новый импорт главнее отметки");
 });
 test("узлы и выбор читаются из включённого дерева файла", () => {
   const xml = fs.readFileSync(path.join(__dirname, "pob-sample.xml"), "utf8");

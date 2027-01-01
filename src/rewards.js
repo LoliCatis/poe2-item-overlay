@@ -30,6 +30,7 @@ const REWARDS = [
   { id: 57906, act: ENDGAME, name: "Дар Медведю", how: "экспедиция после кампании", bonus: "+5% к максимуму здоровья и маны" },
   { id: 7753, act: ENDGAME, name: "Дар Утреду", how: "экспедиция после кампании", bonus: "+10 к духу" },
 ];
+const PICKED = { 24890: { lightning: 5 }, 37405: { cold: 5 }, 47471: { fire: 5 } }; // стихии среди наград с выбором
 // Ещё по два очка талантов дают эти места. Их дают книги специализации. Какие взяты, импорт не хранит, видно только общее число потраченных.
 const POINTS = [
   { act: 1, zone: "Охотничьи угодья", how: "убить The Crowbell" }, { act: 1, zone: "Фермерские земли Огама", how: "вернуть Уне лютню" },
@@ -55,20 +56,28 @@ function helps(resist, now, drop) {
   }).filter(Boolean).join(". ");
 }
 // talents: узлы из файла { tree, nodes, picks }. told: отмеченное игроком { узел: выбор или 0 }. used: потраченные очки, их считает движок.
-function rewards({ talents, imported, level, now, drop = 0, told = {}, used = null }) {
+function rewards({ talents, imported, level, now, drop = 0, told = {}, no = [], used = null }) {
   if (!talents || !imported) return { unknown: "Награды видно только у персонажа, импортированного из игры в Path of Building." };
   if (talents.tree !== TREE) return { unknown: "Дерево талантов в файле другой версии. Какие награды взяты, по нему сказать не могу." };
   const list = REWARDS.map((r) => {
     const has = talents.nodes.includes(r.id), mine = !has && r.id in told;
-    const state = has ? "got" : mine ? "told" : r.act === ENDGAME ? "later" : level >= DONE[r.act] ? "missed" : "ahead";
+    const state = has ? "import_confirmed" : mine ? "user_confirmed" : r.act !== ENDGAME && level >= DONE[r.act] ? "verification_required" : "upcoming";
     const pick = r.pick && (has ? talents.picks[r.id] : told[r.id]);
-    return { id: r.id, act: r.act, zone: r.zone || "", name: r.name, how: r.how, state,
+    return { id: r.id, act: r.act, zone: r.zone || "", name: r.name, how: r.how, state, endgame: r.act === ENDGAME, resist: r.resist || PICKED[pick] || null,
+      // Отметка отслужила: награда уже есть в самом импорте и второй раз не считается.
+      closed: has && r.id in told, denied: state === "verification_required" && no.includes(r.id),
       bonus: r.bonus || r.pick[pick] || (has ? "выбор не записан" : Object.values(r.pick).join(" или ")),
-      picks: r.pick && !has ? Object.entries(r.pick).map(([id, text]) => ({ id: +id, text })) : null,
-      helps: has || mine || state === "later" ? "" : helps(r.resist, now, drop) };
+      picks: r.pick && !has ? Object.entries(r.pick).map(([id, text]) => ({ id: +id, text, resist: PICKED[id] || null })) : null,
+      helps: has || mine || r.act === ENDGAME ? "" : helps(r.resist, now, drop) };
   });
   const spent = used == null || !level ? null : Math.max(0, Math.min(QUEST_POINTS, used - (level - 1)));
   return { list, points: { total: QUEST_POINTS, spent, left: spent == null ? null : QUEST_POINTS - spent, places: POINTS.map((p) => ({ ...p, ahead: !(level >= DONE[p.act]) })) } };
+}
+// Сопротивление от наград, которые игрок отметил, а импорт не знает. Нужно, пока движок не посчитал их сам.
+function resistOf(told, talents) {
+  const out = {};
+  for (const { id, pick } of forEngine(told, talents)) for (const [k, n] of Object.entries(REWARDS.find((r) => r.id === id).resist || PICKED[pick] || {})) out[k] = (out[k] || 0) + n;
+  return out;
 }
 // Отметки игрока: только настоящие награды и только существующий выбор.
 function cleanTold(raw) {
@@ -81,4 +90,4 @@ function cleanTold(raw) {
 }
 const forEngine = (told, talents) => Object.entries(told).filter(([id]) => talents?.tree === TREE && !talents.nodes.includes(+id)).map(([id, pick]) => ({ id: +id, ...(pick ? { pick } : {}) }));
 
-module.exports = { REWARDS, rewards, cleanTold, forEngine, QUEST_POINTS };
+module.exports = { REWARDS, rewards, resistOf, cleanTold, forEngine, QUEST_POINTS };

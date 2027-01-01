@@ -123,7 +123,7 @@ function warnings(was, now) {
 }
 // Русские строки, которых нет в словаре, узнаём по словам сами: движку их не показать.
 const FOREIGN = { minion: /приспешник/i, "sand disk": /песчан\S* диск/i, banner: /знам[её]н/i, offering: /подношени/i };
-const foreign = (line, absent) => !/умение:|срабатыв|действу\S+ (и )?на вас/i.test(line) && absent.some((word) => FOREIGN[word]?.test(line) || line.toLowerCase().includes(word));
+const foreign = (line, absent) => !/умение:|срабатыв|созда[ёею]|не нанос|действу\S+ (и )?на вас/i.test(line) && absent.some((word) => FOREIGN[word]?.test(line) || line.toLowerCase().includes(word));
 function readSwap(item, source, r, absent = []) {
   if (r.error) return { error: r.error };
   // Непонятое свойство для того, чего у персонажа нет, расчёту не мешает: показываем его отдельно.
@@ -182,16 +182,23 @@ function createExact({ spawn, log, changed }) {
     put({ self: against(self, base), list: w.got.slice(1 + w.parts).map((o) => against(o, self)) });
     done();
   }
-  // По одному месту за раз: сначала польза каждого свойства, потом находка из лучших.
+  // Порциями по одному месту: вещь, на которую нажали, ждёт не дольше порции. Сначала польза каждого свойства, потом находка из лучших.
+  const ROOM = 6;
   async function nextRoom() {
-    const w = roomWanted, { left, find, got } = w, from = base, plan = left.shift();
+    const w = roomWanted, { left, find, got } = w, from = base, plan = left[0];
     if (!plan) { room = got; roomWanted = null; return changed(); }
     const ask = (items) => c.ask({ cmd: "variants", slot: plan.place, items }, 20000), adds = [...plan.adds.prefix, ...plan.adds.suffix];
     const against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP) });
-    const r = await ask([plan.blank, ...adds.map((a) => ({ ...plan.blank, mods: a.mods }))]);
-    if (base !== from || job || roomWanted !== w) return;
-    if (r.error || r.list[0].bad) return log({ engine: "место не посчитано", slot: plan.slot, error: r.error });
-    const each = r.list.slice(1).map((o) => against(o, r.list[0]));
+    const all = [plan.blank, ...adds.map((a) => ({ ...plan.blank, mods: a.mods }))], done = (w.done ||= []);
+    if (done.length < all.length) {
+      const r = await ask(all.slice(done.length, done.length + ROOM));
+      if (base !== from || job || roomWanted !== w) return;
+      if (r.error || (!done.length && r.list[0].bad)) { left.shift(); w.done = null; return log({ engine: "место не посчитано", slot: plan.slot, error: r.error }); }
+      done.push(...r.list);
+      return;
+    }
+    left.shift(); w.done = null;
+    const each = done.slice(1).map((o) => against(o, done[0]));
     const last = await ask([find(plan, each)]);
     if (base !== from || job || roomWanted !== w || last.error || last.list[0].bad) return;
     // Свойства, которые выпадают только парой, по отдельности не меряли.

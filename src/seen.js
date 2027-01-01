@@ -5,7 +5,7 @@ const { takeMod } = require("./item");
 
 const { weighBoth, gain, PLACES } = require("./exact");
 const { isFlask, adviseFlask, PLACES: FLASK_PLACES } = require("./flasks");
-const { goalOf, owed, saves } = require("./goals");
+const { goalOf, owed, saves, keepOld } = require("./goals");
 const { applyJewel, adviseJewel } = require("./jewel");
 
 const LIMIT = 200;
@@ -86,24 +86,27 @@ const EXACT_ORDER = ["better", "trade", "same", "worse", "breaks"];
 
 const digit = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
 function adviseExact(x, best, profile) {
-  const { kind, split, contest: doubt, falls, lift, free, owed: owes = [], exact: e } = x.r.compare, word = WORDS[x.r.sure.level];
+  const { kind, split, contest: doubt, falls, lift, free, again, more, exact: e } = x.r.compare, word = WORDS[x.r.sure.level];
   const behind = best && best !== x ? `есть лучше: ${best.item.name}` : "";
   if (kind === "breaks") return ["Не надевай", `не хватит ${e.broken.join(" и ")} для остального`];
   // Обратный случай: повторный выстрел нового лука движок тоже не посчитал, поэтому худшим его не называем.
   const loss = -Math.min(e.damage || 0, e.hit ?? 0);
-  if (["worse", "trade"].includes(kind) && x.r.compare.more > loss && loss > 0 && e.life > -1) return ["Спорная замена", `расчёт не учёл повторный выстрел нового лука, его шанс выше на ${x.r.compare.more}%. Точный урон неизвестен, сразу не выбрасывай`];
+  if (["worse", "trade"].includes(kind) && more > 0 && loss > 0 && (1 - loss / 100) * (1 + more / 100) > 1 && e.life > -1) return ["Спорная замена", `расчёт не учёл повторный выстрел нового лука, его шанс выше на ${more}%. Точный урон неизвестен, сразу не выбрасывай`];
   // Лишний снаряд почти не меняет урон по одной цели, а толпу чистит быстрее: больше своей доли он не даёт, но и молчать о нём нельзя.
   const { arrows: had } = e.was || {}, { arrows: has } = e.now || {}, wider = had > 0 && has > had ? (has / had - 1) * 100 : 0;
-  if (["worse", "trade"].includes(kind) && loss > 0 && loss < wider && e.life > -1) return ["Спорная замена", `по одной цели ${say(e) || "урон чуть ниже"}, зато снарядов ${digit(had)} → ${digit(has)}. В толпе это до +${Math.round(wider)}% попаданий, в урон они не входят`];
-  if (kind === "worse") return [word.worse, say(e)];
+  // Пропадает повторный выстрел надетого лука: его в числах нет, и стрелы эту потерю не перекрывают.
+  const gone = again > 0 ? `пропадёт повторный выстрел (шанс ${again}%), в расчёте его нет` : "";
+  const pierce = (x.r.compare.extra || []).some((c) => c.id === "pierce" && c.drop > 0.5);
+  if (["worse", "trade"].includes(kind) && !gone && loss > 0 && (1 - loss / 100) * (1 + wider / 100) > 1 && e.life > -1) return ["Спорная замена", `по одной цели ${say(e) || "урон чуть ниже"}, зато снарядов ${digit(had)} → ${digit(has)}${pierce ? ". Но пропадёт пробивание, поэтому в толпе может стать и хуже" : `. В толпе это до +${Math.round(wider)}% попаданий, в урон они не входят`}`];
+  if (kind === "worse") return [word.worse, [say(e), loss < again && gone].filter(Boolean).join(", ")];
   // Урон и живучесть те же, а сопротивления могли измениться сильно.
   if (kind === "same" && falls.length) return [word.worse, `урон и живучесть почти те же, но станет ниже: ${falls.join(", ")}`];
-  if (kind === "same" && owes.length) return [word.worse, `урон и живучесть почти те же, но ${owes.join("; ")}`];
+  if (kind === "same" && gone) return [word.worse, `урон и живучесть почти те же, но ${gone}`];
   if (kind === "same") return behind ? ["Не нужна", behind] : ["Норм", split || (lift ? `урон и живучесть почти те же, зато ${lift}` : free ? "место свободно, но почти ничего не даёт" : "примерно как надетая")];
   if (x.r.need) return behind ? ["Не нужна", behind] : ["Придержи", x.r.need.toLowerCase()];
   // Выживать станет заметно труднее: это уже не дело вкуса.
   if (risky(x.r.compare, profile)) return ["Рискованно", [say(e), ...falls].join(", ")];
-  if (kind === "trade") return ["Спорная замена", doubt || split || say(e)];
+  if (kind === "trade") return ["Спорная замена", doubt || [split || say(e), gone].filter(Boolean).join(", ")];
   if (doubt) return ["Спорная замена", doubt];
   return behind ? ["Норм", `лучше надетой, но ${behind}`] : [word.better, say(e) || (free ? "место свободно" : "лучше надетой")];
 }
@@ -169,6 +172,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
       // Запас для будущего билда: нужное ему свойство есть на этой вещи, а на надетой нет.
       const spare = saves(goalOf(profile), x.item);
       if (spare && SPARE.has(advice) && !worn.some((w) => w.slot === x.item.slot && saves(goalOf(profile), w))) [advice, why] = ["На потом", `не продавай: ${spare}`];
+      else if (x.r.compare?.owed?.length) why = keepOld(advice, why, goalOf(profile), known.game(x.r.compare.place));
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Спорная замена", "Недостаточно данных"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
       return { ...x.r, sure: last.sure, others, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };

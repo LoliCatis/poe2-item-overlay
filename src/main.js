@@ -20,7 +20,8 @@ const { readLoot, judgeLoot } = require("./loot");
 const { SPOTS, spotOf, cleanPin } = require("./spot");
 const { wornView } = require("./worn");
 const { goalOf } = require("./goals");
-const { rewards, cleanTold, forEngine } = require("./rewards");
+const sync = require("./sync");
+const { REWARDS, rewards, cleanTold, forEngine, resistOf } = require("./rewards");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const { FOCUS, COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
@@ -35,6 +36,7 @@ if (app.isPackaged) app.setPath("userData", path.join(home, "data"));
 const profilePath = path.join(home, "profile.json");
 const seenPath = path.join(home, "seen.json");
 const marksPath = path.join(home, "worn.json");
+const syncPath = path.join(home, "sync.json"); // слепки импорта, время отметок и сверка с игрой
 
 const ELEMENTS = ["fire", "cold", "lightning"];
 const LIMITS = { level: [1, 100], str: [0, 2000], dex: [0, 2000], int: [0, 2000], fire: [-200, 90], cold: [-200, 90], lightning: [-200, 90], chaos: [-200, 90] };
@@ -66,6 +68,7 @@ function cleanProfile(raw) {
     used.push(out[id]);
   }
   out.stage = STAGES[raw?.stage] ? raw.stage : DEFAULT_PROFILE.stage;
+  out.goal = GUIDES[raw?.goal]?.needs ? raw.goal : "";
   out.full = raw?.full === true;
   // Вид карточки.
   for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
@@ -115,6 +118,23 @@ let owner = "", allMarks = {}, told = {}; // owner пуст, пока персо
   for (const [who, t] of Object.entries(plainObject(raw?.rewards) ? raw.rewards : {})) told[who] = cleanTold(t);
 }
 let marks = allMarks[owner] || {};
+const REWARD_IDS = REWARDS.map((r) => r.id), synced = {};
+{
+  const raw = readOwn(syncPath, plainObject);
+  for (const [who, r] of Object.entries(plainObject(raw?.of) ? raw.of : {})) synced[who] = sync.cleanRecord(r, REWARD_IDS);
+}
+const record = () => synced[owner] || { now: null, was: null, at: {}, no: [], check: null };
+function setRecord(more) {
+  synced[owner] = { ...record(), ...more };
+  try { write(syncPath, JSON.stringify({ of: synced })); } catch (e) { console.error(e); }
+}
+// Новый файл персонажа: запоминаем, каким он был до него.
+function noteFile() {
+  const was = record(), next = sync.step(was, sync.snapshot(build, named(build.worn)));
+  if (next !== was) setRecord(next);
+}
+// Сверка с игрой верна, пока не сменились файл, вещи или этап. Награды сюда не входят: ими её как раз и исправляют.
+const gearKey = () => JSON.stringify([record().now?.changed, active(marks, build?.worn || []).map(([place, m]) => [place, m.item.name]), profile.stage]);
 function saveMarks() {
   allMarks[owner] = marks;
   saveText("worn.json", JSON.stringify({ of: Object.fromEntries(Object.entries(allMarks).filter(([, m]) => Object.keys(m).length)), rewards: Object.fromEntries(Object.entries(told).filter(([, t]) => Object.keys(t).length)) }));
@@ -150,6 +170,7 @@ function folders() {
   return [...new Set([profile.pobFolder, path.join(root, "Builds"), path.join(pob, "Builds"), ...savePath(pob), ...(app.isPackaged ? buildFolders(root) : [])].filter(Boolean))];
 }
 const parsed = new Map();
+let newer = null; // файл того же персонажа свежее выбранного, но под другим именем
 let build = null, emptyBuild = "", foreignBuild = "", builds = [], lastState = "";
 
 function readBuild(entry) {
@@ -178,11 +199,14 @@ function refreshBuild() {
     build = next.build; emptyBuild = next.empty; foreignBuild = next.foreign;
     // Закрепляем найденного персонажа, чтобы новый файл его не подменил.
     if (build && !chosen) { profile.pobFile = build.file; store(); }
-    if (build) changeOwner(build);
+    if (build) { changeOwner(build); noteFile(); }
   }
+  // Под другим именем мог лежать и план на будущее, поэтому сами на него не переходим, а говорим о нём.
+  const other = build?.who && found.find((b) => b.time > build.time && b.file !== build.file && !profile.own.some((o) => o.file === b.file) && readBuild(b)?.who === build.who && readBuild(b).worn.length);
+  newer = other ? { file: other.file, name: other.name, time: other.time } : null;
   // Без персонажа и так работают вписанные цифры. Когда он появится, возьмём его данные.
   if (!build && profile.manual) { profile.manual = false; store(); }
-  const state = JSON.stringify([emptyBuild, foreignBuild, build?.file, build?.time, builds.map((b) => b.file)]);
+  const state = JSON.stringify([emptyBuild, foreignBuild, build?.file, build?.time, builds.map((b) => b.file), newer?.file, newer?.time]);
   if (state !== lastState) { lastState = state; pushCharacter(); }
 }
 function current() {
@@ -198,6 +222,7 @@ function current() {
     // PoB сам ставит штраф −60%, а в шестой главе он ещё −50%.
     for (const key of ELEMENTS) if (build[key] !== null) out[key] += STAGES[profile.stage].penalty - build.penalty;
     // В файле цифры со старой вещью, а на персонаже уже отмеченная.
+    for (const [key, n] of Object.entries(resistOf(told[owner] || {}, build.talents))) if (Number.isFinite(out[key])) out[key] += n;
     for (const [place, m] of active(marks, build.worn)) Object.assign(out, swap(gear(out), build.worn.find((w) => w.place === place), m.item));
   }
   return out;
@@ -206,7 +231,8 @@ function current() {
 const STALE = 3 * 24 * 3600e3;
 function freshness() {
   const fromBuild = build && !profile.manual;
-  const time = fromBuild ? build.time : profile.numbersAt;
+  // Пересохранённый без изменений файл свежее не стал.
+  const time = fromBuild ? record().now?.changed || build.time : profile.numbersAt;
   const day = time && new Date(time).toLocaleDateString("ru", { day: "numeric", month: "long" });
   const old = !time || Date.now() - time > STALE;
   const what = fromBuild ? `Персонаж из Path of Building от ${day}` : day ? `Цифры вписаны вручную ${day}` : "Цифры персонажа не сверены с игрой";
@@ -265,7 +291,7 @@ function targets(found) {
     const s = builder.prefsOf(profile, id), names = (list, from) => from.filter((x) => list.includes(x.id)).map((x) => x.name.toLowerCase());
     return { id, name: builder.title(profile, id), on: id === profile.target, focus: FOCUS[s.focus].name, keep: names(s.keep, COMFORT), skill: gem(s.skill), fits: found.filter((x) => x.others?.some((o) => o.id === id && o.kind === "better" && !o.free)).map((x) => x.id), ...more };
   };
-  return [line("me", { kind: "me" }), ...Object.entries(GUIDES).map(([id, g]) => line(id, { kind: "guide", author: g.author, bare: !g.weights })),
+  return [line("me", { kind: "me" }), ...Object.entries(GUIDES).map(([id, g]) => line(id, { kind: "guide", author: g.author, bare: !g.weights, needs: g.needs ? `от ${g.needs.amuletSpirit} духа на амулете` : "", goal: profile.goal === id })),
     ...profile.own.map((b) => line(b.id, { kind: "own", file: b.file, fileName: b.file && path.basename(b.file), missing: !!b.file && !stamp(b.file), failed: broke.includes(b.id) }))];
 }
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
@@ -273,15 +299,33 @@ function character() {
   askMore();
   const p = current(), found = judged(seen, p);
   const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
+  const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   return {
     guide: guide(), charm: charmHint(worn(), p), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: setsShown(), holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(home, "..", "Builds"),
-    rewards: build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], used: exact.state().used }) : null,
+    rewards: prizes, sync: syncView(p, prizes),
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place], inSet(w.place), goalOf(p))), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
       detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), gems: adviseGems(exact.gems(), profile.keep),
+  };
+}
+// Всё о свежести персонажа для вкладки «Обновление».
+function syncView(p, list) {
+  if (!build || profile.manual) return null;
+  const r = record(), all = list?.list || [], mine = active(marks, build.worn), engine = exact.state(), e = engine.base;
+  const caps = Object.fromEntries(sync.SHEET.map((k) => [k, e?.[`${k[0].toUpperCase()}${k.slice(1)}Resist`] ?? Math.min(75, Math.round(p[k]))]));
+  return {
+    file: build.name, saved: build.time, changed: r.now?.changed || build.time, old: freshness().old, imported: build.imported, newer, busy: engine.busy, engine: engine.ready,
+    // Что игрок поправил после файла и чего в файле ещё нет.
+    edits: [...all.filter((x) => x.state === "user_confirmed").map((x) => ({ kind: "reward", id: x.id, name: x.name, text: x.bonus, at: r.at[x.id] || null })), ...mine.map(([place, m]) => ({ kind: "item", place, slot: m.item.slot, name: m.item.name, at: m.time || null }))],
+    // Отметки, которые новый файл уже подтвердил или заменил: в расчёт они второй раз не идут.
+    closed: [...all.filter((x) => x.closed).map((x) => ({ name: x.name, text: "есть в файле, отметка больше не нужна" })),
+      ...Object.entries(marks).filter(([place]) => !mine.some(([q]) => q === place)).map(([, m]) => ({ name: m.item.name, text: build.worn.some((w) => sameItem(w, m.item)) ? "есть в файле, отметка больше не нужна" : "в файле на этом месте уже другая вещь, верю файлу" }))],
+    diff: sync.diff(r.was, r.now, { penalty: STAGES[profile.stage].penalty, rewards: REWARDS }),
+    now: Object.fromEntries(sync.SHEET.map((k) => [k, Math.round(p[k])])), caps,
+    check: r.check && { at: r.check.at, game: r.check.game, stale: r.check.key !== gearKey(), ...sync.compare(r.check.game, p, caps, all, profile.stage) },
   };
 }
 const pushCharacter = () => {
@@ -573,7 +617,7 @@ function checkBuild() {
   if (profile.own.some((b) => b.file)) updateOthers(); // свой билд тоже могли пересохранить
   let time = 0;
   try { time = build && fs.statSync(build.file).mtimeMs; } catch { /* файл убрали: обойдём папки */ }
-  if (build && time === build.time && Date.now() - scannedAt < 60e3) return;
+  if (build && time === build.time && Date.now() - scannedAt < 20e3) return;
   if (!build && Date.now() - scannedAt < 10e3) return;
   scannedAt = Date.now();
   refreshBuild();
@@ -626,7 +670,21 @@ ipcMain.handle("switchRing", (_, place) => {
 ipcMain.handle("reward", (_, id, pick) => {
   const { [id]: gone, ...rest } = told[owner] || {};
   told[owner] = cleanTold(pick == null ? rest : { ...rest, [id]: pick });
+  const { [id]: old, ...at } = record().at;
+  setRecord({ at: id in told[owner] ? { ...at, [id]: Date.now() } : at, no: record().no.filter((x) => x !== id) });
   saveMarks();
+  pushCharacter();
+});
+// Игрок проверил и награды у него ещё нет: больше не спрашиваем, но в списке оставляем.
+ipcMain.handle("notYet", (_, id, yes) => {
+  if (!REWARD_IDS.includes(id)) return;
+  setRecord({ no: [...record().no.filter((x) => x !== id), ...(yes ? [id] : [])] });
+  pushCharacter();
+});
+// Числа, которые игрок сам прочитал в окне персонажа. Пустой ввод убирает сверку.
+ipcMain.handle("checkGame", (_, raw) => {
+  const game = sync.readGame(raw);
+  setRecord({ check: game && { at: Date.now(), key: gearKey(), game } });
   pushCharacter();
 });
 ipcMain.handle("moveCard", (_, step, sample) => { if (step === "start") startMoving(sample); else stopMoving(step === "done"); });

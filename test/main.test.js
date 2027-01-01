@@ -42,6 +42,7 @@ const load = Module._load, real = { platform: process.platform, engine: process.
 const source = path.join(__dirname, "..", "src");
 fs.cpSync(source, path.join(home, "src"), { recursive: true });
 
+const REWARD = /Гарухан|Ядро пламени/;
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const until = async (f) => { for (let i = 0; i < 400; i++) { const v = f(); if (v) return v; await tick(); } throw new Error("не дождался"); };
 // Ждёт вопрос движку и отвечает на него. Посторонние вопросы остаются без ответа.
@@ -201,17 +202,56 @@ test("отметки идут за персонажем, когда папку �
 test("награда, отмеченная взятой, попадает в расчёт, сохраняется и снимается", async () => {
   ipc.save({ pobFile: path.join(root, "Builds", "Other.xml") });
   const find = () => ipc.character().rewards.list.find((r) => r.id === 49308);
-  assert.equal(find().state, "missed");
+  assert.equal(find().state, "verification_required");
   asked.length = 0;
   ipc.reward(49308, 0);
-  assert.equal(find().state, "told");
+  assert.equal(find().state, "user_confirmed");
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8")).rewards, { "игрок:abc": { 49308: 0 } });
   ipc.save({ pobFile: path.join(root, "Builds", "Sample.xml") });
   assert.ok(ipc.character().rewards.unknown, "собран руками, наград не видно");
   ipc.save({ pobFile: path.join(root, "Builds", "Other.xml") });
-  assert.equal(find().state, "told");
+  assert.equal(find().state, "user_confirmed");
   ipc.reward(49308, null);
-  assert.equal(find().state, "missed");
+  assert.equal(find().state, "verification_required");
+});
+test("обе награды отмечены, потом персонаж импортирован заново: бонус один, отметки отслужили", async () => {
+  const file = path.join(root, "Builds", "Other.xml"), was = fs.readFileSync(file, "utf8");
+  const find = (id) => ipc.character().rewards.list.find((r) => r.id === id), disk = (n) => JSON.parse(fs.readFileSync(path.join(home, n), "utf8"));
+  asked.length = 0;
+  ipc.reward(49308, 0);
+  ipc.reward(49123, 0);
+  assert.deepEqual(ipc.character().sync.edits.filter((e) => e.kind === "reward").map((e) => [e.id, e.at > 0]), [[49308, true], [49123, true]]);
+  assert.deepEqual(disk("worn.json").rewards["игрок:abc"], { 49123: 0, 49308: 0 });
+  assert.deepEqual(Object.keys(disk("sync.json").of["игрок:abc"].at), ["49123", "49308"]);
+  fs.writeFileSync(file, was.replace(/nodes="/, 'nodes="49308,49123,'));
+  fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+  ipc.save({ pobFile: path.join(root, "Builds", "Sample.xml") });
+  ipc.save({ pobFile: file });
+  assert.deepEqual([find(49308).state, find(49123).state], ["import_confirmed", "import_confirmed"]);
+  const { edits, closed, diff } = ipc.character().sync;
+  assert.deepEqual([edits.filter((e) => e.kind === "reward"), closed.filter((x) => REWARD.test(x.name)).length, diff.rewards.length], [[], 2, 2]);
+  fs.writeFileSync(file, was);
+  fs.utimesSync(file, new Date(), new Date(Date.now() + 9000));
+  ipc.save({ pobFile: path.join(root, "Builds", "Sample.xml") });
+  ipc.save({ pobFile: file });
+  for (const id of [49308, 49123]) ipc.reward(id, null);
+});
+test("не взял: больше не спрашиваем, но награда остаётся в списке; сверка с игрой хранится и стареет", async () => {
+  const find = () => ipc.character().rewards.list.find((r) => r.id === 49308);
+  ipc.notYet(49308, true);
+  assert.deepEqual([find().state, find().denied], ["verification_required", true]);
+  ipc.reward(49308, 0);
+  ipc.reward(49308, null);
+  assert.equal(find().denied, false);
+  const fire = ipc.character().sync.now.fire;
+  ipc.checkGame({ fire: String(fire), cold: "" });
+  assert.deepEqual([ipc.character().sync.check.ok, ipc.character().sync.check.full, ipc.character().sync.check.stale], [true, false, false]);
+  const { stage } = ipc.character().profile;
+  ipc.save({ stage: ipc.character().stages.find((x) => x.id !== stage).id });
+  assert.ok(ipc.character().sync.check.stale);
+  ipc.save({ stage });
+  ipc.checkGame(null);
+  assert.equal(ipc.character().sync.check, null);
 });
 test("валюта: F4 даёт подсказку и не пишет в историю, F5 её не надевает", async () => {
   const text = "Item Class: Stackable Currency\nRarity: Currency\nVaal Orb\n--------\nStack Size: 1/20\n--------\nCorrupts an item", was = ipc.character().seen.length;

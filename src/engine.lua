@@ -147,6 +147,8 @@ local WORDS = { "minion", "sand disk", "fissure", "impale", "banner", "shade", "
 local absent = {}
 local function foreign(line)
 	local low = line:lower()
+	-- Вещь сама накладывает или создаёт эффект, умение для него не нужно. Запрет наносить урон тоже не пустяк.
+	if low:find("create", 1, true) or low:find("no damage", 1, true) or (low:find("impale", 1, true) and low:find("hits", 1, true)) then return false end
 	for _, word in ipairs(absent) do if low:find(word, 1, true) then return true end end
 	return false
 end

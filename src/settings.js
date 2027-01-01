@@ -10,7 +10,7 @@ const CELLS = {
   f1: ["life_flask", "Flask 1"], c1: ["charm", "Charm 1"], c2: ["charm", "Charm 2"], c3: ["charm", "Charm 3"], f2: ["mana_flask", "Flask 2"],
 };
 const FLASKS = { life_flask: "flask", mana_flask: "flask", charm: "other" };
-const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["sets", "Комплект"], ["history", "История"], ["gems", "Умения"], ["tree", "Дерево"], ["rewards", "Награды"], ["builds", "Билды"], ["settings", "Настройки"]];
+const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["sets", "Комплект"], ["history", "История"], ["gems", "Умения"], ["tree", "Дерево"], ["rewards", "Награды"], ["sync", "Обновление"], ["builds", "Билды"], ["settings", "Настройки"]];
 const ASCENDANCY = { Deadeye: "Снайпер" };
 const FIRST = 3; // столько мест помечаем цифрами на снаряжении
 let last = null, tab = "hero", picked = null, pickedId = null, whyOpen = false, hopes = {};
@@ -341,26 +341,98 @@ function drawGems(c) {
 }
 
 // --- Награды кампании ---
+const rewardPlace = (x) => `Глава ${x.act}, ${x.zone}: ${x.how}`;
+const plate = (title, ...more) => el("section", "plate", null, el("h2", "", title), ...more);
+const takeButtons = (x, text = "Уже есть") => (x.picks ? x.picks.map((p) => button(`${text}: ${p.text}`, () => window.api.reward(x.id, p.id))) : [button(text, () => window.api.reward(x.id, 0))]);
+// Награда, про которую файл ничего не знает: спрашиваем, а не обвиняем в пропуске.
+const askRow = (x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", x.bonus)), x.zone ? el("small", "", rewardPlace(x)) : null, x.helps ? el("small", "helps", x.helps) : null,
+  x.denied ? el("small", "warn", "По твоим словам, ещё не взято. За наградой можно вернуться.") : null,
+  el("div", "buttons", null, ...takeButtons(x), x.denied ? null : button("Ещё нет", () => window.api.notYet(x.id, true))));
+const sayRewards = (list) => `В файле от ${when(last.sync?.changed || last.build.time)} этих наград нет. Если взять их после сохранения, файл об этом не знает. Взяты ли они, виднее тебе: нажми, и расчёт обновится.`;
 function drawRewards(c) {
   const page = $("page-rewards"), r = c.rewards;
-  const plate = (title, ...more) => el("section", "plate", null, el("h2", "", title), ...more);
   if (!r || r.unknown) return page.replaceChildren(el("div", "stack", null, plate("Награды кампании", el("p", "", r?.unknown || "Какие награды взяты, видно только по персонажу из Path of Building."))));
-  const of = (...states) => r.list.filter((x) => states.includes(x.state)), missed = of("missed"), told = of("told"), got = of("got"), ahead = of("ahead"), later = of("later");
-  const place = (x) => `Глава ${x.act}, ${x.zone}: ${x.how}`;
-  const row = (x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", x.bonus)), x.zone ? el("small", "", place(x)) : null, x.helps ? el("small", "helps", x.helps) : null,
-    ["missed", "ahead", ...(c.profile.stage === "leveling" ? [] : ["later"])].includes(x.state) ? el("div", "buttons", null, ...(x.picks ? x.picks.map((p) => button(`Уже есть: ${p.text}`, () => window.api.reward(x.id, p.id))) : [button("Уже есть", () => window.api.reward(x.id, 0))])) : null,
-    x.state === "told" ? el("div", "buttons", null, button("Ещё нет", () => window.api.reward(x.id, null))) : null);
-  const list = (rows) => el("ul", "talents rewards", null, ...rows.map(row)), since = when(c.build.time), { spent, total, left, places } = r.points;
+  const of = (state) => r.list.filter((x) => x.state === state), check = of("verification_required"), told = of("user_confirmed"), got = of("import_confirmed"), ahead = of("upcoming").filter((x) => !x.endgame), later = of("upcoming").filter((x) => x.endgame);
+  const row = (x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", x.bonus)), x.zone ? el("small", "", rewardPlace(x)) : null, x.helps ? el("small", "helps", x.helps) : null,
+    x.state === "upcoming" && !(x.endgame && c.profile.stage === "leveling") ? el("div", "buttons", null, ...takeButtons(x)) : null,
+    x.state === "user_confirmed" ? el("div", "buttons", null, button("Отменить", () => window.api.reward(x.id, null))) : null);
+  const list = (rows, draw = row) => el("ul", "talents rewards", null, ...rows.map(draw)), since = when(c.sync?.changed || c.build.time), { spent, total, left, places } = r.points;
   page.replaceChildren(el("div", "plan", null,
     el("div", "stack", null,
-      plate("Похоже, пропущено", el("p", "", missed.length ? `Этих наград не было у персонажа в файле от ${since}, а их главы уже пройдены. За ними можно вернуться.` : `Все награды пройденных глав получены, так записано в файле от ${since}.`), missed.length ? list(missed) : null),
-      told.length ? plate("Отмечено тобой", el("p", "", "Расчёт их уже учитывает. После нового импорта отметка не понадобится."), list(told)) : null,
-      plate("Очки талантов за задания", el("p", "", spent == null ? "Сколько очков за задания потрачено, скажу, когда Path of Building посчитает персонажа." : left ? `Потрачено ${spent} из ${total}. Ещё ${left} либо не получены, либо не вложены: что из двух, по файлу не видно.` : `Потрачены все ${total} за кампанию.`),
-        left ? el("details", "", null, el("summary", "", "Где их дают, по два за каждое место"), el("ul", "talents rewards", null, ...places.map((p) => el("li", "", null, el("small", "", place(p)))))) : null)),
+      plate("Проверь сам", el("p", "", check.length ? sayRewards(check) : told.length ? "Про все награды пройденных глав уже известно." : `Все награды пройденных глав есть в файле от ${since}.`), check.length ? list(check, askRow) : null),
+      told.length ? plate("Отмечено тобой", el("p", "", "Расчёт их уже учитывает. Когда награда появится в новом файле, дважды она не посчитается."), list(told)) : null,
+      plate("Очки талантов за задания", el("p", "", spent == null ? "Сколько очков за задания потрачено, скажу, когда Path of Building посчитает персонажа." : left ? `В файле потрачено ${spent} из ${total}. Ещё ${left} либо не получены, либо не вложены, либо вложены уже после сохранения: что из этого, по файлу не видно.` : `Потрачены все ${total} за кампанию.`),
+        left ? el("details", "", null, el("summary", "", "Где их дают, по два за каждое место"), el("ul", "talents rewards", null, ...places.map((p) => el("li", "", null, el("small", "", rewardPlace(p)))))) : null)),
     el("div", "stack", null,
       ahead.length ? plate("Ещё впереди", list(ahead)) : null,
       plate(`Получено ${got.length + told.length} из ${r.list.length - later.length}`, el("ul", "talents rewards", null, ...got.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", x.bonus)))))),
       later.length ? plate("После кампании", el("p", "", "Это не пропущено: их дают только экспедиции на картах. Ещё по очку талантов после кампании дают Olroth's Boon и Site of the Chosen."), list(later)) : null)));
+}
+
+// --- Обновление ---
+const SHEET = { fire: "Огонь", cold: "Холод", lightning: "Молния", chaos: "Хаос" };
+const ago = (time) => {
+  const m = Math.max(0, Math.round((Date.now() - time) / 6e4)), h = Math.round(m / 60), d = Math.round(h / 24);
+  return m < 1 ? "только что" : m < 60 ? `${MANY(m, "минуту", "минуты", "минут")} назад` : h < 24 ? `${MANY(h, "час", "часа", "часов")} назад` : `${MANY(d, "день", "дня", "дней")} назад`;
+};
+const toCheck = (c) => (c.rewards?.list || []).filter((x) => x.state === "verification_required" && !x.denied);
+let typed = null; // недописанные числа из игры: окно перерисовывается само
+function gamePlate(c) {
+  const s = c.sync, k = s.check, value = (key) => typed?.[key] ?? (k && !k.stale ? k.game[key] : null) ?? "";
+  const form = el("form", "sheet", null, ...Object.entries(SHEET).map(([key, name]) => {
+    const input = el("input");
+    Object.assign(input, { type: "number", id: `g-${key}`, min: -200, max: 300, value: value(key) });
+    input.addEventListener("input", () => { typed = Object.fromEntries(Object.keys(SHEET).map((x) => [x, $(`g-${x}`).value])); });
+    return el("label", "", name, input, el("small", "", s.now[key] > s.caps[key] ? `жду ${s.now[key]}%, предел ${s.caps[key]}%` : `жду ${s.now[key]}%`));
+  }));
+  const go = button("Сверить", () => {});
+  go.type = "submit";
+  form.append(el("div", "buttons", null, go, k ? button("Убрать сверку", () => { typed = null; window.api.checkGame(null); }) : null));
+  form.addEventListener("submit", (e) => { e.preventDefault(); const game = Object.fromEntries(Object.keys(SHEET).map((x) => [x, $(`g-${x}`).value])); typed = null; window.api.checkGame(game); });
+  const fix = (r) => (r.add ? el("div", "buttons", null, button(`Отметить «${r.add.name}»`, () => window.api.reward(r.add.id, r.add.pick))) : r.drop ? el("div", "buttons", null, button(`Снять отметку «${r.drop.name}»`, () => window.api.reward(r.drop.id, null))) : null);
+  const line = (r) => el("li", r.state, null, el("div", "talent", null, el("b", "", r.name), el("span", r.state === "off" ? "warn" : "up", r.state === "ok" ? `${r.game}%, сходится` : r.state === "capped" ? `${r.game}%` : `в игре ${r.game}%, в расчёте ${r.calc}%`)),
+    r.text ? el("small", "", r.text) : null,
+    r.add ? el("small", "warn", `Ровно столько даёт «${r.add.name}», а она не отмечена.`) : r.drop ? el("small", "warn", `Ровно столько даёт отмеченная «${r.drop.name}». Возможно, в игре её ещё нет.`) : null, k.stage ? null : fix(r));
+  const other = c.stages.find((x) => x.id !== c.profile.stage), off = k?.rows.some((r) => r.state === "off" && !r.add && !r.drop);
+  return plate("Сверь с игрой", el("p", "", "Игру программа не читает. Открой окно персонажа и впиши сопротивления сам, хватит и одного."), form,
+    !k ? null : k.stale ? el("p", "warn", `Сверка от ${when(k.at)} устарела: с тех пор сменились файл, вещи или этап. Впиши числа заново.`)
+      : el("div", "", null, el("p", k.ok ? "good" : "warn", k.full ? `Всё сходится с игрой, сверено ${when(k.at)}.` : k.ok ? `Расхождений нет, сверено ${when(k.at)}.` : `Есть расхождения, сверено ${when(k.at)}.`), el("ul", "talents rewards", null, ...k.rows.map(line)),
+        k.stage && other ? el("p", "warn", "Огонь, холод и молния разошлись ровно на 10. Так бывает, когда выбран не тот этап: после кампании штраф больше.") : null,
+        k.stage && other ? el("div", "buttons", null, button(`Выбрать этап «${other.name}»`, () => save({ stage: other.id }))) : null,
+        off && !k.stage ? el("p", "", "Эту разницу награды не объясняют. Проверь, отмечено ли надетое через F5, или сохрани персонажа заново.") : null));
+}
+function drawSync(c) {
+  const page = $("page-sync"), s = c.sync;
+  if (!s) return page.replaceChildren(el("div", "stack", null, plate("Обновление персонажа", el("p", "", c.profile.manual ? "Сейчас включены числа, вписанные вручную. Чтобы видеть обновления, выключи их в настройках." : "Сохрани персонажа в Path of Building, и здесь появится, когда он обновлялся и что изменилось."))));
+  if (page.contains(document.activeElement) && document.activeElement.tagName === "INPUT" && typed) return; // числа ещё вписывают
+  const list = (rows, draw) => el("ul", "talents rewards", null, ...rows.map(draw)), check = toCheck(c), denied = (c.rewards?.list || []).filter((x) => x.denied), d = s.diff;
+  const row = (name, side, note, ...more) => el("li", "", null, el("div", "talent", null, el("b", "", name), el("span", "bonus", side || "")), note ? el("small", "", note) : null, ...more);
+  const undo = (e) => (e.kind === "reward" ? () => window.api.reward(e.id, null) : () => window.api.unwear(e.place));
+  const state = check.length ? ["warn", `Нужно проверить: ${MANY(check.length, "награда", "награды", "наград")}.`] : s.edits.length ? ["good", "Персонаж из файла вместе с твоими правками."] : s.old ? ["warn", "Файлу больше трёх дней. Если персонаж изменился, сохрани его заново."] : ["good", "Персонаж взят из файла, правок сверху нет."];
+  const plus = (r) => `${r.from}${r.unit} → ${r.to}${r.unit}`, same = d && !d.rows.length && !d.items.length && !d.rewards.length && !d.talents.added && !d.talents.removed;
+  page.replaceChildren(el("div", "plan", null,
+    el("div", "stack", null,
+      s.newer ? plate("Есть файл новее", el("p", "", `«${s.newer.name}» сохранён ${when(s.newer.time)}. В нём тот же персонаж, но имя файла другое. Это может быть и план на будущее, поэтому сам я на него не перехожу.`), el("div", "buttons", null, button("Взять этот файл", () => save({ pobFile: s.newer.file })))) : null,
+      plate("Данные о персонаже", el("p", "big", `Сохранён ${when(s.changed)}, ${ago(s.changed)}`), el("p", state[0], state[1]),
+        el("p", "", `Файл «${s.file}».${s.saved !== s.changed ? ` Его пересохранили ${when(s.saved)}, но персонаж в нём не изменился.` : ""}${s.imported ? " Время самого импорта Path of Building не записывает, поэтому показано время сохранения." : " Этот билд собран руками, а не взят из игры."}`),
+        el("p", "", s.busy ? "Path of Building сейчас пересчитывает персонажа." : s.engine ? "Path of Building посчитал персонажа с этими данными." : "Path of Building не отвечает, числа здесь приблизительные.")),
+      plate("Твои правки после файла", s.edits.length ? null : el("p", "", "Правок сверху нет. Сюда попадут награды, которые ты отметишь, и вещи, отмеченные через F5."),
+        s.edits.length ? list(s.edits, (e) => row(e.name, e.text || placeName(e.slot, e.place), e.at ? `Отмечено ${when(e.at)}` : "", el("div", "buttons", null, button("Отменить", undo(e))))) : null,
+        s.closed.length ? el("details", "", null, el("summary", "", `Уже не нужны: ${MANY(s.closed.length, "отметка", "отметки", "отметок")}`), list(s.closed, (x) => row(x.name, "", x.text))) : null),
+      check.length ? plate("Проверь сам", el("p", "", sayRewards(check)), list(check, askRow)) : null,
+      denied.length ? plate("Ещё не взято", list(denied, askRow)) : null),
+    el("div", "stack", null,
+      gamePlate(c),
+      plate("Что изменилось в файле", !d ? el("p", "", "Сравнивать пока не с чем. Когда сохранишь персонажа заново, здесь будет, что было и что стало.")
+        : el("p", "", `Было в файле от ${when(d.from)}, стало в файле от ${when(d.to)}.${same ? " Заметных перемен нет." : ""}`),
+        d?.rows.length ? list(d.rows, (r) => row(r.name, plus(r))) : null,
+        d?.rewards.length ? list(d.rewards, (n) => row(n, "есть в файле")) : null,
+        d?.items.length ? list(d.items, (i) => row(placeName(i.slot, i.place), "", `${i.from || "пусто"} → ${i.to || "пусто"}`)) : null,
+        d?.talents.added || d?.talents.removed ? el("p", "", `Таланты: добавлено ${d.talents.added}, убрано ${d.talents.removed}.`) : null),
+      plate("Как обновить персонажа", el("ol", "talents rewards", null,
+        el("li", "", "Открой персонажа в Path of Building, зайди в Import/Export и загрузи таланты и вещи заново."),
+        el("li", "", "Сохрани под тем же именем. Окно подхватит файл само, обычно за несколько секунд.")),
+        el("p", "", "Импорт не работает? Отметь награды кнопками выше, а вещи через F5: расчёт их учтёт. Вход в аккаунт этой программе не нужен.")))));
 }
 
 // --- Билды ---
@@ -389,6 +461,7 @@ function drawBuilds(c) {
     row.append(head, el("p", "", [t.author && `Автор ${t.author}.`, t.kind === "own" ? (t.file ? `Файл «${t.fileName}».` : "Свои приоритеты для твоего персонажа.") : t.bare ? "" : about[t.kind]].filter(Boolean).join(" ")),
       el("p", "", [t.focus === "Поровну" ? "Урон и живучесть важны поровну" : `Важнее ${t.focus.toLowerCase()}`, t.keep.length && `не терять: ${t.keep.join(", ")}`, t.skill && `умение: ${t.skill}`].filter(Boolean).join("; ")));
     if (t.bare) row.append(el("p", "warn", `${BORROWED}.`));
+    if (t.needs && t.goal && !t.on) row.append(el("p", "", `Готовишься к нему: напомню не продавать вещи, которые он потребует (${t.needs}). Сами советы от этого не меняются.`));
     if (t.missing) row.append(el("p", "warn", "Файл пропал: его переименовали или перенесли. Удали этот билд и добавь заново."));
     if (t.failed) row.append(el("p", "warn", "Посчитать этот билд не вышло, причина в log.txt рядом с программой."));
     if (fits.length) row.append(el("div", "fits", null, el("b", "", "Здесь лучше того, что в билде:"), ...fits.slice(0, 8).map((s) => button(s.name, () => open(s.slot, s.id), "link"))));
@@ -396,6 +469,7 @@ function drawBuilds(c) {
     const choose = button(t.on ? "Выбран" : "Выбрать", () => save({ target: t.id }));
     choose.setAttribute("aria-pressed", String(t.on));
     const tools = el("div", "buttons", null, choose, t.on ? button("Настроить советы", () => go("settings"), "link") : null);
+    if (t.needs && !t.on) tools.append(button(t.goal ? "Больше не готовлюсь" : "Готовлюсь к нему", () => save({ goal: t.goal ? "" : t.id }), "link"));
     if (t.kind === "own") tools.append(button("Переименовать", () => { naming = t.id; draw(last); $("targets").querySelector("input")?.select(); }, "link"),
       button(sureRemove === t.id ? "Точно удалить?" : "Удалить", () => { if (sureRemove === t.id) { sureRemove = null; window.api.removeBuild(t.id); } else { sureRemove = t.id; draw(last); } }, "link"));
     row.append(tools);
@@ -518,6 +592,7 @@ function draw(c) {
   $("tabs").replaceChildren(...TABS.map(([id, name]) => {
     const t = button(name, () => go(id), "");
     if (id === "plan" && count) t.append(el("span", "", count));
+    if (id === "sync" && (toCheck(c).length || c.sync?.newer)) t.append(el("span", "", toCheck(c).length + (c.sync?.newer ? 1 : 0)));
     t.dataset.tab = id;
     t.setAttribute("role", "tab");
     t.setAttribute("aria-selected", String(tab === id));
@@ -532,6 +607,7 @@ function draw(c) {
   if (tab === "gems") drawGems(c);
   if (tab === "tree") drawTree(c);
   if (tab === "rewards") drawRewards(c);
+  if (tab === "sync") drawSync(c);
   if (tab === "builds") drawBuilds(c);
   if (tab === "settings") drawSettings(c);
 }
