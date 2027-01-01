@@ -35,7 +35,7 @@ jobs:
           $env:SELF_TEST_POB = "$pwd\test\pob-sample.xml"
           $env:POB_ENGINE = "$pwd\pob"
           $p = Start-Process "dist\win-unpacked\PoE2 Item Overlay.exe" -ArgumentList "--self-test" -PassThru -RedirectStandardOutput dist\self-test.txt -RedirectStandardError dist\self-test-err.txt
-          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "Самопроверка зависла" }
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content dist\self-test.txt, dist\self-test-err.txt; throw "Самопроверка зависла" }
           Get-Content dist\self-test.txt, dist\self-test-err.txt
           if ($p.ExitCode -ne 0) { throw "Самопроверка не прошла: $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4

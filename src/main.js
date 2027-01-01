@@ -448,7 +448,14 @@ async function selfTest() {
     console.log("COPY", JSON.stringify({ reason: r.reason, ...r.log }));
     if (r.reason !== "item") throw new Error("Чтение буфера не сработало");
   }
-  // Сколько процессора окно тратит, когда его никто не трогает.
+  await new Promise((r) => (overlay.webContents.isLoading() ? overlay.webContents.once("did-finish-load", r) : r()));
+  show(result);
+  await sleep(1500);
+  const ok = overlay.isVisible() && overlay.getBounds().height > 150 && result.stats.length === 5;
+  const out = process.env.SELF_TEST_PNG;
+  if (out) fs.writeFileSync(out, (await overlay.webContents.capturePage()).toPNG());
+  console.log(ok ? "SELF-TEST OK" : "SELF-TEST FAIL", JSON.stringify({ grade: result.grade, score: result.score, bounds: overlay.getBounds() }));
+  // Сколько процессора окно тратит, когда его никто не трогает. Слежение за игрой прячет карточку, поэтому замер в конце.
   if (win) {
     openSettings();
     watch();
@@ -460,13 +467,6 @@ async function selfTest() {
       return [p.name || p.type, was && `${((p.cpu.cumulativeCPUUsage - was.cpu.cumulativeCPUUsage) * 10).toFixed(1)}%`];
     })));
   }
-  await new Promise((r) => (overlay.webContents.isLoading() ? overlay.webContents.once("did-finish-load", r) : r()));
-  show(result);
-  await sleep(1500);
-  const ok = overlay.isVisible() && overlay.getBounds().height > 150 && result.stats.length === 5;
-  const out = process.env.SELF_TEST_PNG;
-  if (out) fs.writeFileSync(out, (await overlay.webContents.capturePage()).toPNG());
-  console.log(ok ? "SELF-TEST OK" : "SELF-TEST FAIL", JSON.stringify({ grade: result.grade, score: result.score, bounds: overlay.getBounds() }));
   app.exit(ok ? 0 : 1);
 }
 
