@@ -174,8 +174,9 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
   let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
   // Сколько ушло на каждый этап вещи: по журналу видно, что именно было долгим.
   const timed = async (item, what, f) => { const from = Date.now(), r = await f(); if (item) { const c = cost.get(item) || {}; cost.set(item, { ...c, [what]: (c[what] || 0) + Date.now() - from }); } return r; };
-  const known = () => results.size + [...fits.values()].filter((f) => "value" in f).length;
-  const store = () => { if (saved && memory && base && !job && kept !== known()) { kept = known(); saved.put(memory, { proof: proof(base), items: Object.fromEntries([...results].filter(([, r]) => !r.error).map(([i, r]) => [idOf(i), r])), fits: Object.fromEntries([...fits].filter(([, f]) => "value" in f && !f.value?.error).map(([i, f]) => [idOf(i), f])) }); } };
+  const roomDone = () => !!room && !roomWanted;
+  const known = () => results.size + (roomDone() ? 1 : 0) + [...fits.values()].filter((f) => "value" in f).length;
+  const store = () => { if (saved && memory && base && !job && kept !== known()) { kept = known(); saved.put(memory, { proof: proof(base), ...(roomDone() ? { room: { key: roomKey, list: room } } : {}), items: Object.fromEntries([...results].filter(([, r]) => !r.error).map(([i, r]) => [idOf(i), r])), fits: Object.fromEntries([...fits].filter(([, f]) => "value" in f && !f.value?.error).map(([i, f]) => [idOf(i), f])) }); } };
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
     room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map(); ways = null; wayWanted = null;
@@ -201,25 +202,28 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
   // Порциями по одному месту: вещь, на которую нажали, ждёт не дольше порции. Сначала польза каждого свойства, потом находка из лучших.
   const ROOM = 6;
   async function nextRoom() {
-    const w = roomWanted, { left, find, got } = w, from = base, plan = left[0];
+    // Сначала место, на которое смотрят: без пользы свойств надетую вещь не оценить.
+    const w = roomWanted, { left, find, got } = w, from = base, near = first().slots?.[0], plan = left.find((p) => p.slot === near) || left[0];
+    const gone = () => left.splice(left.indexOf(plan), 1);
     if (!plan) { room = got; roomWanted = null; return changed(); }
     const ask = (items) => c.ask({ cmd: "variants", slot: plan.place, items }, 20000), adds = [...plan.adds.prefix, ...plan.adds.suffix];
     const against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP) });
-    const all = [plan.blank, ...adds.map((a) => ({ ...plan.blank, mods: a.mods }))], done = (w.done ||= []);
+    const all = [plan.blank, ...adds.map((a) => ({ ...plan.blank, mods: a.mods }))], done = (plan.done ||= []);
     if (done.length < all.length) {
       const r = await ask(all.slice(done.length, done.length + ROOM));
       if (base !== from || job || roomWanted !== w) return;
-      if (r.error || (!done.length && r.list[0].bad)) { left.shift(); w.done = null; return log({ engine: "место не посчитано", slot: plan.slot, error: r.error }); }
+      if (r.error || (!done.length && r.list[0].bad)) { gone(); return log({ engine: "место не посчитано", slot: plan.slot, error: r.error }); }
       done.push(...r.list);
       return;
     }
-    left.shift(); w.done = null;
+    gone();
     const each = done.slice(1).map((o) => against(o, done[0]));
-    const last = await ask([find(plan, each)]);
+    const { want = [], ...thing } = find(plan, each), last = await ask([thing]);
     if (base !== from || job || roomWanted !== w || last.error || last.list[0].bad) return;
     // Свойства, которые выпадают только парой, по отдельности не меряли.
     const worth = Object.fromEntries(adds.map((a, i) => [a.refs, each[i], a.at]).filter(([refs, e]) => refs.length === 1 && !e.error).map(([refs, e, at]) => [refs[0], { ...e, at }]));
-    got.push({ place: plan.place, slot: plan.slot, worth, ...against(last.list[0], base) });
+    got.push({ place: plan.place, slot: plan.slot, worth, want, cost: { was: base.ManaPerSecondCost || 0, now: last.list[0].ManaPerSecondCost || 0 }, spirit: { was: base.Spirit || 0, now: last.list[0].Spirit ?? base.Spirit ?? 0 }, ...against(last.list[0], base) });
+    if (plan.slot === near) changed();
   }
   // Комплекты вещей. search: генератор из optimizer.js, он просит посчитать порцию и по ответам решает, что пробовать дальше.
   const CHUNK = 12;
@@ -395,6 +399,8 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
         const hot = looked && quests.find((x) => x.item === looked);
         if (hot) { await timed(looked, "fit", () => nextQuest(hot)); continue; }
         if (looked && wanted?.item === looked) { await timed(looked, "upgrade", nextUpgrade); continue; }
+        // Польза свойств на этом месте: без неё надетая вещь не оценена. Нужна один раз на персонажа.
+        if (looked && roomWanted?.left.some((p) => p.slot === looked.slot)) { await timed(looked, "worth", nextRoom); continue; }
         let item = left.find((s) => s === eye.item) || left.findLast((s) => s.slot === near);
         if (!item) {
           const asked = quests.find((x) => !x.item) ? nextQuest : setsWanted ? nextSets : wayWanted ? nextWay : gemsWanted ? nextGems : treeWanted ? nextTalents : null;
@@ -478,7 +484,16 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     // Старый ответ держим на экране, пока считается новый: окно об этом знает по busy.
     runes: () => (job || !runes ? null : { ...runes, busy: runes.key !== runesKey }),
     // plan: что примерить на каждое место; find собирает находку из полезных свойств.
-    askRoom(plan, find, k = "") { if (base && roomKey !== k + "!") { roomKey = k + "!"; roomWanted = { left: plan(), find, got: [] }; run(); } },
+    askRoom(plan, find, k = "") { 
+      if (!base || job || roomKey === k + "!") return;
+      roomKey = k + "!"; roomWanted = null;
+      // Ответ с прошлого запуска: персонаж тот же, считать заново нечего.
+      if (old?.room?.key === roomKey) { room = old.room.list; return; }
+      roomWanted = { left: plan(), find, got: [] };
+      run();
+    },
+    // Места, где польза свойств уже известна, пока остальные считаются. Кольца только оба сразу.
+    roomPart: () => (job || !roomWanted ? [] : roomWanted.got.filter((g) => !roomWanted.left.some((p) => p.slot === g.slot))),
     // k отличает один подбор от другого, search() его начинает. Посчитанные комплекты помним, пока персонаж тот же.
     askSets(k, search, about) {
       if (!base || job || setsKey === k) return;

@@ -14,6 +14,7 @@ const ELEMENTS = ["fire", "cold", "lightning"], FULL = 75;
 const HOLD = { resists: "Не опускать сопротивления", mana: "Не терять ману при стрельбе" };
 
 const ATTRS = { str: "силы", dex: "ловкости", int: "интеллекта" };
+const FAINT = 2.5; // столько должна дать пара, чтобы назвать её хотя бы небольшим выигрышем
 const TRIES = 6, ROUNDS = 5; // сколько лучших на цель проверяем до конца и сколько раз берём следующих
 const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
 const lowest = (n) => Math.min(...ELEMENTS.map((k) => n[k]));
@@ -99,6 +100,9 @@ function* search(list, { keep = [], hold = [], risk = 10 } = {}) {
   const start = { key: "", items: [] }, tops = [];
   // Кому не хватает характеристик и кто их даёт: такие пары пробуем сразу, по одной обе могли бы отсеяться.
   const poor = list.filter((x) => x.e?.broken?.length), pairs = poor.flatMap((x) => list.filter((y) => y.place !== x.place && y.id !== x.id && x.e.broken.every((b) => Object.keys(ATTRS).some((k) => b.endsWith(ATTRS[k]) && y.e.now[k] > y.e.was[k]))).map((y) => [x, y]));
+  // Одна забирает стихию, другая её возвращает: поодиночке обе хуже надетого и до второго шага не дошли бы.
+  const alone = list.filter((x) => x.e?.was && !x.e.broken.length && x.e.life + x.e.damage <= 0), swing = (x, k) => x.e.now[k] - x.e.was[k];
+  alone.forEach((x, n) => { for (const y of alone.slice(n + 1)) if (y.place !== x.place && y.id !== x.id && ELEMENTS.some((k) => (swing(x, k) > 0 && swing(y, k) < 0) || (swing(x, k) < 0 && swing(y, k) > 0))) pairs.push([x, y]); });
   for (const mode of MODES) {
     const rules = { keep: [...new Set([...keep, ...(mode.keep || [])])], hold, risk }, mine = new Map(), grown = new Set();
     const rate = (s) => mode.score(s.e) - sum(s.items, (x) => SWAP_COST + (x.dear ? LOSS_COST : 0));
@@ -131,11 +135,21 @@ function* search(list, { keep = [], hold = [], risk = 10 } = {}) {
       t.left.sort((a, b) => blame(a) - blame(b) || b.rate - a.rate);
     }
   }
-  const shown = [...new Map(tops.filter((t) => t.best).map((t) => [t.best.key, t.best])).values()];
+  // Пара из двух вещей, каждая из которых одна сделала бы хуже. Выигрыш мал для настоящего совета, но сам игрок её не заметит.
+  // Такую называем одну и отдельно, и только если она ничего не отнимает.
+  const single = new Set(alone.map((x) => `${x.place}=${x.id}`)), rules = { keep, hold, risk }, aims = MODES.filter((m) => ["damage", "life"].includes(m.id));
+  const worthy = (s) => !breach(s.items, s.e, rules) && !(s.e.now.spirit < s.e.was.spirit) && !contest(together(s.items), s.e, { keep }, true);
+  const faint = [...known.values()].filter((s) => s.items.length === 2 && s.items.every((x) => !x.dear && single.has(`${x.place}=${x.id}`)) && worthy(s))
+    .map((s) => { const [score, mode] = aims.map((m) => [m.score(s.e), m]).sort((a, b) => b[0] - a[0])[0]; return { ...s, score, mode }; })
+    .filter((s) => s.score >= FAINT && !tops.some((t) => t.best && s.items.every((x) => t.best.items.some((i) => i.id === x.id)))).sort((a, b) => b.score - a.score).slice(0, 3);
+  const unsaid = faint.filter((s) => !final.has(s.key)), last = unsaid.length ? yield { list: unsaid, final: true } : [];
+  unsaid.forEach((s, i) => final.set(s.key, unaided(s.items, last[i])));
+  const weak = faint.find((s) => { const e = careful(final.get(s.key)); return worthy({ ...s, e }) && s.mode.score(e) >= FAINT; });
+  const shown = [...new Map(tops.filter((t) => t.best).map((t) => [t.best.key, t.best])).values(), ...(weak ? [weak] : [])];
   const out = shown.map((s) => {
     const e = final.get(s.key), all = together(s.items);
     return {
-      modes: tops.filter((t) => t.best?.key === s.key).map((t) => t.mode.name), sure: trust(s.items), special: all.special,
+      ...(s === weak ? { faint: true } : {}), modes: s === weak ? [s.mode.name] : tops.filter((t) => t.best?.key === s.key).map((t) => t.mode.name), sure: trust(s.items), special: all.special,
       items: s.items.map(({ id, name, slot, place, old }) => ({ id, name, slot, place, old })), e, extra: comfort(all, e), price: [...prices(all, e, Math.max(e.damage, e.life)), ...(all.owed.length ? [...all.owed, "снятый не продавай"] : [])], ...holes(e),
       resists: [...ELEMENTS, "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to),
     };

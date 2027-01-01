@@ -1,7 +1,7 @@
 "use strict";
 // «Твои следующие улучшения»: короткий список дел по порядку. Ничего не считает, берёт готовые ответы и говорит, откуда они.
 const { owned } = require("./stock");
-const ELEMENTS = [["fire", "огню"], ["cold", "холоду"], ["lightning", "молнии"]];
+const ELEMENTS = [["fire", "огню", "огонь"], ["cold", "холоду", "холод"], ["lightning", "молнии", "молния"]];
 const CAP = 75, MOST = 5;
 const named = (v) => { const n = new Map(); for (const r of v.places.flatMap((p) => p.runes)) n.set(r.name, (n.get(r.name) || 0) + r.n); return [...n].map(([name, k]) => `${k > 1 ? `${k} × ` : ""}«${name}»`).join(", "); };
 const worth = (e) => (e ? Math.max(0, e.damage || 0) + Math.max(0, e.life || 0) : 0);
@@ -25,12 +25,23 @@ function nextSteps({ list = [], runes = null, holes = 0, way = null, room = null
   if (step) out.push({ kind: "talent", title: `Следующее очко: «${step.name}»`, tab: "tree", e: step.add, why: [step.stats.join("; "), step.goal && `через него путь к «${step.goal}»`].filter(Boolean) });
   // Сопротивление ищем с учётом выбранных рун: иначе послали бы искать то, что руны уже закрыли.
   const after = (k) => (set && holes ? set.e?.now?.full?.[k] ?? now[k] : now[k]);
-  const low = ELEMENTS.map(([k, name]) => ({ k, name, v: Math.round(after(k)), own: Math.round(now[k]) })).filter((x) => Number.isFinite(x.v)).sort((a, b) => a.v - b.v)[0];
+  const all = ELEMENTS.map(([k, name, as]) => ({ k, name, as, v: Math.round(after(k)), own: Math.round(now[k]) })).filter((x) => Number.isFinite(x.v)).sort((a, b) => a.v - b.v), low = all[0];
+  // Ниже на вкладке названо нынешнее слабое место. Если руны его поднимут и слабым станет другое, говорим об этом.
+  const least = [...all].sort((a, b) => a.own - b.own)[0];
   if (low && low.v - drop < CAP) out.push({ kind: low.k, title: `Ищи сопротивление ${low.name}: не хватает ${CAP - Math.min(CAP, low.v) || drop - (low.v - CAP)}%`, tab: "plan",
-    why: [low.v !== low.own ? `сейчас ${low.own}%, с рунами будет ${low.v}%` : `сейчас ${low.v}%, предел ${CAP}%`, low.v >= CAP ? `после кампании игра снимет ещё ${drop}%` : "это самое низкое из трёх стихий"] });
+    why: [low.v !== low.own ? `сейчас ${low.own}%, с рунами будет ${low.v}%` : `сейчас ${low.v}%, предел ${CAP}%`, low.v >= CAP ? `после кампании игра снимет ещё ${drop}%` : least.k === low.k ? "это самое низкое из трёх стихий" : `сейчас ниже всех ${least.as}, ${least.own}%. С рунами будет ${least.v}%, и ниже всех окажется ${low.as}`] });
   else if (Number.isFinite(now.chaos) && now.chaos < CAP && low) out.push({ kind: "chaos", title: "Ищи сопротивление хаосу", why: [`сейчас ${Math.round(now.chaos)}%, стихии уже на пределе`] });
-  const find = (room || []).find((r) => worth(r) >= 2);
-  if (find) out.push({ kind: "find", slot: find.slot, place: find.place, title: "", e: find, why: ["столько даст обычная хорошая находка твоего уровня: это место сейчас самое слабое"] });
+  const find = (room || []).find((r) => worth(r) >= 2 && !(r.spirit?.now < r.spirit?.was));
+  if (find) out.push({ kind: "find", slot: find.slot, place: find.place, title: "", e: find, why: aboutFind(find) });
   return out.slice(0, MOST);
 }
-module.exports = { nextSteps };
+// Вещи этой нет ни у кого: говорим, что это прикидка, из чего она сложена, чего стоит и чего в ней не видно.
+function aboutFind(r) {
+  const n = (x) => String(Math.round(x * 10) / 10).replace(".", ","), count = r.want?.length || 0;
+  return ["такой вещи у тебя нет, это прикидка", count && `столько дала бы вещь, где сразу ${count === 1 ? "одно нужное свойство" : `${count} нужных свойства`}: ${r.want.join("; ")}`,
+    r.seen > 0 && !r.better && `просмотренных на это место: ${r.seen}, лучше надетого среди них нет`,
+    r.cost?.now > r.cost?.was * 1.05 && `расход маны вырос бы с ${n(r.cost.was)} до ${n(r.cost.now)} в секунду`,
+    r.spirit?.now < r.spirit?.was && `дух упал бы с ${Math.round(r.spirit.was)} до ${Math.round(r.spirit.now)}: его держат включённые умения`,
+    r.hidden?.length && `на надетом не посчитано «${r.hidden.join("», «")}», поэтому прибавка может быть завышена`].filter(Boolean);
+}
+module.exports = { nextSteps, aboutFind };

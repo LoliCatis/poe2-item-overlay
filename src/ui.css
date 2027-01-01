@@ -24,6 +24,7 @@ svg{display:block;fill:currentColor}
 .medal svg{width:32px;height:32px;transform:rotate(-45deg)}
 .word{display:block;font-size:28px;color:var(--c);overflow-wrap:break-word}
 .why-not{display:block;margin-top:4px;font-weight:500}
+.early{display:block;margin-top:4px;font-style:italic;opacity:.8}
 .own{display:flex;align-items:center;gap:8px;margin-top:4px;color:var(--dim)}
 .own .pips,.own b{color:var(--c)}
 /* Две главные цифры */

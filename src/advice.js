@@ -162,4 +162,4 @@ function seal([label, why], { view, old, sure, profile }) {
   const firm = debt && label === "Надень" ? "Надень с оговоркой" : label;
   return { advice: [trust.level === "high" ? firm : SOFT[label][trust.level]?.better || "Недостаточно данных", told], sure: trust };
 }
-module.exports = { drains, seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };
+module.exports = { own, drains, seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };

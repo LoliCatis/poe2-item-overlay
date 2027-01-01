@@ -102,3 +102,50 @@ test("повторный F5 без перемен ничего не пересч
   assert.equal(got, false);
   assert.equal(x.fitKey(ring), undefined);
 });
+
+test("польза свойств на месте надетой вещи не ждёт всю историю, а с прошлого запуска берётся сразу", async () => {
+  const order = [], notes = {}, saved = { get: (k) => structuredClone(notes[k] || null), put: (k, v) => { notes[k] = structuredClone(v); } };
+  const spawn = () => {
+    const child = Object.assign(new EventEmitter(), { kill() {}, send: (m) => setImmediate(() => {
+      order.push(m.cmd === "variants" ? m.slot : m.cmd);
+      child.emit("message", { id: m.id, ...(m.cmd === "load" ? { base: BASE } : m.cmd === "swap" ? { base: BASE, slots: Object.fromEntries(m.slots.map((s) => [s, BASE])), own: {}, unknown: [] } : m.cmd === "variants" ? { list: m.items.map(() => BASE) } : {}) });
+    }) });
+    child.postMessage = child.send;
+    return child;
+  };
+  const plans = () => [["Belt", "belt"], ["Ring 1", "ring"], ["Ring 2", "ring"]].map(([place, slot]) => ({ place, slot, blank: {}, adds: { prefix: [{ refs: ["a"], at: 1, mods: [] }], suffix: [] } }));
+  const history = [...Array(20)].map((_, i) => copy(bow, `лук ${i}`)), eye = copy(ring, "надетое");
+  const go = () => { const parts = [], x = createExact({ spawn, saved, log() {}, first: () => ({ item: eye, slots: ["ring"] }), changed: () => { x.askRoom(plans, () => ({}), "even"); parts.push(x.roomPart().map((g) => g.place)); } }); x.update(root, q, [...history, eye]); return { x, parts }; };
+  const a = go();
+  await wait(() => a.x.room() && a.x.settled());
+  const swaps = (list) => list.filter((c) => c === "swap").length;
+  assert.ok(swaps(order.slice(0, order.lastIndexOf("Ring 2"))) <= 2, order.join());
+  assert.ok(order.indexOf("Belt") > order.lastIndexOf("swap"), "остальные места после истории");
+  assert.ok(!a.parts.some((p) => p.length === 1 && p[0].startsWith("Ring")), "одно кольцо без другого не показываем");
+  await new Promise((r) => setTimeout(r, 20));
+  a.x.stop();
+  order.length = 0;
+  const b = go();
+  await wait(() => b.x.room());
+  assert.ok(!order.some((c) => /Ring|Belt/.test(c)), order.join());
+  assert.deepEqual(b.x.room(), a.x.room());
+  b.x.stop();
+});
+test("испорченная память расчётов выбрасывается, а недописанный файл ей не мешает", async () => {
+  const { openCalc } = require("../src/calc"), dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "calc-")), file = path.join(dir, "calc.json");
+  const a = openCalc(file, "1", 0);
+  a.put("кто", { proof: "1", items: { x: { places: [] } }, fits: {} });
+  await wait(() => fs.existsSync(file));
+  assert.equal(openCalc(file, "1").get("кто").proof, "1");
+  fs.writeFileSync(`${file}.new`, "{обрыв");
+  assert.equal(openCalc(file, "1").get("кто").proof, "1");
+  const good = fs.readFileSync(file, "utf8");
+  for (const bad of [good.replace("[]", "7"), good.replace('"fits":{}', '"fits":null'), good.slice(0, 40), "null", "[]", ""]) {
+    fs.writeFileSync(file, bad);
+    assert.equal(openCalc(file, "1").get("кто"), null, bad.slice(0, 60));
+    assert.ok(!fs.existsSync(file));
+  }
+  fs.writeFileSync(file, good);
+  assert.equal(openCalc(file, "2").get("кто"), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

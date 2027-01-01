@@ -21,6 +21,7 @@ function adviseWorn(r, place, rivals, inSet) {
     : here.length ? "лучше среди просмотренных нет" : "других на это место я ещё не видел";
   if (r.meters) return wornFlask(r, say, looked);
   const unsure = r.grade === "unknown";
+  if (unsure && r.counting) return say("Считаю…", "unknown", `оцениваю её свойства, ${looked}`);
   if (unsure) return say("Пока оставь", "mid", `${r.slot === "jewel" ? "" : r.rarity === "unique" ? "особые свойства уникальной вещи не сравниваю, " : "свойства оценил не полностью, "}${looked}`);
   // Чего вещи не хватает, говорим прямо: сильные свойства рядом с «вещь средняя» иначе сбивают с толку.
   const bare = ["body_armour", "helmet", "gloves", "boots", "belt", "ring", "amulet"].includes(r.slot) && r.stats?.length && !r.stats.some((s) => /maximum Life$/.test(s.ref || "")) ? ": здоровья на ней нет" : "";
@@ -40,6 +41,7 @@ function wornView(item, place, r, rivals, missed, inSet, goal, idle) {
   let told = weak && advice.label === "Ищи замену" ? { ...advice, label: "Пока оставь", tone: "mid", why: advice.why.replace("вещь слабая", "по понятным статам вещь слабая") } : advice;
   const spare = saves(goal, item);
   if (spare) told = { ...told, why: `${told.why}. Не продавай: ${spare}` };
+  if (told.label !== "Считаю…" && (r.counting || rivals.some((x) => x.slot === r.slot && x.waiting))) told = { ...told, early: true };
   return { ...r, mine: true, place, advice: told, stats: unseen(r.stats, item, missed, idle), ...(weak ? { sure: { level: "medium", text: weak } } : {}) };
 }
 module.exports = { adviseWorn, wornView };

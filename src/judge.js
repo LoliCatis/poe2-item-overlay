@@ -225,7 +225,8 @@ function judge(item, profile, worn = []) {
   const dpsText = dps && !(cmp && bowDps(cmp.worn)) ? `DPS ${dps}` : "";
 
   // Без гайда и без движка пользу части свойств никто не мерил: балл вышел бы заниженным, поэтому его нет.
-  const blind = !profile.worth && r.rows.some((x) => x.blind) && !(dps && cmp && bowDps(cmp.worn));
+  const known = profile.worth && (!profile.worth.partial || profile.worth[item.slot]);
+  const blind = !known && r.rows.some((x) => x.blind) && !(dps && cmp && bowDps(cmp.worn));
   const unique = item.rarity === "unique";
   if (unique) notes.push("Уникальная вещь: её особые свойства могли посчитаться не полностью");
   let compare = null;

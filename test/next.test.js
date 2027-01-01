@@ -2,7 +2,7 @@
 // «Твои следующие улучшения»: порядок, причины и отсутствие выдуманного.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { nextSteps } = require("../src/next");
+const { nextSteps, aboutFind } = require("../src/next");
 
 const item = (id, life, more) => ({ id, name: `Вещь ${id}`, slot: "ring", advice: { label: "Надень", why: "", go: true }, compare: { name: "старая", exact: { damage: 0, life } }, ...more });
 const runes = (life, cold) => ({ picked: "a", variants: [{ key: "a", places: [{ place: "Helmet", runes: [{ name: "Руна ледника", n: 1 }] }, { place: "Body Armour", runes: [{ name: "Руна ледника", n: 2 }] }], e: { damage: 0, life, now: { full: { fire: 80, cold, lightning: 90 } } } }] });
@@ -35,4 +35,27 @@ test("вещь, которая отнимает дух, в список дел �
   const x = item(1, 30, { have: "yes" });
   Object.assign(x.compare.exact, { was: { spirit: 133 }, now: { spirit: 100 } });
   assert.deepEqual(kinds({ list: [x] }), []);
+});
+
+test("самое низкое сопротивление меняется после рун: сказано и нынешнее, и будущее", () => {
+  const s = nextSteps({ runes: { ...runes(17, 74), variants: [{ ...runes(17, 74).variants[0], e: { damage: 0, life: 17, now: { full: { fire: 73, cold: 74, lightning: 90 } } } }] }, holes: 3, now: { fire: 73, cold: 45, lightning: 90 } }).find((x) => x.kind === "fire");
+  assert.match(s.why.join("; "), /сейчас 73%.*сейчас ниже всех холод, 45%. С рунами будет 74%, и ниже всех окажется огонь/);
+});
+
+test("воображаемая находка так и названа: свойства, расход маны и то, чего расчёт не видит", () => {
+  const room = [{ slot: "bow", place: "Weapon 1", damage: 40, life: 0, want: ["100% увеличение физического урона", "10% повышение скорости атаки"], cost: { was: 60.7, now: 79 }, seen: 15, better: false, hidden: ["21% шанс повтора"] }];
+  const why = nextSteps({ room }).find((s) => s.kind === "find").why.join(". ");
+  for (const part of [/такой вещи у тебя нет/, /100% увеличение физического урона; 10% повышение/, /просмотренных на это место: 15, лучше надетого среди них нет/, /с 60,7 до 79 в секунду/, /«21% шанс повтора», поэтому прибавка может быть завышена/]) assert.match(why, part);
+  const plain = nextSteps({ room: [{ ...room[0], cost: { was: 60, now: 61 }, hidden: [], better: true }] }).find((s) => s.kind === "find").why.join(". ");
+  assert.doesNotMatch(plain, /маны|завышена|просмотренных|дух/);
+  // Ради такой находки пришлось бы отдать дух: в список дел она не идёт, а на своём месте об этом сказано.
+  const amulet = { ...room[0], slot: "amulet", place: "Amulet", spirit: { was: 133, now: 100 } };
+  assert.equal(nextSteps({ room: [amulet, room[0]] }).find((s) => s.kind === "find").slot, "bow");
+  assert.match(aboutFind(amulet).join(), /дух упал бы с 133 до 100/);
+});
+test("находка собрана из двух лучших префиксов и двух лучших суффиксов", () => {
+  const { bestFind } = require("../src/room"), add = (n) => ({ says: n, mods: [n] });
+  const plan = { blank: {}, adds: { prefix: ["a", "b", "c"].map(add), suffix: ["x", "y", "z"].map(add) } };
+  const r = bestFind(plan, [1, 5, 3, 9, 0, 2].map((damage) => ({ damage, life: 0 })), "even");
+  assert.deepEqual([r.mods, r.want], [["b", "c", "x", "z"], ["x", "b", "c", "z"]]);
 });

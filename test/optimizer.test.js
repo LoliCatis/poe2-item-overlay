@@ -147,3 +147,27 @@ test("сомнительный лук не съедает все проверк�
     assert.ok(found && !found.includes(bow.id), String(told));
   }
 });
+
+test("TC-12: пара, где каждая вещь одна хуже, а вместе чуть лучше, названа отдельно и одна", () => {
+  // Числа из базы знаний: −42 и −302 живучести поодиночке, +158 вместе при 5131.
+  const was = { ...WAS, fire: 60, cold: 60, lightning: 60 }, pct = (n) => (n / 5131) * 100, a = thing("amulet", {}), b = thing("ring", {}), c = thing("belt", {});
+  const now = { [a.id]: { ...was, fire: 50, cold: 70 }, [b.id]: { ...was, fire: 70, cold: 50 }, [c.id]: was };
+  const run = (pair, belt, spirit = 0) => {
+    const count = (items) => {
+      const on = (x) => items.some((i) => i.id === x.id), two = on(a) && on(b);
+      const life = (two ? pct(pair) : on(a) ? pct(-42) : on(b) ? pct(-302) : 0) + (on(c) ? belt : 0), n = two || !(on(a) || on(b)) ? was : now[on(a) ? a.id : b.id];
+      return { damage: 0, hit: 0, life, broken: [], was: { ...was, spirit: 100 }, now: { ...n, spirit: 100 - (on(a) ? spirit : 0) } };
+    };
+    const rows = ranked(a, b, c).map((r) => ({ ...r, compare: { ...r.compare, exact: count([r]) } })), g = search(candidates(rows).list);
+    let step = g.next();
+    while (!step.done) step = g.next(step.value.list.map((s) => count(s.items)));
+    return step.value.list;
+  };
+  const [only, ...rest] = run(158, -0.2);
+  assert.deepEqual([only.faint, ids(only), only.modes, rest.length], [true, [a.id, b.id], ["Больше живучести"], 0]);
+  assert.deepEqual(run(80, -0.2), [], "меньше 2,5% не называем");
+  assert.deepEqual(run(158, -0.2, 33), [], "пару с потерей духа не называем");
+  // Пара уже внутри настоящего комплекта: второй раз её не называем. А рядом с чужим комплектом она идёт последней.
+  assert.ok(run(400, 9).every((x) => !x.faint));
+  assert.deepEqual(run(130, 9).map((x) => !!x.faint), [false, true]);
+});

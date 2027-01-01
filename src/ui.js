@@ -55,8 +55,8 @@ const setTalk = (plain) => { talk = plain ? TALK.plain : TALK.rude; };
 const GRADES_SAID = new Set(["Отлично", "Хорошо", "Так себе", "Говно"]); // так оценки называет judge.js
 const markOf = (s) => (GRADES_SAID.has(s.label) ? talk.one[s.grade] || s.label : s.label);
 const BASE_WORD = { trash: "слабая", mid: "средняя", good: "хорошая", top: "лучшая" };
-const verdictBox = (ic, { label, tone, why }, ...extra) => el("div", `verdict ${tone}`, null, el("span", "medal", null, icon(ic)),
-  el("div", "", null, el("span", "word", label), why ? el("span", "why-not", upper(why)) : null, ...extra));
+const verdictBox = (ic, { label, tone, why, early }, ...extra) => el("div", `verdict ${tone}`, null, el("span", "medal", null, icon(ic)),
+  el("div", "", null, el("span", "word", label), why ? el("span", "why-not", upper(why)) : null, early ? el("span", "early", "Ещё считаю, вывод может измениться") : null, ...extra));
 function verdict(r, ...extra) {
   const a = r.advice || { label: r.label, tone: r.grade, why: "" }, known = r.grade !== "unknown" && !r.meters;
   return verdictBox(r.icon || r.slot, a, known ? el("div", "own", null, el("span", "", "Статы:"), el("b", r.grade, talk.many[r.grade]), el("span", r.grade, null, pips(r.grade))) : null, ...extra);

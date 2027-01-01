@@ -78,6 +78,15 @@ test("окно само называет набор, который сильне
   assert.ok(r.value.variants.some((v) => v.key === r.value.stronger));
   assert.ok(r.value.variants.every((v) => v.modes.length === 1 || !v.modes.includes("После кампании")));
 });
+test("первым идёт набор, у которого лучше худший этап, а почти равный показан рядом", () => {
+  // Числа живучести как у персонажа: 23,9 и 21,6 у рун тела, 20,2 и 25,2 у рун пустыни. В среднем вторые лучше.
+  const life = { "Body Rune": [23.9, 21.6], "Desert Rune": [20.2, 25.2], "Storm Rune": [30, 5] }, hole = { ...ask, holes: { Helmet: 1 }, rivals: [] };
+  const fake = (o, b) => { const at = (i) => ({ ...compare(o, b), life: life[o.name]?.[i] || 0, later: undefined, now: view(START_AT), was: view(START_AT) }); return { ...at(0), later: at(1) }; }, START_AT = engine({ items: [], runes: {} });
+  const run = (pick) => { const g = runes.plan({ ...hole, pick }, fake); let r = g.next(); while (!r.done) r = g.next(r.value.list.map((s) => ({ ...engine(s), name: Object.values(s.runes).flat()[0] }))); return r.value; };
+  const r = run("");
+  assert.deepEqual([r.variants[0].key, r.picked, r.near], ["*:Body Rune", "*:Body Rune", "*:Desert Rune"]);
+  assert.ok(r.variants.some((v) => v.key === r.near));
+});
 test("незнакомая запись гнёзд это «не знаю», руну сверяем без допуска", () => {
   const { sameItem } = require("../src/judge");
   for (const s of ["S-S", "2", "G S"]) assert.equal(runes.empty(body(s)), null, s);
