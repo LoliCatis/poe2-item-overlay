@@ -1,42 +1,27 @@
 "use strict";
 const card = document.getElementById("card");
-// Текст вещи приходит извне, поэтому только textContent.
-function el(tag, cls, text, ...kids) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  e.append(...kids);
-  return e;
+
+function compareBlock(c) {
+  const box = el("div", `cmp ${c.verdict}`, null, el("b", "", c.text));
+  if (c.resists?.length) {
+    box.append(el("div", "change", null, ...c.resists.map((x) => el("span", `${x.key} ${x.to > x.from ? "up" : "down"}`, null,
+      icon(x.key), el("s", "", `${x.from}%`), "→", el("strong", "", `${x.to}%`)))));
+  }
+  if (c.lost?.length) box.append(el("div", "lost", `Потеряешь: ${c.lost.join("; ")}`));
+  return box;
 }
 function draw(r) {
   card.replaceChildren();
   if (r.error) return card.append(el("div", "error", r.error));
-  const head = el("header", r.grade, null, el("b", "", r.label));
-  if (r.score != null) head.append(el("span", "", r.score, el("small", "", " из 100")));
-  const about = el("div", "about", null, el("strong", "", r.name));
-  const line = [r.base, ...r.facts].filter(Boolean).join(", ");
-  if (line) about.append(el("div", "", line));
-  const list = el("ul");
-  for (const s of r.stats) {
-    const li = el("li", s.grade, null, el("div", "", s.text), el("em", "", s.label));
-    const fill = el("div");
-    fill.style.width = `${s.fill}%`;
-    li.append(el("div", s.fill ? "bar" : "", null, ...(s.fill ? [fill] : [])), el("i", "", s.why));
-    if (s.diff) li.lastChild.append(", ", el("b", "", s.diff));
-    list.append(li);
-  }
-  card.append(head);
-  if (r.compare) {
-    const c = el("div", `cmp ${r.compare.verdict}`, r.compare.text);
-    const res = r.compare.resists || [];
-    if (res.length) c.append(el("div", "", `Станет: ${res.map((x) => `${x.name} ${x.from}% → ${x.to}%`).join(", ")}`));
-    if (r.compare.lost?.length) c.append(el("div", "", `Потеряешь: ${r.compare.lost.join("; ")}`));
-    card.append(c);
-  }
-  card.append(about, list);
-  if (r.notes.length) card.append(el("div", "notes", null, ...r.notes.map((n) => el("div", "", n))));
+  card.append(verdict(r));
+  if (r.need) card.append(el("div", "need", null, icon("lock"), el("span", "", r.need)));
+  if (r.compare) card.append(compareBlock(r.compare));
+  card.append(statList(r.stats));
+  const notes = [r.dps, ...r.notes].filter(Boolean);
+  if (notes.length) card.append(el("div", "notes", null, ...notes.map((n) => el("div", "", n))));
 }
-window.api.onResult((r) => {
+window.api.onResult(async (r) => {
   draw(r);
+  await document.fonts.ready; // иначе высота посчитается по запасному шрифту
   window.api.size(card.getBoundingClientRect().height);
 });

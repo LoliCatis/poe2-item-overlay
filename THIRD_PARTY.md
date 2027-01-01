@@ -1,5 +1,7 @@
 # Чужие данные
 
+- Значки в `src/icons.js`: [Game Icons](https://game-icons.net), авторы Lorc, Delapouite и [другие](https://github.com/game-icons/icons/blob/master/license.txt), лицензия [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Рисунки не изменены.
+- Шрифты Philosopher и Alegreya Sans: SIL Open Font License 1.1, тексты лицензий лежат в `src/fonts`.
 - `src/data/tiers.json` собран из [repoe-fork/poe2](https://github.com/repoe-fork/poe2), версия игры 1.0.1.2.3. Исходные данные принадлежат Grinding Gear Games.
 - `src/data/lines.json` и `src/data/bases.json` собраны из [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2) по лицензии MIT:
 

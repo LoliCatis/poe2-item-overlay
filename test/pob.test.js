@@ -33,10 +33,10 @@ test("недописанный и чужой файл не читаем", () => 
 test("сравнение с надетым нагрудником", () => {
   const r = judge(parseItem(s.chestRu), { ...DEFAULT_PROFILE }, b.worn);
   assert.equal(r.compare.verdict, "better");
-  assert.equal(r.stats.find((x) => x.ref === "# to maximum Life").diff, "+85");
-  assert.equal(r.stats.find((x) => x.ref === "#% increased Evasion Rating").diff, "−18");
+  assert.match(r.stats.find((x) => x.ref === "# to maximum Life").hint, /на 85 больше/);
+  assert.match(r.stats.find((x) => x.ref === "#% increased Evasion Rating").hint, /на 18 меньше/);
   // Холод 24: снимаем 17, добавляем 34.
-  assert.deepEqual(r.compare.resists, [{ name: "холод", from: 24, to: 41 }]);
+  assert.deepEqual(r.compare.resists, [{ key: "cold", name: "холод", from: 24, to: 41 }]);
 });
 test("кольцо сравниваем со слабым из двух и показываем потери", () => {
   const ring = "Item Class: Rings\nRarity: Rare\nNew\nGold Ring\n--------\nItem Level: 60\n--------\n+120 to maximum Life\n+30% to Cold Resistance";

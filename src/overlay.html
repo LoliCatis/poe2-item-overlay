@@ -2,33 +2,28 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
 <title>Оценка вещи</title>
+<link rel="stylesheet" href="ui.css">
 <style>
-*{box-sizing:border-box;margin:0}
 html,body{background:transparent;overflow:hidden}
-body{font:14px/1.35 "Segoe UI",system-ui,sans-serif;color:#eef1f4}
-#card{width:400px;background:#14171cf5;border-radius:8px;overflow:hidden}
-.top{--c:#3ec6d8}.good{--c:#7fce6a}.mid{--c:#e8c04a}.trash{--c:#f0695a}.unknown{--c:#9aa4b0}
-header{background:var(--c);color:#0c0e11;padding:10px 14px;display:flex;align-items:center;gap:12px}
-header b{font-size:22px;line-height:1.15;flex:1}
-header span{font-size:30px;font-weight:700;line-height:1}
-header small{font-size:13px;font-weight:400}
-.about{padding:9px 14px 7px;color:#b9c1ca;font-size:13px}
-.about strong{color:#fff;font-size:14px;font-weight:600}
-ul{list-style:none;padding:0 14px 8px}
-li{padding:7px 0;border-top:1px solid #2a3038;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px}
-li em{font-style:normal;text-align:right;font-weight:700;color:var(--c)}
-li i{font-style:normal;font-size:13px;color:#98a2ad;text-align:right;grid-column:2}
-.bar{height:5px;background:#2a3038;border-radius:3px;align-self:center}
-.bar div{height:100%;background:var(--c);border-radius:3px}
-.cmp{padding:9px 14px;background:#232830;font-weight:600;font-size:15px}
-.cmp.better{color:#7fce6a}.cmp.worse{color:#f0695a}
-.cmp div{font-weight:400;font-size:13px;color:#d5dbe1;margin-top:2px}
-li i b{color:#eef1f4;font-weight:600}
-.notes{padding:0 14px 11px;color:#f3d58a;font-size:13px}
-.error{padding:14px;font-size:15px}
+#card{width:400px;background:var(--panel);border:2px solid var(--bronze);overflow:hidden}
+.need{display:flex;gap:12px;align-items:center;padding:10px 16px;background:var(--raised);color:#e6b94e;font-weight:700;border-bottom:1px solid #4a3b29}
+.need svg{width:26px;height:26px;flex:none}
+.cmp{padding:11px 16px;background:var(--raised)}
+.cmp b{font-size:19px;color:var(--c)}
+.better{--c:#90ca6c}.worse{--c:#ec6a55}.same{--c:#f1e7d3}
+.change{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:6px}
+.change span{display:flex;align-items:center;gap:6px}
+.change svg{width:20px;height:20px}
+.change s{color:var(--dim);text-decoration:none}
+.up{--c:#90ca6c}.down{--c:#ec6a55}
+.change strong{color:var(--c)}
+.fire svg{color:#f0813f}.cold svg{color:#7cc4ee}.lightning svg{color:#f2dc5d}.chaos svg{color:#c77fe0}
+.lost{margin-top:6px;color:var(--dim)}
+.notes{padding:0 16px 14px;color:var(--dim)}
+.error{padding:16px;font-size:18px}
 </style>
 </head>
-<body><div id="card"></div><script src="overlay.js"></script></body>
+<body><div id="card"></div><script src="icons.js"></script><script src="ui.js"></script><script src="overlay.js"></script></body>
 </html>

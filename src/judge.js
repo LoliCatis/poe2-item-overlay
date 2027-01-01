@@ -101,7 +101,7 @@ function versus(item, sums, profile, worn) {
     .sort((a, b) => weights[b.ref] - weights[a.ref]).map((s) => russian(s.ref, s.values));
   const resists = Object.entries(RESISTS).map(([key, [name, ...refs]]) => {
     const from = profile[key], to = Math.round(bare[key] + given(sums, refs));
-    return { name, from, to };
+    return { key, name, from, to };
   }).filter((r) => r.from !== r.to);
   return { name: w.name, unique: w.rarity === "unique", before, bare, diff, lost, resists, worn: w };
 }
@@ -116,14 +116,15 @@ function judge(item, profile, worn = []) {
   const r = rate(item, sums, cmp?.bare || profile);
 
   const stats = r.rows.map(({ s, weight, top, quality, grade }) => ({
-    text: s.count > 1 ? russianOr(s) : s.text,
+    text: s.count > 1 ? russian(s.ref, s.values) : s.text,
     ref: s.ref, grade, label: STAT_LABEL[grade], weight,
     why: !weight ? "билду не нужен" : !top ? "полезен билду" : `${show(s.value)} из ${show(top.value)}`,
-    diff: cmp?.diff && weight ? signed(cmp.diff.get(s.ref)) : "",
+    hint: (s.count > 1 ? "в сумме " : "")
+      + (cmp?.diff ? versusText(cmp.diff.get(s.ref), s.value) : top ? `${show(s.value)} из ${show(top.value)} возможных` : "полезно билду"),
     fill: top && weight ? Math.max(0, Math.round(quality * 100)) : 0,
   }));
   stats.sort((a, b) => GRADES.indexOf(b.grade) - GRADES.indexOf(a.grade) || b.weight - a.weight);
-  for (const text of item.unknown) stats.push({ text, grade: "unknown", label: STAT_LABEL.unknown, why: "", diff: "", weight: 0, fill: 0 });
+  for (const text of item.unknown) stats.push({ text, grade: "unknown", label: STAT_LABEL.unknown, why: "", hint: "", weight: 0, fill: 0 });
 
   const notes = [];
   const q = item.requires;
@@ -133,19 +134,16 @@ function judge(item, profile, worn = []) {
     q.dex > profile.dex && `${q.dex} ловкости`,
     q.int > profile.int && `${q.int} интеллекта`,
   ].filter(Boolean);
-  if (miss.length) notes.push(`Пока не наденешь. Требуется: ${miss.join(", ")}`);
+  const need = miss.length ? `Пока не наденешь, требуется ${miss.join(", ")}` : "";
   if (r.slow) notes.push("Нет скорости передвижения");
 
-  const facts = [];
-  const p = item.props;
+  let dpsText = "";
   const dps = bowDps(item);
   if (dps) {
     const old = cmp?.worn && bowDps(cmp.worn);
-    facts.push(old ? `DPS ${dps}, у твоего ${old}` : `DPS ${dps}`);
+    dpsText = old ? `DPS ${dps}, у твоего ${old}` : `DPS ${dps}`;
     if (!old && !cmp?.same) notes.push("Чтобы сравнить DPS, наведи на свой лук и нажми клавишу один раз");
   }
-  if (p.evasion) facts.push(`Уклонение ${p.evasion}`);
-  if (p.ilvl) facts.push(`Уровень вещи ${p.ilvl}`);
 
   const unique = item.rarity === "unique";
   if (unique) notes.push("Уникальная вещь: её особые свойства считай сам");
@@ -161,7 +159,7 @@ function judge(item, profile, worn = []) {
     };
   }
   return {
-    name: item.name, base: item.base, rarity: item.rarity, facts, notes, stats, compare,
+    name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, need, notes, stats, compare,
     score: unique ? null : r.score,
     grade: unique ? "unknown" : r.grade,
     label: unique ? "Уникальная" : ITEM_LABEL[r.grade],
@@ -172,8 +170,12 @@ const bowDps = (item) => {
   const p = item.props;
   return item.slot === "bow" && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps) : 0;
 };
-const russianOr = (s) => `${s.text} (всего ${show(s.value)})`;
-const signed = (n) => (Math.abs(n) < 0.05 ? "столько же" : `${n > 0 ? "+" : "−"}${show(Math.abs(n))}`);
+// diff равен самому значению, если на надетой вещи такого стата нет.
+function versusText(diff, value) {
+  if (Math.abs(diff) < 0.05) return "столько же, как у надетой";
+  if (diff === value) return "на надетой такого нет";
+  return `на ${show(Math.abs(diff))} ${diff > 0 ? "больше" : "меньше"}, чем у надетой`;
+}
 
 // Надетые вещи для окна персонажа, слабые сверху.
 function inspect(worn, profile) {

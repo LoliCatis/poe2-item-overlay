@@ -2,80 +2,86 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
 <title>Мой персонаж</title>
+<link rel="stylesheet" href="ui.css">
 <style>
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:#14171c;color:#eef1f4;font:15px/1.45 "Segoe UI",system-ui,sans-serif}
-.top{--c:#3ec6d8}.good{--c:#7fce6a}.mid{--c:#e8c04a}.trash{--c:#f0695a}.unknown{--c:#9aa4b0}
-header{background:#3ec6d8;color:#0c0e11;padding:18px 22px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:end}
-h1{font-size:30px;line-height:1.05;margin:0;overflow-wrap:anywhere}
-header strong{font-size:44px;line-height:.9}
-header p{margin:0;grid-column:1/-1}
-main{padding:18px 22px 22px}
-h2{font-size:19px;line-height:1.2;margin:24px 0 8px}
-main>section:first-child h2{margin-top:0}
-.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0}
-.nums div{display:grid}
-.nums dt{font-size:13px;color:#b9c1ca}
-.nums dd{margin:0;font-size:24px;font-weight:600;line-height:1.2}
-.res{display:grid;grid-template-columns:72px minmax(0,1fr) 120px;gap:12px;align-items:center;padding:4px 0}
-.res b{text-align:right;font-weight:600}
-.bar{height:10px;background:#2a3038;border-radius:5px;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--c)}
-details.item{border-top:1px solid #2a3038}
-.item summary{display:grid;grid-template-columns:116px minmax(0,1fr) auto;gap:12px;padding:10px 0;cursor:pointer;list-style:none;align-items:center}
-.item summary span:first-child{color:#b9c1ca}
-.item summary em{font-style:normal;font-weight:700;color:var(--c)}
-.item ul{list-style:none;margin:0 0 10px;padding:0}
-.item li{display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:14px}
-.item li em{font-style:normal;font-weight:600;color:var(--c);white-space:nowrap}
-.hint{color:#b9c1ca;margin:0 0 10px}
-ol{margin:0 0 12px;padding-left:22px}
-label{display:grid;gap:4px;font-size:14px;color:#b9c1ca}
-input,select{font:16px "Segoe UI",system-ui,sans-serif;min-height:40px;padding:6px 10px;background:#232830;color:#fff;border:1px solid #454e5a;border-radius:6px;width:100%}
-.row{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:12px}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
-.check{display:flex;align-items:center;gap:10px;font-size:15px;color:#eef1f4;min-height:40px}
-.check input{width:20px;min-height:20px}
-button{min-height:42px;padding:0 16px;border:1px solid #454e5a;border-radius:6px;background:#232830;color:#fff;font:600 15px "Segoe UI",system-ui,sans-serif;cursor:pointer}
-:focus-visible{outline:2px solid #fff;outline-offset:2px}
-#state{min-height:22px;margin-top:8px;color:#f3d58a}
-small{display:block;margin-top:14px;font-size:13px;color:#98a2ad}
+body{background:var(--ink);padding:20px 24px 16px}
+header{display:flex;align-items:end;gap:18px;margin-bottom:18px}
+header>div{flex:1}
+h1{font-size:36px;line-height:1;overflow-wrap:anywhere}
+header p{margin-top:5px;color:var(--dim)}
+h2{font-size:22px;line-height:1.15}
+button,select,input{font:inherit;color:inherit}
+.btn{min-height:42px;padding:0 18px;border:1px solid var(--bronze);background:var(--raised);font-weight:700;cursor:pointer}
+.btn:hover{background:#372c21}
+:focus-visible{outline:2px solid var(--bone);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+/* Вещи лежат так же, как в инвентаре игры */
+#doll{display:grid;grid-template:"bow r3 helmet amulet quiver" 112px "bow r1 body r2 quiver" 136px "gloves gloves belt boots boots" 92px/1.15fr .9fr 1.25fr .9fr 1.15fr;gap:8px}
+.cell{border:1px solid #4a3b29;background:var(--panel);display:grid;place-content:center;justify-items:center;gap:8px;padding:6px;color:#85735c;font-size:15px;line-height:1.1}
+.cell svg{width:48px;height:48px}
+#doll [data-place=bow] svg,#doll [data-place=quiver] svg,#doll [data-place=body] svg{width:72px;height:72px}
+.cell.has{cursor:pointer;color:var(--c);border-color:color-mix(in srgb,var(--c) 55%,var(--ink));background:color-mix(in srgb,var(--c) 11%,var(--ink))}
+.cell.has:hover{background:color-mix(in srgb,var(--c) 20%,var(--ink))}
+.cell[aria-pressed=true]{border-color:var(--c);box-shadow:0 0 0 2px var(--c)}
+#orbs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:18px;text-align:center}
+.orb{width:66px;height:66px;margin:0 auto 7px;border-radius:50%;border:2px solid var(--bronze);position:relative;overflow:hidden;display:grid;place-items:center;background:var(--panel)}
+.orb i{position:absolute;inset:auto 0 0;background:var(--e)}
+.orb svg{width:34px;height:34px;position:relative;color:var(--bone);filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #000)}
+#orbs b{display:block;font-size:22px;line-height:1.05}
+#orbs small{font-size:15px;color:var(--dim)}
+.fire{--e:#c24a1c}.cold{--e:#2f79b5}.lightning{--e:#a98a12}.chaos{--e:#7d3c98}
+#nums{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:16px;color:var(--dim)}
+#nums b{color:var(--bone)}
+.plate{border:2px solid var(--bronze);background:var(--panel)}
+.plate .name{padding:12px 16px 0;color:var(--dim)}
+.first{display:block;margin-top:8px;font-weight:700}
+.pane{padding:18px;display:grid;gap:14px}
+.pane ol{padding-left:22px;display:grid;gap:8px}
+.pane p{color:var(--dim)}
+label{display:grid;gap:4px;color:var(--dim)}
+input,select{min-height:42px;padding:6px 10px;background:var(--ink);color:var(--bone);border:1px solid #6b563b;width:100%}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:12px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.check{display:flex;align-items:center;gap:10px;color:var(--bone)}
+.check input{width:20px;min-height:20px;accent-color:#e6b94e}
+#state{color:#e6b94e}#state:empty{display:none}
+footer{margin-top:18px;font-size:14px;color:#8d806c}
 [hidden]{display:none!important}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
-<header><h1 id="name"></h1><strong id="level"></strong><p id="from"></p></header>
+<header><div><h1 id="name"></h1><p id="from"></p></div><button class="btn" id="toggle" type="button"></button></header>
 <main>
-<section id="empty" hidden>
+<div>
+<div id="doll"></div>
+<div id="orbs"></div>
+<p id="nums"></p>
+</div>
+<div>
+<div class="plate" id="item"></div>
+<div class="plate pane" id="settings">
+<div id="empty">
 <h2>Подключи своего персонажа</h2>
-<ol>
+<ol style="margin:10px 0">
 <li>Открой Path of Building и создай новый билд.</li>
-<li>Нажми Import/Export Build, войди в свой аккаунт и импортируй персонажа.</li>
+<li>Нажми Import/Export Build, войди в аккаунт и импортируй персонажа.</li>
 <li>Сохрани билд (Ctrl+S) в папку <b id="folder"></b></li>
 </ol>
-<p class="hint">Окно само найдёт файл за пару секунд. Пока цифры вписаны вручную.</p>
-</section>
-<dl class="nums" id="nums"></dl>
-<h2>Сопротивления</h2>
-<div id="res"></div>
-<section id="gear" hidden>
-<h2 id="weak"></h2>
-<p class="hint">Слабые вещи сверху, их выгоднее менять первыми. Нажми на вещь, чтобы увидеть статы.</p>
-<div id="items"></div>
-</section>
-<h2>Настройки</h2>
-<div class="row">
-<label>Билд из Path of Building<select id="pobFile"></select></label>
-<label>Клавиша<select id="hotkey"></select></label>
+<p>Вещи появятся слева сами, за пару секунд.</p>
 </div>
-<p style="margin:12px 0 0"><button id="pick" type="button">Другая папка с билдами</button></p>
+<div class="row"><label>Билд из Path of Building<select id="pobFile"></select></label>
+<label>Клавиша в игре<select id="hotkey"></select></label></div>
+<div><button class="btn" id="pick" type="button">Выбрать папку с билдами</button></div>
 <label class="check"><input id="manual" type="checkbox">Вписать цифры вручную</label>
-<form id="form" hidden><div class="grid" id="fields"></div><button>Сохранить</button></form>
+<form id="form"><div class="grid" id="fields"></div><button class="btn">Сохранить цифры</button></form>
 <div id="state" role="status"></div>
-<small>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</small>
+</div>
+</div>
 </main>
-<script src="settings.js"></script>
+<footer>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
+<script src="icons.js"></script><script src="ui.js"></script><script src="settings.js"></script>
 </body>
 </html>

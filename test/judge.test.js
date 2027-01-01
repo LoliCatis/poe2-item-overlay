@@ -15,7 +15,7 @@ test("русский нагрудник: одинаковые статы скл�
   assert.deepEqual(item.requires, { level: 58, str: 0, dex: 110, int: 0 });
   assert.deepEqual(item.unknown, []);
   const r = judge(item, P);
-  assert.match(stat(r, "# to maximum Life").text, /всего 160/);
+  assert.match(stat(r, "# to maximum Life").text, /160/);
   assert.equal(stat(r, "#% to Cold Resistance").grade, "top");
   assert.equal(stat(r, "#% to Fire Resistance").grade, "trash");
   assert.ok(["good", "top"].includes(r.grade), r.score);
@@ -25,14 +25,14 @@ test("английский лук: DPS и разбор урона", () => {
   assert.equal(item.props.phys, 48.5);
   assert.equal(item.props.ele, 86);
   const r = judge(item, P);
-  assert.ok(r.facts.includes("DPS 161"));
+  assert.ok(r.dps.startsWith("DPS 161"));
   assert.equal(stat(r, "#% increased Light Radius").grade, "trash");
 });
 test("кольцо без подробного текста, неизвестный стат не ругаем", () => {
   const r = judge(parseItem(s.ringPlain), P);
   assert.ok(stat(r, "#% to all Elemental Resistances"));
   assert.equal(r.stats.at(-1).label, "Не распознал");
-  assert.match(r.notes.join(), /70 уровень/);
+  assert.match(r.need, /70 уровень/);
 });
 test("числа внутри текста и отрицательные статы", () => {
   assert.equal(matchLine("5% increased Attack Speed per 10 Dexterity").value, 5);

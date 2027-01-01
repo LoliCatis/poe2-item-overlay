@@ -110,7 +110,7 @@ function createOverlay() {
 
 function openSettings() {
   if (settings) return settings.focus();
-  settings = new BrowserWindow({ width: 560, height: 860, title: "Мой персонаж", autoHideMenuBar: true, backgroundColor: "#14171c", webPreferences });
+  settings = new BrowserWindow({ width: 960, height: Math.min(770, screen.getPrimaryDisplay().workArea.height), minWidth: 420, title: "Мой персонаж", autoHideMenuBar: true, backgroundColor: "#0f0c0a", webPreferences });
   settings.loadFile(path.join(__dirname, "settings.html"));
   settings.on("closed", () => { settings = null; });
 }
