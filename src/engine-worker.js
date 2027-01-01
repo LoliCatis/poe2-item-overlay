@@ -4,6 +4,10 @@
 const fs = require("fs");
 const path = require("path");
 const koffi = require("koffi");
+const os = require("os");
+
+// Игра важнее расчёта: пока ей нужен процессор, он подождёт.
+try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* посчитаем и с обычным */ }
 
 const GLOBALS = -10002;
 let L, lua;

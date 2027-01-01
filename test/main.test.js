@@ -19,7 +19,7 @@ const keys = {}, ipc = {}, sent = { result: [], character: [] }, asked = [];
 let clip = "", stamp = 1;
 class Window {
   constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)) }; }
-  setAlwaysOnTop() {} setIgnoreMouseEvents() {} loadFile() {} on() {} focus() {} hide() {} showInactive() {} setBounds() {}
+  setAlwaysOnTop() {} setIgnoreMouseEvents() {} loadFile() {} on() {} focus() {} hide() {} showInactive() {} setBounds() {} getBounds() { return { x: 480, y: 520, width: 440, height: 400 }; }
   isVisible() { return true; }
 }
 const engine = Object.assign(new EventEmitter(), {
@@ -34,7 +34,7 @@ const electron = {
   Tray: class { setContextMenu() {} on() {} setToolTip() {} displayBalloon() {} },
   clipboard: { readText: async () => clip }, globalShortcut: { register: (k, f) => { keys[k] = f; return true; }, unregister() {}, unregisterAll() {} },
   dialog: {}, ipcMain: { on() {}, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
-  screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display },
+  screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display, getDisplayMatching: () => display },
 };
 const win = { activeTitle: () => "Path of Exile 2", pressCopy: () => { stamp++; }, clipboardStamp: () => stamp, clipboardHasText: () => true };
 const load = Module._load, real = { platform: process.platform, engine: process.env.POB_ENGINE };
@@ -221,4 +221,28 @@ test("валюта: F4 даёт подсказку и не пишет в ист�
   await press("F5", text);
   assert.match(card().error, /не надевают/);
   assert.equal(ipc.character().seen.length, was);
+});
+test("надетая вещь: карточка отвечает, что с ней делать, теми же словами, что и окно", async () => {
+  const text = ring("Solid Loop", 60);
+  await press("F5", text);
+  await press("F4", text);
+  assert.ok(card().mine);
+  assert.match(card().advice.label, /Оставь|оставь|замен/i);
+  assert.deepEqual(card().advice, ipc.character().worn.find((w) => w.name === "Solid Loop").advice);
+});
+test("своё место: карточку ставят мышью, отмена ничего не меняет, клавиши в это время молчат", async () => {
+  ipc.save({ spot: "fixed" });
+  assert.equal(ipc.character().profile.spot, "tooltip", "места ещё нет");
+  ipc.moveCard("start", { name: "Образец" });
+  assert.ok(card().moving);
+  const sentBefore = sent.result.length;
+  await press("F4", ring("Solid Loop", 60));
+  assert.equal(sent.result.length, sentBefore);
+  ipc.moveCard("cancel");
+  assert.equal(ipc.character().profile.pin, null);
+  ipc.moveCard("start", { name: "Образец" });
+  ipc.moveCard("done");
+  assert.deepEqual([ipc.character().profile.spot, ipc.character().profile.pin], ["fixed", { x: 0.25, y: 0.5 }]);
+  ipc.save({ spot: "left" });
+  assert.equal(ipc.character().profile.spot, "left");
 });

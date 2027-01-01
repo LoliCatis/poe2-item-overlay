@@ -68,7 +68,7 @@ function drawDoll(c) {
   });
   $("doll").replaceChildren(...cells);
   $("legend")?.remove();
-  if (order.length) $("doll").after(Object.assign(el("p", "legend", "Цифры показывают, что менять в первую очередь."), { id: "legend" }));
+  if (order.length) $("doll").after(Object.assign(el("p", "legend", "Ромбы показывают, насколько хороши статы вещи, цифры: что менять в первую очередь."), { id: "legend" }));
   if (focused) $("doll").querySelector(`[data-place=${focused}]`)?.focus();
 }
 // Что входит в урон: число из окна умения в игре, потолок со всеми эффектами и отдельная часть, которую с ним не складываем.
@@ -171,16 +171,17 @@ function drawItem(c) {
       if (v !== x.compare && v.exact) body.splice(1, 0, hero(v.exact, true));
       if (body.length) parts.push(el("div", "block", null, ...body));
     }
-    if (x.facts) parts.push(factList(x));
+    if (x.meters) parts.push(meterBlock(x.meters), x.facts.length ? factList(x) : null, x.next ? nextBlock(x) : null);
     else parts.push(othersOf(x), why(c, x), hope(x));
     const old = slot !== "jewel" && c.worn.find((g) => g.place === x.compare?.place);
-    parts.push(...(old ? [sideBySide(old, x)] : statList(x.stats)));
+    parts.push(...(old ? [sideBySide(old, x)] : x.meters ? statLines(x.stats) : statList(x.stats)));
   } else {
     const n = (c.room || []).findIndex((r) => r.place === x.place), r = c.room?.[n];
     if (r && r.gain >= 2) parts.push(el("div", "block", null, el("h3", "", n < FIRST ? `Менять ${n + 1}-й по счёту` : "Запас для роста"), el("span", "", `Обычная хорошая находка сюда даст: ${say(r)}.`)));
-    if (x.facts) parts.push(factList(x));
+    if (x.meters) parts.push(meterBlock(x.meters), x.facts.length ? factList(x) : null, x.next ? nextBlock(x) : null);
+    if (x.sure) parts.push(el("div", "block", null, sureLine(x.sure)));
     if (c.charm?.place === x.place) parts.push(el("div", "block", null, el("h3", "", "Что взять вместо него"), el("span", "", c.charm.text)));
-    parts.push(...statList(x.stats, false));
+    parts.push(...(x.meters ? statLines(x.stats) : statList(x.stats, false)));
     if (!seen.length) parts.push(el("p", "junk", `Нажми ${c.profile.hotkey} на другой вещи в игре, и она появится здесь для сравнения.`));
     if (c.marked.includes(x.place)) {
       const other = { "Ring 1": "Ring 2", "Ring 2": "Ring 1" }[x.place];
@@ -424,7 +425,21 @@ function drawSample(c) {
   $("sample").parentElement.style.zoom = 1;
   $("sample").style.zoom = c.profile.scale / 100;
   $("sample").style.setProperty("--o", `${c.profile.opacity}%`);
-  drawCard($("sample"), { ...(real || SAMPLE), guide: c.guide, wearKey: c.profile.wearKey, viewKey: c.profile.viewKey, brief: c.profile.brief });
+  drawCard($("sample"), { ...(real || SAMPLE), guide: c.guide, wearKey: c.profile.wearKey, viewKey: c.profile.viewKey, full: c.profile.full });
+}
+// Своё место: карточку перетаскивают прямо на экране, потом нажимают «Готово».
+let moving = false;
+const SPOT_NOTE = {
+  tooltip: "Экран игры я не читаю, поэтому место подсказки прикидываю от курсора. Если карточка её закрывает, выбери другой край или своё место.",
+  cursor: "Ближе всего к вещи, но подсказку игры может закрыть.", left: "Всегда у левого края, на высоте курсора.", right: "Всегда у правого края, на высоте курсора.", fixed: "Всегда на выбранном месте.",
+};
+function drawSpot(c) {
+  const now = moving ? "fixed" : c.profile.spot;
+  $("spot").replaceChildren(...c.spots.map((s) => new Option(s.name, s.id)));
+  $("spot").value = now;
+  $("spotNote").textContent = moving ? "Перетащи карточку на экране мышью. Если игра на весь экран, переключи её в оконный режим без рамки." : SPOT_NOTE[now];
+  const act = (step) => () => { moving = step === "start"; window.api.moveCard(step, { ...SAMPLE, wearKey: c.profile.wearKey, viewKey: c.profile.viewKey }); drawSpot(last); };
+  $("spotTools").replaceChildren(...(moving ? [button("Готово", act("done")), button("Отмена", act("cancel"), "link")] : now === "fixed" ? [button("Переставить", act("start"))] : []));
 }
 function drawSettings(c) {
   const b = c.build;
@@ -445,7 +460,8 @@ function drawSettings(c) {
     $(id).value = c.profile[id];
   }
   for (const id of ["scale", "opacity", "min", "risk"]) { if (document.activeElement !== $(id)) $(id).value = c.profile[id]; $(`${id}Out`).textContent = `${$(id).value}%`; }
-  $("brief").checked = c.profile.brief;
+  $("full").checked = c.profile.full;
+  drawSpot(c);
   const had = document.activeElement?.dataset?.tick;
   $("keep").replaceChildren($("keep").querySelector("legend"), ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep })));
   if (had) $("keep").querySelector(`[data-tick="${had}"]`)?.focus();
@@ -524,7 +540,13 @@ async function save(change) {
   if (r.ok) note = setTimeout(() => { $("state").textContent = ""; }, 1500);
 }
 for (const id of ["hotkey", "wearKey", "viewKey", "focus", "skill", "pobFile", "target"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
-for (const id of ["brief", "saveUnknown", "manual"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.checked }));
+$("spot").addEventListener("change", (e) => {
+  // Пока своё место не выбрано, сохранять нечего: сначала показываем карточку, её надо поставить.
+  if (e.target.value === "fixed" && !last.profile.pin) { moving = true; window.api.moveCard("start", { ...SAMPLE, wearKey: last.profile.wearKey, viewKey: last.profile.viewKey }); drawSpot(last); return; }
+  if (moving) { moving = false; window.api.moveCard("cancel"); }
+  save({ spot: e.target.value });
+});
+for (const id of ["full", "saveUnknown", "manual"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.checked }));
 for (const id of ["scale", "opacity", "min", "risk"]) {
   // Пока тянут ползунок, меняем только образец, записываем в конце.
   $(id).addEventListener("input", (e) => { $(`${id}Out`).textContent = `${e.target.value}%`; if (!["min", "risk"].includes(id)) drawSample({ ...last, profile: { ...last.profile, [id]: e.target.valueAsNumber } }); });

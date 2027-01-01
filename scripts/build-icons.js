@@ -15,4 +15,6 @@ const out = Object.fromEntries(Object.entries(NAMES).map(([key, name]) => {
   if (!icons[name]) throw new Error(`Нет значка ${name}`);
   return [key, [...icons[name].body.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join("")];
 }));
+// Часы нарисованы для программы.
+out.clock = "M256 16a240 240 0 1 0 0 480a240 240 0 1 0 0-480zm0 52a188 188 0 1 1 0 376a188 188 0 1 1 0-376zm-26 62v140l112 66l26-44l-86-51V130z";
 fs.writeFileSync(path.join(__dirname, "../src/icons.js"), `"use strict";\n// Значки Game Icons, CC BY 3.0, см. THIRD_PARTY.md. Файл собран scripts/build-icons.js\nwindow.ICONS = ${JSON.stringify(out, null, 1)};\n`);

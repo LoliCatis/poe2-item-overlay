@@ -27,7 +27,7 @@ const upper = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 // Порядок важен: сверху более точные признаки.
 const STAT_ICONS = [
   [/all Elemental Res|Fire and Cold|Fire and Lightning|Cold and Lightning/, "all"],
-  [/Flask/, "flask"], [/Fire/, "fire"], [/Cold/, "cold"], [/Lightning/, "lightning"], [/Chaos/, "chaos"],
+  [/Flask|Recover|Charges?\b/i, "flask"], [/Fire/, "fire"], [/Cold/, "cold"], [/Lightning/, "lightning"], [/Chaos/, "chaos"],
   [/Movement Speed/, "move"], [/Attack Speed|Cast Speed|Skill Speed/, "speed"],
   [/Projectile|Arrow|Bow|Pierce/, "arrow"], [/Accuracy/, "accuracy"], [/Physical|Damage/, "physical"],
   [/Evasion|Deflection/, "evasion"], [/Armour/, "armour"], [/Energy Shield/, "es"],
@@ -46,11 +46,12 @@ const signed = (n, d = 0) => `${n > 0 ? "+" : "−"}${d ? exactly(Math.abs(n), d
 // --- Вывод ---
 // Он всегда один. Есть совет по вещи, значит крупно он, а качество статов поясняет его мелко.
 const STATS_WORD = { trash: "говно", mid: "средние", good: "хорошие", top: "отличные" };
+const BASE_WORD = { trash: "слабая", mid: "средняя", good: "хорошая", top: "лучшая" };
+const verdictBox = (ic, { label, tone, why }, ...extra) => el("div", `verdict ${tone}`, null, el("span", "medal", null, icon(ic)),
+  el("div", "", null, el("span", "word", label), why ? el("span", "why-not", upper(why)) : null, ...extra));
 function verdict(r, ...extra) {
-  const a = r.advice, known = r.grade !== "unknown" && !(a && r.facts); // у флакона судим не статы
-  const under = !known ? null : a ? el("div", "own", null, el("span", "", "Статы:"), el("b", r.grade, STATS_WORD[r.grade]), el("span", r.grade, null, pips(r.grade))) : pips(r.grade);
-  return el("div", `verdict ${a ? a.tone : r.grade}`, null, el("span", "medal", null, icon(r.icon || r.slot)),
-    el("div", "", null, el("span", "word", a ? a.label : r.label), a?.why ? el("span", "why-not", upper(a.why)) : null, under, ...extra));
+  const a = r.advice || { label: r.label, tone: r.grade, why: "" }, known = r.grade !== "unknown" && !r.meters;
+  return verdictBox(r.icon || r.slot, a, known ? el("div", "own", null, el("span", "", "Статы:"), el("b", r.grade, STATS_WORD[r.grade]), el("span", r.grade, null, pips(r.grade))) : null, ...extra);
 }
 // Обычный выстрел называем отдельно, только если он меняется заметно иначе.
 const splits = (e) => e.hit != null && Math.abs(e.hit - e.damage) >= 1;
@@ -88,12 +89,13 @@ function changes(v) {
   }
   return rows;
 }
+// Пропадающее без замены: эти слова видны и в коротком виде.
+const gone = (v) => [...(v.special || []).map((s) => `Пропадёт особое свойство: ${s}`), ...(!v.exact && v.lost ? v.lost.map((s) => `Потеряешь: ${s}`) : [])];
 function changeTables(v) {
   const rows = changes(v), group = (title, tone, list, texts = []) => (list.length || texts.length ? el("table", `change ${tone}`, null, el("caption", "", title),
     ...list.map((r) => el("tr", "", null, el("th", "", null, icon(r.icon), r.name), el("td", "", r.from), el("td", "to", r.to), el("td", "by", r.by))),
     ...texts.map((t) => { const td = el("td", "", t); td.colSpan = 4; return el("tr", "text", null, td); })) : null);
-  const gone = [...(v.special || []).map((s) => `Пропадёт особое свойство: ${s}`), ...(!v.exact && v.lost ? v.lost.map((s) => `Потеряешь: ${s}`) : [])];
-  return [group("Станет лучше", "up", rows.filter((r) => r.good > 0), (v.gained || []).map((s) => `Появится: ${s}`)), group("Станет хуже", "down", rows.filter((r) => r.good < 0), gone)];
+  return [group("Станет лучше", "up", rows.filter((r) => r.good > 0), (v.gained || []).map((s) => `Появится: ${s}`)), group("Станет хуже", "down", rows.filter((r) => r.good < 0), gone(v))];
 }
 // В таблице потеря урона по боссу уже есть, а в коротком виде таблицы нет.
 const warnings = (v, brief = false) => [v.weak, ...(v.exact?.warn || []).filter((w) => brief || !/^По боссу/.test(w)), v.falls?.length && `Опасно низко станет: ${v.falls.join(", ")}`].filter(Boolean).map((w) => el("div", "warn", w));
@@ -101,20 +103,28 @@ const warnings = (v, brief = false) => [v.weak, ...(v.exact?.warn || []).filter(
 // --- Свойства ---
 // Слово справа отвечает, хорош ли стат. Под текстом видно почему: как выпал, нужен ли, что меняется.
 // Ненужное собрано одним абзацем внизу, чтобы не мешало.
+const ROLL = { trash: "слабо", mid: "средне", good: "хорошо", top: "отлично" };
 function statList(stats, delta = true) {
   const main = stats.filter((s) => s.weight || !s.ref || s.grade === "unknown"), junk = stats.filter((s) => !main.includes(s));
   const list = el("ul", "stats", null, ...main.map((s) => {
     const text = el("div", "", null, s.text);
     if (s.weight) {
       const diff = (delta && s.delta && s.deltaText) || s.range;
-      text.append(el("div", "sub", null, s.quality ? el("span", `roll ${s.quality}`, null, pips(s.quality), s.tier ? `T${s.tier}` : "") : null,
+      text.append(el("div", "sub", null, s.quality ? el("span", `roll ${s.quality}`, `выпало ${ROLL[s.quality]}${s.tier ? `, T${s.tier}` : ""}`) : null,
         el("span", "", s.use), diff ? el("span", delta && s.delta > 0 ? "up" : delta && s.delta < 0 ? "down" : "", diff) : null));
     }
     return el("li", s.grade, null, icon(statIcon(s.ref)), text, el("span", "mark", s.label));
   }));
   return [main.length ? list : null, junk.length ? el("p", "junk", `Билду не нужно: ${junk.map((s) => s.text).join("; ")}`) : null];
 }
-// Короткий вид: те же статы одной строкой значков, ненужные пропущены.
+// Обычный вид: одно свойство, одна строка и одно слово.
+function statLines(stats) {
+  const main = stats.filter((s) => s.weight || !s.ref || s.grade !== "unknown"), idle = (s) => s.ref && !s.weight && s.label === "Не нужно";
+  const list = main.filter((s) => !idle(s)), junk = stats.length - list.length;
+  return [list.length ? el("ul", "lines", null, ...list.map((s) => el("li", s.grade, null, icon(statIcon(s.ref)), el("span", "", s.text), s.label ? el("span", "mark", s.label) : null))) : null,
+    junk && list.length ? el("p", "junk", `Ненужных тебе свойств: ${junk}`) : null];
+}
+// Низкий экран: те же статы одной строкой значков, ненужные пропущены.
 const statStrip = (stats) => el("div", "strip", null, ...stats.filter((s) => s.weight).map((s) => { const i = el("span", s.grade, null, icon(statIcon(s.ref))); i.title = s.text; return i; }));
 
 // --- Достоверность и билд ---

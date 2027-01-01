@@ -421,7 +421,12 @@ function commands.load(q)
 	findTimed()
 	now = measure({ {} })[1]
 	local ok, detail = pcall(makeup)
-	return { base = now, detail = ok and detail or nil, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given }
+	-- Повторять можно не любое умение: «Стрелу молнии» да, обычный выстрел нет.
+	local env = build.calcsTab.mainEnv
+	local main = env and env.player and env.player.mainSkill
+	local repeats = nil
+	if main and main.skillTypes then repeats = main.skillTypes[SkillType.Barrageable] and true or false end
+	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given }
 end
 -- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
 local REACH = 7

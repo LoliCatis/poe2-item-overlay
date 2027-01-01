@@ -19,6 +19,18 @@ function own(item, missed) {
   const lines = toEnglish(item)?.mods || [];
   return missed.map((line) => item.mods[lines.findIndex((list) => list.includes(line))]?.text || line);
 }
+// Шанс повторить выстрел Path of Building не понимает, а «Стрелу молнии» и другие повторяемые умения он усиливает.
+// Тратит ли повтор время атаки, игра не пишет, поэтому знаем только потолок: прибавка не больше самого шанса.
+const AGAIN = "Repeatable Attacks have #% chance to Repeat an additional time";
+const againOf = (item) => (item?.mods || []).reduce((n, m) => n + (m.ref === AGAIN ? m.value : 0), 0);
+// Насколько у снимаемой вещи этот шанс больше.
+const againLost = (old, item, exact) => (exact?.repeats === false ? 0 : Math.max(0, Math.round(againOf(old) - againOf(item))));
+// Что движок не понял на самой надетой вещи. Её польза от этого только занижена.
+function weakOf(item, missed) {
+  if (!missed?.length) return "";
+  const n = againOf(item);
+  return `движок не понял: «${own(item, missed).join("», «")}»${n ? `. Для умений, которые можно повторять, это до +${Math.round(n)}% урона` : ""}. Вещь может быть сильнее, чем я показываю`;
+}
 const quickLevel = () => ({ level: "low", text: "быстрая оценка по статам, урон не посчитан" });
 
 // Высокая: понято всё. Средняя: не понято одно свойство этой вещи или что-то из надетого. Низкая: расчёт есть, но опираться на него рано.
@@ -78,7 +90,8 @@ function contest(view, e, profile, openly = false) {
   const lost = comfort(view, e).filter((x) => x.drop > 0.5), name = (x) => x.name.toLowerCase();
   const pinned = lost.filter((x) => profile.keep?.includes(x.id));
   if (pinned.length) return `упадёт ${pinned.map(name).join(", ")}, а ты просил не терять`;
-  const up = Math.max(e.damage || 0, e.life || 0);
+  const up = Math.max(e.damage || 0, e.life || 0), shot = Math.min(e.damage || 0, e.hit ?? (e.damage || 0));
+  if (view.again > 0 && shot < view.again) return `урон ${shot < 0 ? "−" : "+"}${show(shot)}%, но на твоём луке шанс ${view.again}% повторить выстрел. В расчёт он не входит, а это до +${view.again}% урона`;
   const gone = up < SMALL_GAIN ? losses(view, e) : [], price = openly ? [] : prices(view, e, up);
   const said = [gone.length && `потеряешь: ${gone.join(", ")}`, price.join(", ")].filter(Boolean).join("; ");
   return said ? `прибавка ${up < SMALL_GAIN ? "всего " : ""}${show(up)}%, но ${said}` : "";
@@ -113,4 +126,4 @@ function seal([label, why], { view, old, sure, profile }) {
   }
   return { advice: [trust.level === "high" ? label : SOFT[label][trust.level]?.better || "Недостаточно данных", why], sure: trust };
 }
-module.exports = { seal, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };
+module.exports = { seal, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };

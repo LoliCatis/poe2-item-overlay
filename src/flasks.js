@@ -3,6 +3,7 @@
 // что они делают: сколько вернут за раз, как быстро и надолго ли хватит зарядов. Формулы те же, что в PoB (Item.lua, flaskData).
 const BASES = require("./data/flasks.json");
 const { russian } = require("./item");
+const { plural } = require("./words");
 
 const SLOTS = { life: "life_flask", mana: "mana_flask", charm: "charm" };
 const PLACES = { life_flask: ["Flask 1"], mana_flask: ["Flask 2"], charm: ["Charm 1", "Charm 2", "Charm 3"] };
@@ -33,6 +34,9 @@ const INC = ["#% increased Amount Recovered", "#% increased Life Recovered", "#%
 const KNOWN = new Set([...INC, "#% increased Recovery rate", "#% increased Duration", "#% increased Charges per use", "#% increased maximum Charges", "#% increased Charges gained", "Instant Recovery", "#% of Recovery applied Instantly"]);
 const PRICE = { "Removes #% of Mana Recovered from Life when used": "здоровья", "Removes #% of Life Recovered from Mana when used": "маны" };
 
+// Свойство помогает или мешает. Расход зарядов и плата здоровьем хороши, когда их меньше.
+const pays = (x) => (PRICE[x.ref] || (x.ref === "#% increased Charges per use" ? x.value > 0 : x.value < 0) ? "trash" : "good");
+
 // У вещей из импорта текст английский.
 const words = (m) => (!/[а-я]/i.test(m.text) && m.ref ? russian(m.ref, m.values || [m.value]) : m.text);
 // Всё, что делает флакон. Числа, написанные игрой, главнее наших.
@@ -56,6 +60,7 @@ function measure(item) {
 }
 
 const number = (n) => Math.round(n).toLocaleString("ru").replace(/\s/g, "\u00a0"), tenth = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
+const words3 = (n, one, few, many) => plural(n, one, few, many).replace(/^\S+ /, "");
 const times = (n) => `${n} ${n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? "раза" : "раз"}`;
 const title = (m) => (m.kind === "charm" ? `${CHARMS[m.base].short}: ${CHARMS[m.base].gives}` : `${number(m.amount)} ${m.kind === "life" ? "здоровья" : "маны"} ${m.instant >= 100 ? "сразу" : `за ${tenth(m.seconds)} с`}`);
 // Сколько сопротивления оберег добавит на самом деле: выше предела оно не работает.
@@ -67,21 +72,15 @@ function real(m, profile) {
 }
 const NAME = { fire: "огонь", cold: "холод", lightning: "молния", chaos: "хаос" };
 
-function facts(m, profile, pool) {
+// То, чего нет среди крупных чисел, словами: для подробного вида и окна.
+function facts(m, profile) {
   const out = [];
-  if (m.kind === "charm") {
-    const c = CHARMS[m.base], r = real(m, profile);
-    out.push(`Срабатывает сам, когда ${c.when}.`, `На ${tenth(m.seconds)} с: ${c.gives}.`);
-    if (r === 0) out.push(`Сейчас это сопротивление лишнее: ${NAME[c.key]} у тебя уже ${CAP}%, выше предела оно не действует.`);
-    else if (r) out.push(`С ним ${NAME[c.key]} ${Math.min(CAP, profile[c.key])} → ${Math.min(CAP, profile[c.key]) + r}%.`);
-  } else {
-    const share = pool ? Math.round((m.amount / pool) * 100) : 0;
-    out.push(`Возвращает ${title(m)}${share ? `, это ${share}% твоего запаса` : ""}.`);
+  if (m.kind === "charm") { if (real(m, profile) === 0) out.push(`Сейчас это сопротивление лишнее: ${NAME[CHARMS[m.base].key]} у тебя уже ${CAP}%, выше предела оно не действует.`); }
+  else {
     if (m.instant > 0 && m.instant < 100) out.push(`Из них ${number(m.amount * m.instant / 100)} сразу.`);
     if (m.price) out.push(`За раз забирает ${number(m.price.n)} ${m.price.of}.`);
   }
-  out.push(`Полного запаса хватает на ${times(m.times)}: тратит ${m.use} из ${m.max} зарядов.`);
-  if (m.gained !== 1) out.push(`Заряды копятся ${m.gained > 1 ? "быстрее" : "медленнее"} на ${Math.round(Math.abs(m.gained - 1) * 100)}%.`);
+  out.push(`Тратит ${m.use} из ${m.max} зарядов за раз.`);
   return out;
 }
 
@@ -114,6 +113,30 @@ function weigh(old, now) {
 function topBase(kind, level) {
   return Object.values(BASES).filter((b) => b.kind === kind && b.level <= level && b.ru !== "Бледный флакон").sort((a, b) => b.amount - a.amount)[0];
 }
+// Сколько возвращает за секунду. Мгновенный флакон секундами не меряем.
+const perSecond = (m) => (m.instant >= 100 ? null : m.amount / Math.max(0.1, m.seconds));
+// Следующая ступень. Чистая основа без свойств часто слабее того, что уже надето, поэтому сравниваем и говорим прямо.
+// now: даже без свойств она лучше нынешнего флакона.
+function nextStep(m, best) {
+  const name = best.ru.toLowerCase(), a = perSecond(m), b = perSecond({ ...best, instant: 0 });
+  const numbers = a == null ? `${number(m.amount)} сразу против ${number(best.amount)} за ${tenth(best.seconds)} с` : `${tenth(a)} в секунду против ${tenth(b)}`;
+  const more = best.amount > m.amount, faster = a != null && b > a;
+  if (more && faster) return { now: true, name, text: `${upper(name)}: даже без свойств лучше этого, ${tenth(b)} в секунду против ${tenth(a)}.` };
+  if (!more && !faster) return { now: false, name, text: `${upper(name)}, но только с хорошими свойствами. Без них он слабее твоего: у тебя ${numbers}.` };
+  return { now: false, name, text: `${upper(name)} с хорошими свойствами. Без них ${more ? "он вернёт больше, но медленнее" : "он быстрее, но вернёт меньше"}: у тебя ${number(m.amount)} за ${tenth(m.seconds)} с, у него ${number(best.amount)} за ${tenth(best.seconds)} с.` };
+}
+const upper = (t) => t[0].toUpperCase() + t.slice(1);
+// Главные числа отдельно от слов: карточка показывает их крупно и второй раз не пишет.
+function meters(m, profile, pool) {
+  const uses = { icon: "flask", value: String(m.times), name: words3(m.times, "применение", "применения", "применений") };
+  if (m.kind === "charm") {
+    const c = CHARMS[m.base], r = real(m, profile);
+    return { icon: c.icon, title: upper(c.gives), sub: `Когда ${c.when}${r ? `. ${upper(NAME[c.key])} ${Math.min(CAP, profile[c.key])} → ${Math.min(CAP, profile[c.key]) + r}%` : ""}`, cells: [{ icon: "clock", value: tenth(m.seconds), name: "сек. действует" }, uses] };
+  }
+  const rate = perSecond(m);
+  return { icon: m.kind, big: number(m.amount), unit: m.kind === "life" ? "здоровья" : "маны", share: pool ? Math.round((m.amount / pool) * 100) : null, of: m.kind === "life" ? "твоего здоровья" : "твоей маны",
+    cells: [rate == null ? { icon: "clock", value: "сразу", name: "возвращает" } : { icon: "speed", value: tenth(rate), name: "в секунду" }, ...(rate == null ? [] : [{ icon: "clock", value: tenth(m.seconds), name: "сек. действует" }]), uses] };
+}
 function gradeOf(m, profile) {
   if (m.kind === "charm") return real(m, profile) === 0 && !m.extra.length ? "mid" : "good";
   const part = BASES[m.base].amount / topBase(m.kind, profile.level).amount;
@@ -130,9 +153,9 @@ function judgeFlask(item, profile, worn, mine) {
   const need = item.requires.level > profile.level || m.level > profile.level ? `Пока не наденешь, требуется ${Math.max(item.requires.level || 0, m.level)} уровень` : "";
   const r = {
     name: /[а-я]/i.test(item.name) ? item.name : russian, base: russian, slot: SLOTS[m.kind], rarity: item.rarity, dps: "", dpsValue: 0, need, score: null, grade, label: title(m), short: m.kind === "charm" ? CHARMS[m.base].short : number(m.amount), icon: m.kind === "charm" ? CHARMS[m.base].icon : "flask",
-    facts: [...facts(m, profile, pool), ...(best ? [`На твоём уровне есть основа сильнее: ${best.ru.toLowerCase()}, ${number(best.amount)} за ${tenth(best.seconds)} с без свойств.`] : [])],
+    facts: facts(m, profile), meters: meters(m, profile, pool), next: best ? nextStep(m, best) : null,
     notes: item.rarity === "unique" ? ["Уникальный: особые свойства я не сравниваю"] : [], compare: mine ? { verdict: "same", text: "Это сейчас на тебе" } : null,
-    stats: [...item.mods.filter((x) => !/^Used when/.test(x.ref)), ...item.unknown.map((text) => ({ text }))].map((x) => ({ text: x.ref ? words(x) : x.text, ref: x.ref, grade: "unknown", label: x.ref ? "" : "Не распознал", weight: 0 })),
+    stats: [...item.mods.filter((x) => !/^Used when/.test(x.ref)), ...item.unknown.map((text) => ({ text }))].map((x) => ({ text: x.ref ? words(x) : x.text, ref: x.ref, grade: x.ref ? pays(x) : "unknown", label: x.ref ? "" : "Не распознал", weight: 0 })),
   };
   if (mine) return r;
   const views = worn.filter((w) => w.slot === r.slot).map((w) => {

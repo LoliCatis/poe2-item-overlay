@@ -242,7 +242,7 @@ function inspect(worn, profile) {
     // Надетую вещь судим так же, как новую: по тому, что она закрывает.
     const r = judge(w, profile, [w]);
     return {
-      place: w.place, slot: w.slot, name: r.facts ? r.name : w.name, base: w.base, score: r.score, grade: r.grade, label: r.label, facts: r.facts, short: r.short, icon: r.icon,
+      place: w.place, slot: w.slot, name: r.facts ? r.name : w.name, base: w.base, score: r.score, grade: r.grade, label: r.label, rarity: w.rarity, item: w, facts: r.facts, meters: r.meters, next: r.next, short: r.short, icon: r.icon,
       stats: (r.stats || []).map((s) => {
         const sum = s.ref && sumMods(w.mods).get(s.ref);
         return { ...s, text: sum && !/[а-я]/i.test(s.text) ? russian(s.ref, sum.values) : s.text };

@@ -32,7 +32,7 @@ const MODES = [
 function candidates(ranked, pins = []) {
   // Не хватает характеристик: решает движок, их может дать другая вещь. А уровень вещами не поднять.
   const all = ranked.filter((r) => r.slot !== "jewel" && !r.early && r.compare?.exact?.was?.fire != null && r.sure?.level !== "low")
-    .flatMap((r) => [r.compare, r.compare.other].filter((v) => v?.exact && !pins.includes(v.place)).map((v) => ({ id: r.id, name: r.name, slot: r.slot, place: v.place, old: v.name, comfort: v.comfort || [], special: v.special || [], sure: v.sure || r.sure, asks: r.asks || [], e: unaided([r], v.exact), dear: losses(v, v.exact).some((n) => !["редкость находок", "бонус к уровню камней"].includes(n)) })));
+    .flatMap((r) => [r.compare, r.compare.other].filter((v) => v?.exact && !pins.includes(v.place)).map((v) => ({ id: r.id, name: r.name, slot: r.slot, place: v.place, old: v.name, comfort: v.comfort || [], special: v.special || [], again: v.again || 0, sure: v.sure || r.sure, asks: r.asks || [], e: unaided([r], v.exact), dear: losses(v, v.exact).some((n) => !["редкость находок", "бонус к уровню камней"].includes(n)) })));
   const rules = [(e) => e.damage + e.life, (e) => e.damage, (e) => e.life, closed, (e) => lowest(e.now) - lowest(e.was)], out = [];
   const lacks = Object.keys(ATTRS).filter((k) => all.some((x) => x.e.broken.some((b) => b.endsWith(ATTRS[k]))));
   for (const place of new Set(all.map((x) => x.place))) {
@@ -50,7 +50,7 @@ function candidates(ranked, pins = []) {
 function together(items) {
   const all = new Map();
   for (const x of items.flatMap((i) => i.comfort)) { const s = all.get(x.id) || { id: x.id, from: 0, to: 0 }; all.set(x.id, { id: x.id, from: s.from + x.from, to: s.to + x.to }); }
-  return { comfort: [...all.values()], special: items.flatMap((i) => i.special) };
+  return { comfort: [...all.values()], special: items.flatMap((i) => i.special), again: items.reduce((n, i) => n + (i.again || 0), 0) };
 }
 // Насколько комплект нарушает условия. Ноль значит, что подходит. Нарушение не выбрасывает комплект сразу:
 // следующая вещь может вернуть то, что отняла эта.

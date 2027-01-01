@@ -17,6 +17,8 @@ const { roomPlan, bestFind, worthOf } = require("./room");
 const builder = require("./builds");
 const { adviseGems } = require("./gems");
 const { readLoot, judgeLoot } = require("./loot");
+const { SPOTS, spotOf, cleanPin } = require("./spot");
+const { wornView } = require("./worn");
 const { rewards, cleanTold, forEngine } = require("./rewards");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
@@ -63,9 +65,11 @@ function cleanProfile(raw) {
     used.push(out[id]);
   }
   out.stage = STAGES[raw?.stage] ? raw.stage : DEFAULT_PROFILE.stage;
-  out.brief = raw?.brief === true;
+  out.full = raw?.full === true;
   // Вид карточки.
   for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
+  out.pin = cleanPin(raw?.pin);
+  out.spot = SPOTS[raw?.spot] && (raw.spot !== "fixed" || out.pin) ? raw.spot : DEFAULT_PROFILE.spot;
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
@@ -269,11 +273,11 @@ function character() {
   const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
   return {
     guide: guide(), charm: charmHint(worn(), p), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: setsShown(), holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
-    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
+    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(home, "..", "Builds"),
     rewards: build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], used: exact.state().used }) : null,
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
-    worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
+    worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place])), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
       detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), gems: adviseGems(exact.gems(), profile.keep),
   };
@@ -293,7 +297,8 @@ const exact = createExact({
     updateOthers();
     if (settings) settings.webContents.send("character", character());
     // Карточка ещё на экране: дописываем в неё точные числа.
-    if (shownAt && last?.source && (!item || item === last.source)) draw(last.source);
+    // Надетой вещи важен ответ и по другим: среди них может найтись замена.
+    if (shownAt && last?.source && (!item || item === last.source || (last.mine && item.slot === last.slot))) draw(last.source);
   },
 });
 // Второй движок для своих билдов: персонаж в первом при этом не выгружается.
@@ -396,7 +401,7 @@ function openSettings() {
   if (settings) return settings.focus();
   settings = new BrowserWindow({ width: Math.min(1280, screen.getPrimaryDisplay().workArea.width), height: Math.min(860, screen.getPrimaryDisplay().workArea.height), minWidth: 560, minHeight: 480, title: "Мой персонаж", autoHideMenuBar: true, backgroundColor: "#131519", webPreferences });
   settings.loadFile(path.join(__dirname, "settings.html"));
-  settings.on("closed", () => { settings = null; });
+  settings.on("closed", () => { settings = null; stopMoving(false); });
 }
 
 function show(result, at) {
@@ -404,24 +409,37 @@ function show(result, at) {
   shownAt = at || screen.getCursorScreenPoint();
   send();
 }
-const send = () => overlay.webContents.send("result", { ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, brief: profile.brief, scale: profile.scale, opacity: profile.opacity });
+const send = () => overlay.webContents.send("result", { ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, full: profile.full, scale: profile.scale, opacity: profile.opacity });
 function hide() {
   shownAt = null;
   if (overlay.isVisible()) overlay.hide();
 }
 
-// Подсказка игры шириной до 700 точек и рисуется рядом с курсором.
-// Окно встаёт к дальнему краю экрана, чтобы её не закрывать.
 function place(width, height) {
+  if (moving) return overlay.setBounds({ ...overlay.getBounds(), width, height });
   if (!shownAt) return;
-  const area = screen.getDisplayNearestPoint(shownAt).workArea;
-  const w = Math.min(width, area.width - 24), h = Math.min(height, area.height);
-  const onRight = shownAt.x > area.x + area.width / 2;
-  const x = onRight ? area.x + 12 : area.x + area.width - w - 12;
-  const y = shownAt.y - h / 2;
-  const clamp = (v, lo, hi) => Math.round(Math.max(lo, Math.min(hi, v)));
-  overlay.setBounds({ x: clamp(x, area.x, area.x + area.width - w), y: clamp(y, area.y, area.y + area.height - h), width: w, height: h });
+  overlay.setBounds(spotOf(profile, shownAt, screen.getDisplayNearestPoint(shownAt).workArea, width, height));
   overlay.showInactive();
+}
+// Своё место: карточка становится обычным окном, которое можно перетащить мышью, пока игрок не скажет «Готово».
+let moving = false;
+function startMoving(sample) {
+  moving = true;
+  shownAt = null;
+  const area = screen.getPrimaryDisplay().workArea, [width, height] = [440, 400];
+  const pin = profile.pin || { x: 0.35, y: 0.25 };
+  overlay.setBounds(spotOf({ spot: "fixed", pin }, { x: area.x, y: area.y }, area, width, height));
+  overlay.setIgnoreMouseEvents(false);
+  overlay.webContents.send("result", { ...sample, guide: guide(), scale: profile.scale, opacity: profile.opacity, moving: true });
+  overlay.showInactive();
+}
+function stopMoving(keep) {
+  if (!moving) return;
+  moving = false;
+  const b = overlay.getBounds(), area = screen.getDisplayMatching(b).workArea;
+  overlay.setIgnoreMouseEvents(true);
+  overlay.hide();
+  if (keep) setProfile({ ...profile, spot: "fixed", pin: { x: (b.x - area.x) / area.width, y: (b.y - area.y) / area.height } });
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -436,7 +454,7 @@ async function copyUnderCursor(key) {
   return r;
 }
 const onKey = (use, key, loot) => async () => {
-  if (busy) return;
+  if (busy || moving) return;
   busy = true;
   try {
     const r = await copyUnderCursor(key);
@@ -476,10 +494,13 @@ function judgeItem(item) {
 // Карточка вещи из списка просмотренных. Когда готов точный расчёт, рисуем её ещё раз.
 function draw(item) {
   const found = judged(seen).find((x) => seen.find((s) => s.id === x.id)?.item === item);
-  const result = found ? { ...found, wearKey: profile.wearKey, fresh: freshness() } : judge(item, current(), named(worn()));
-  const place = result.compare?.place || worn().find((w) => sameItem(w, item))?.place;
+  const on = named(worn()).find((w) => sameItem(w, item));
+  const result = { ...(found || (on ? wornCard(on, item, judged(seen)) : judge(item, current(), named(worn())))), wearKey: profile.wearKey, fresh: freshness() };
+  const place = result.compare?.place || on?.place;
   show({ ...result, potential: result.error ? null : upgrade(item, result, place), source: item }, shownAt);
 }
+// Надетая вещь: та же оценка и тот же совет, что в окне.
+const wornCard = (on, item, rivals) => wornView(item, on.place, judge(item, current(), [on]), rivals, exact.state().wornMissed?.[on.place]);
 // Строка о том, стоит ли вкладываться. Точные числа приходят чуть позже и обновляют карточку.
 function upgrade(item, r, place) {
   const p = current(), o = options(item, p), sure = exact.get(item);
@@ -497,7 +518,7 @@ function upgradeFor(id) {
 // Меняет вид уже показанной карточки. Игру и буфер не трогает.
 function toggleView() {
   if (!shownAt || busy) return;
-  profile.brief = !profile.brief;
+  profile.full = !profile.full;
   store();
   pushCharacter();
   send();
@@ -604,6 +625,7 @@ ipcMain.handle("reward", (_, id, pick) => {
   saveMarks();
   pushCharacter();
 });
+ipcMain.handle("moveCard", (_, step, sample) => { if (step === "start") startMoving(sample); else stopMoving(step === "done"); });
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());
 ipcMain.handle("tree", () => exact.askTree());

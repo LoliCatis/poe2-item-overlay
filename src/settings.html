@@ -69,7 +69,10 @@
 <h2>Карточка в игре</h2>
 <label>Размер <output id="scaleOut"></output><input id="scale" type="range" min="80" max="160" step="5"></label>
 <label>Плотность фона <output id="opacityOut"></output><input id="opacity" type="range" min="60" max="100" step="2"></label>
-<label class="check"><input id="brief" type="checkbox">Короткая карточка</label>
+<label>Где показывать<select id="spot"></select></label>
+<p id="spotNote"></p>
+<div class="buttons" id="spotTools"></div>
+<label class="check"><input id="full" type="checkbox">Сразу показывать подробности</label>
 <div id="preview"><div class="card" id="sample"></div></div>
 </section>
 <div>

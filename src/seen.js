@@ -10,7 +10,7 @@ const { applyJewel, adviseJewel } = require("./jewel");
 const LIMIT = 200;
 // С этими советами вещь пора примерить.
 const GO = new Set(["Надень", "Вероятно лучше", "Вставь", "Вероятно поможет"]);
-const { levelOf, quickLevel, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
+const { levelOf, quickLevel, againLost, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
 
 // Редкую вещь узнаём по имени: после перековки это она же, старая запись не нужна.
 const again = (a, b) => (a.rarity === "rare" && b.rarity === "rare" ? a.slot === b.slot && a.name === b.name && a.base === b.base : sameItem(a, b));
@@ -53,7 +53,8 @@ function applyExact(r, exact, item, profile, known) {
   if (item.slot === "jewel") return applyJewel(r, exact, item, focus);
   const shown = [r.compare, r.compare?.other, ...(exact?.error ? [] : openPlaces(item, known))].filter(Boolean);
   if (!shown.length || !exact?.places?.length || exact.error) return { ...r, sure: levelOf(item, exact) };
-  const views = shown.map((v) => {
+  const views = shown.map((old) => {
+    const v = { ...old, again: againLost(known.game(old.place), item, exact) };
     const e = exact.places.find((p) => p.place === v.place);
     // Сопротивления движок знает точнее: с деревом, пределом и всем надетым.
     const resists = e?.was?.fire == null ? v.resists : ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to);
