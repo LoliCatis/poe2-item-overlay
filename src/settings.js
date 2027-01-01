@@ -14,7 +14,7 @@ const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["r
 const ASCENDANCY = { Deadeye: "Снайпер" };
 const FIRST = 3; // столько мест помечаем цифрами на снаряжении
 let last = null, tab = "hero", picked = null, pickedId = null, whyOpen = false, hopes = {};
-const filter = { slot: "", kind: "" };
+const filter = { slot: "", kind: "", have: "" };
 
 for (const [id, name] of Object.entries(FIELDS)) {
   const input = el("input");
@@ -136,6 +136,7 @@ function sideBySide(now, next) {
     el("tbody", "", null, ...all.map((k) => el("tr", "", null, cell(now.stats, k), cell(next.stats, k)))));
 }
 function drawItem(c) {
+  if (boxOpen) return;
   if (!picked) return $("item").replaceChildren(el("div", "block", last?.worn.length ? "Нажми на вещь слева или оцени любую в игре." : `Здесь пока пусто. Наведи в игре курсор на надетую вещь и нажми ${c.profile.wearKey}, или загрузи персонажа из Path of Building на вкладке «Настройки».`));
   const slot = CELLS[picked][0], w = wornIn(c, picked), seen = c.seen.filter((s) => s.slot === slot);
   const cand = seen.find((s) => s.id === pickedId);
@@ -161,7 +162,7 @@ function drawItem(c) {
   const hands = ["Ring 1", "Ring 2"].map((p) => c.worn.find((g) => g.place === p));
   const put = (place) => () => { pickedId = null; window.api.wear(x.id, place); };
   const two = slot === "ring" && hands.every(Boolean);
-  if (x.id) title.append(...(two || (slot === "jewel" && (!x.compare?.place || x.compare.points)) ? [] : [button(slot === "jewel" ? "Вставил" : "Надел, это на мне", put(slot === "jewel" ? x.compare?.place : undefined))]), button("Убрать", () => { pickedId = null; window.api.forget(x.id); }));
+  if (x.id) title.append(...(two || (slot === "jewel" && (!x.compare?.place || x.compare.points)) ? [] : [button(slot === "jewel" ? "Вставил" : "Надел, это на мне", put(slot === "jewel" ? x.compare?.place : undefined))]), haveBox(c, x), button("Убрать", () => { pickedId = null; window.api.forget(x.id); }));
   parts.push(title);
   if (rows.length > 1) parts.push(el("div", "list", null, ...rows.map((r) => r[1])));
   if (x.id && two) parts.push(el("div", "hands", null, el("span", "", "Надел? Какое кольцо снял:"), ...hands.map((h) => button(h.name, put(h.place)))));
@@ -198,15 +199,23 @@ function drawItem(c) {
 }
 
 // --- Что менять ---
+// Из чего советовать замены: из отмеченного или из всего, что ты смотрел.
+const fromPool = (c) => c.own || c.seen;
+function poolBar(c) {
+  const n = c.stock.have + c.stock.stash + c.stock.later, on = (id, text) => { const b = button(text, () => save({ pool: id })); b.setAttribute("aria-pressed", String(c.profile.pool === id)); return b; };
+  return el("section", "plate pool", null, el("div", "choice", null, on("own", `Из того, что есть (${n})`), on("all", `Из всего просмотренного (${c.stock.all - c.stock.lost})`)),
+    c.stock.unknown ? el("p", "", `Наличие не отмечено: ${c.stock.unknown}. `, button("Разобрать список", () => { Object.assign(filter, { slot: "", kind: "", have: "none" }); go("history"); }, "link")) : null);
+}
+const NOTHING = (c) => `Здесь только то, что ты отметил. Нажми ${c.profile.haveKey} на своей вещи в игре или разбери список в «Истории».`;
 function drawPlan(c) {
   const wait = el("p", "", c.exact.on ? "Считаю…" : c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
-  const ready = c.seen.filter(puts), doubt = c.seen.filter((s) => s.advice.label === "Спорная замена");
+  const list = fromPool(c), ready = list.filter(puts), doubt = list.filter((s) => s.advice.label === "Спорная замена");
   const row = (s) => { const b = button(null, () => open(s.slot, s.id), `row-item ${s.advice.tone}`); b.append(el("span", "", s.name, el("small", "", `${PLACES[s.slot]}. ${upper(s.advice.why)}`)), el("b", "", s.advice.label)); return b; };
-  const finds = el("section", "plate", null, el("h2", "", "Из твоих находок"), ready.length || doubt.length ? el("div", "finds", null, ...[...ready, ...doubt].map(row)) : el("p", "", "Среди просмотренных вещей нет ничего лучше надетого."),
+  const finds = el("section", "plate", null, el("h2", "", "Из твоих находок"), ready.length || doubt.length ? el("div", "finds", null, ...[...ready, ...doubt].map(row)) : el("p", "", c.own ? (c.own.length ? "Среди отмеченных вещей нет ничего лучше надетого." : NOTHING(c)) : "Среди просмотренных вещей нет ничего лучше надетого."),
     el("p", "", "Две вещи вместе иногда дают больше, чем каждая отдельно. ", button("Подобрать комплект", () => go("sets"), "link")));
 
   const low = ["fire", "cold", "lightning"].map((key) => ({ key, v: Math.round(c.now[key]) })).sort((a, b) => a.v - b.v)[0];
-  const help = c.seen.map((s) => ({ s, r: s.compare?.resists?.find((x) => x.key === low.key) })).filter((x) => x.r && x.r.to - x.r.from >= 5 && x.s.advice.label !== "Не надевай").sort((a, b) => b.r.to - a.r.to || a.s.order - b.s.order).slice(0, 3);
+  const help = list.map((s) => ({ s, r: s.compare?.resists?.find((x) => x.key === low.key) })).filter((x) => x.r && x.r.to - x.r.from >= 5 && x.s.advice.label !== "Не надевай").sort((a, b) => b.r.to - a.r.to || a.s.order - b.s.order).slice(0, 3);
   const weak = low.v >= 75 ? null : el("section", `plate ${low.key}`, null, el("div", "weak", null, icon(low.key), el("div", "", null, el("h2", "", `Слабое место: ${RESIST[low.key].toLowerCase()} ${low.v}%`), el("p", "", `До предела не хватает ${75 - low.v}. Ищи это свойство на следующей вещи.${help.length ? " Поднимут его и эти находки, но посмотри на цену." : ""}`))),
     c.charm ? el("p", "", c.charm.text) : null,
     help.length ? el("div", "finds", null, ...help.map(({ s, r }) => { const b = row(s); b.querySelector("small").textContent = `${PLACES[s.slot]}. ${RESIST[low.key]} ${r.from} → ${r.to}%${s.compare.exact ? `, ${say(s.compare.exact)}` : ""}`; return b; })) : null);
@@ -218,7 +227,7 @@ function drawPlan(c) {
         el("span", "num", null, ...[["урон", r.damage], ["живучесть", r.life]].filter((p) => Math.round(p[1])).map(([n, v]) => el("span", "", `${n} `, el("b", "", percent(v))))));
       return b;
     }))] : [wait]));
-  $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, weak, finds), el("div", "stack", null, slots)));
+  $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), weak, finds), el("div", "stack", null, slots)));
 }
 
 // --- Комплект ---
@@ -244,7 +253,7 @@ function drawSets(c) {
     hero(s.e), s.sure.level === "high" ? null : el("div", "block", null, sureLine(s.sure)), s.price?.length ? el("p", "price", `Цена: ${s.price.join(", ")}`) : null, el("div", "block", null, ...changeTables({ ...s, exact: s.e }), ...warnings({ ...s, exact: s.e })));
   const found = !c.exact.on ? say(c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.")
     : !r ? say("Примеряю твои находки вместе, это несколько секунд…") : r.error ? say("Посчитать не вышло. Причина записана в log.txt рядом с программой.")
-    : !r.list.length ? say("При этих условиях лучше того, что на тебе, ничего не нашлось. Сними часть условий или посмотри в игре новые вещи.") : r.list.map(one);
+    : !r.list.length ? say(c.own && !c.own.length ? NOTHING(c) : "При этих условиях лучше того, что на тебе, ничего не нашлось. Сними часть условий или посмотри в игре новые вещи.") : r.list.map(one);
   const note = r && !r.error ? [`${MANY(r.checked, "комплект посчитан", "комплекта посчитано", "комплектов посчитано")} целиком. Это лучшие находки на каждое место, а не все возможные сочетания.`,
     r.list.length && r.none.length && `Ничего достойного не нашлось для целей: ${r.none.map(list).join(", ")}.`, r.skipped && `${MANY(r.skipped, "вещь не участвует", "вещи не участвуют", "вещей не участвуют")}: свойства поняты не полностью.`, r.early && `${MANY(r.early, "вещь не участвует", "вещи не участвуют", "вещей не участвуют")}: не хватает уровня.`, c.profile.hold.includes("resists") && "С условием «Не опускать сопротивления» пропадают и комплекты, где огонь, холод или молния падают хотя бы на 1%."].filter(Boolean) : [];
   const places = Object.keys(CELLS).filter((k) => k !== "jewel" && !/^[fc]\d$/.test(k)).map((k) => wornIn(c, k)).filter(Boolean).map((w) => ({ id: w.place, name: placeName(w.slot, w.place) }));
@@ -253,7 +262,7 @@ function drawSets(c) {
     group("Общие", ...ticks(c.holds, c.profile.hold, (hold) => save({ hold }))),
     group("Не хочу терять", ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep }))),
     group("Эти вещи не менять", ...ticks(places, c.profile.pins, (pins) => save({ pins }))));
-  $("page-sets").replaceChildren(el("div", "plan", null, el("div", "stack", null, ...found), el("div", "stack", null, rules,
+  $("page-sets").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), ...found), el("div", "stack", null, rules,
     el("section", "plate", null, el("h2", "", "Как читать"), el("p", "", "Меняй всё из комплекта сразу: по одной эти вещи могут сделать хуже. Надел, нажми на каждой " + c.profile.wearKey + "."), ...note.map((n) => el("p", "", n))))));
   if (had) $("page-sets").querySelector(`[data-tick="${had}"]`)?.focus();
 }
@@ -261,6 +270,20 @@ function drawSets(c) {
 
 const KINDS = { "": "Все советы", go: "Стоит надеть", doubt: "Спорные и отложенные", no: "Не нужны" };
 const kindOf = (s) => (puts(s) ? "go" : s.advice.tone === "trash" ? "no" : "doubt");
+const since = (at) => { const day = (t) => new Date(t).setHours(0, 0, 0, 0), n = Math.round((day(Date.now()) - day(at)) / 864e5); return n <= 0 ? "сегодня" : n === 1 ? "вчера" : `${MANY(n, "день", "дня", "дней")} назад`; };
+// Где вещь сейчас. Окно перерисовывается, пока движок считает, и раскрытый список закрылся бы под рукой: ждём, пока выберут.
+let boxOpen = false;
+function haveBox(c, x) {
+  const box = el("select", "have");
+  box.dataset.have = x.id;
+  box.setAttribute("aria-label", `Наличие: ${x.name}`);
+  box.append(new Option("Не отмечено", ""), ...Object.entries(c.have).map(([v, t]) => new Option(t, v)));
+  box.value = x.have || "";
+  box.addEventListener("pointerdown", () => { boxOpen = true; });
+  box.addEventListener("blur", () => { if (boxOpen) { boxOpen = false; draw(last); } });
+  box.addEventListener("change", () => { boxOpen = false; window.api.have([x.id], box.value); });
+  return box;
+}
 function drawHistory(c) {
   const pick = (id, name, options) => {
     const box = el("select");
@@ -269,10 +292,18 @@ function drawHistory(c) {
     box.addEventListener("change", () => { filter[id] = box.value; draw(last); });
     return el("label", "", name, box);
   };
-  const list = c.seen.filter((s) => (!filter.slot || s.slot === filter.slot) && (!filter.kind || kindOf(s) === filter.kind)).sort((a, b) => b.id - a.id);
-  $("page-history").replaceChildren(el("div", "filters", null, pick("slot", "Слот", [["", "Все слоты"], ...Object.entries(PLACES)]), pick("kind", "Совет", Object.entries(KINDS)), el("p", "", `Показано ${list.length} из ${c.seen.length}`)),
-    el("div", "plate", null, ...(list.length ? list.map((s) => el("div", `log ${s.advice.tone}`, null, icon(s.slot), el("div", "", null, button(s.name, () => open(s.slot, s.id), "open"), el("small", "", PLACES[s.slot])),
-      el("div", "why", null, el("b", "", s.advice.label), el("small", "", upper(s.advice.why))), el("time", "", s.time ? when(s.time) : ""), button("Убрать", () => window.api.forget(s.id)))) : [el("div", "block", c.seen.length ? "Под такие условия ничего не подходит." : `Здесь появятся вещи, которые ты оценишь клавишей ${c.profile.hotkey}.`)])));
+  if (boxOpen) return;
+  const held = document.activeElement?.dataset?.have;
+  const all = [...c.seen, ...c.lost.map((s) => ({ ...s, order: 9, advice: { label: c.have[s.have], why: "в советах не участвует", tone: "unknown" } }))];
+  const has = (s) => !filter.have || (filter.have === "none" ? !s.have : filter.have === "own" ? ["yes", "stash", "later"].includes(s.have) : s.have === filter.have);
+  const list = all.filter((s) => (!filter.slot || s.slot === filter.slot) && (!filter.kind || (c.seen.includes(s) && kindOf(s) === filter.kind)) && has(s)).sort((a, b) => b.id - a.id);
+  const name = (s) => (c.seen.includes(s) ? button(s.name, () => open(s.slot, s.id), "open") : el("span", "", s.name));
+  const mass = list.length > 1 ? el("div", "mass", null, el("span", "", `Отметить все показанные (${list.length}):`), ...Object.entries(c.have).map(([v, t]) => button(t, () => window.api.have(list.map((s) => s.id), v)))) : null;
+  const back = c.undo ? el("div", "mass", null, el("span", "", `Отмечено: ${c.undo}.`), button("Вернуть как было", () => window.api.undoHave())) : null;
+  $("page-history").replaceChildren(...[el("div", "filters", null, pick("slot", "Слот", [["", "Все слоты"], ...Object.entries(PLACES)]), pick("kind", "Совет", Object.entries(KINDS)), pick("have", "Наличие", [["", "Любое"], ["none", "Не отмечено"], ["own", "Всё, что есть"], ...Object.entries(c.have)]), el("p", "", `Показано ${list.length} из ${all.length}`)), mass, back,
+    el("div", "plate", null, ...(list.length ? list.map((s) => el("div", `log ${s.advice.tone}`, null, icon(s.slot), el("div", "", null, name(s), el("small", "", `${PLACES[s.slot]}${s.time ? `, ${when(s.time)}` : ""}`)),
+      el("div", "why", null, el("b", "", s.advice.label), el("small", "", upper(s.advice.why))), haveBox(c, s), button("Убрать", () => window.api.forget(s.id)))) : [el("div", "block", all.length ? "Под такие условия ничего не подходит." : `Здесь появятся вещи, которые ты оценишь клавишей ${c.profile.hotkey}.`)]))].filter(Boolean));
+  if (held) $("page-history").querySelector(`[data-have="${held}"]`)?.focus();
 }
 
 // --- Дерево: слева то, что даёт больше всего на одно очко, справа взятое без заметной пользы ---
@@ -578,8 +609,9 @@ function drawSpot(c) {
 }
 function drawSettings(c) {
   const b = c.build;
-  $("clear").parentElement.hidden = !c.seen.length;
-  $("clear").textContent = `Забыть просмотренные вещи (${c.seen.length})`;
+  const loose = c.stock.unknown + c.stock.lost;
+  $("clear").parentElement.hidden = !loose;
+  $("clear").textContent = `Забыть вещи, которых у тебя нет или наличие не отмечено (${loose})`;
   $("empty").hidden = !!b;
   $("why").textContent = c.foreignBuild ? `Билд «${c.foreignBuild}» не импортирован с персонажа. Если он твой, выбери его на вкладке «Билды».` : c.emptyBuild ? `В билде «${c.emptyBuild}» нет вещей, поэтому я его не беру.` : "";
   $("why").hidden = !$("why").textContent;
@@ -590,7 +622,7 @@ function drawSettings(c) {
   $("manual").checked = c.profile.manual;
   $("manual").parentElement.hidden = !b;
   $("form").hidden = !!b && !c.profile.manual;
-  for (const id of ["hotkey", "wearKey", "viewKey"]) {
+  for (const id of ["hotkey", "wearKey", "viewKey", "haveKey"]) {
     $(id).replaceChildren(...c.hotkeys.map((k) => new Option(k, k)));
     $(id).value = c.profile[id];
   }
@@ -642,12 +674,14 @@ function draw(c) {
   const g = c.guide, item = (k, v) => el("span", "", `${k}: `, el("b", "", v));
   $("facts").replaceChildren(...(g.author ? [item("Автор", g.author)] : []), ...(g.skill ? [item("Умение", g.skill)] : []),
     item("Расчёт", auto && c.exact.on ? "Path of Building" : auto && c.exact.busy ? "запускается…" : "быстрая оценка по статам"), ...(auto && c.exact.problem ? [el("span", "warn", "Точный расчёт не запустился, причина в log.txt рядом с программой")] : []), ...(g.borrowed ? [el("span", "warn", `${BORROWED}.${auto && c.exact.on ? " Урон и живучесть при этом считаются точно." : ""}`)] : []));
+  $("trust").replaceChildren(...(c.trust || []).map((t) => { const b = button(null, () => go("sync"), `seal ${t.ok ? "ok" : "old"}`); b.append(el("b", "", `${t.name}: `), `${since(t.at)}${t.note ? `, ${t.note}` : ""}`); return b; }),
+    ...(c.stock.all ? [(() => { const b = button(null, () => { Object.assign(filter, { slot: "", kind: "", have: "" }); go("history"); }, "seal"); b.append(el("b", "", "История: "), [`есть ${c.stock.have}`, c.stock.stash && `в сундуке ${c.stock.stash}`, c.stock.later && `на будущее ${c.stock.later}`, c.stock.unknown && `не отмечено ${c.stock.unknown}`].filter(Boolean).join(", ")); return b; })()] : []));
   $("stages").replaceChildren(...(c.stages.length > 1 ? c.stages : []).map((s) => {
     const x = button(s.name, () => save({ stage: s.id }));
     x.setAttribute("aria-pressed", String(c.profile.stage === s.id));
     return x;
   }));
-  const count = c.seen.filter(puts).length, focus = document.activeElement?.dataset?.tab;
+  const count = fromPool(c).filter(puts).length, focus = document.activeElement?.dataset?.tab;
   $("tabs").replaceChildren(...TABS.map(([id, name]) => {
     const t = button(name, () => go(id), "");
     if (id === "plan" && count) t.append(el("span", "", count));
@@ -679,7 +713,7 @@ async function save(change) {
   clearTimeout(note);
   if (r.ok) note = setTimeout(() => { $("state").textContent = ""; }, 1500);
 }
-for (const id of ["hotkey", "wearKey", "viewKey", "focus", "skill", "pobFile", "target"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+for (const id of ["hotkey", "wearKey", "viewKey", "haveKey", "focus", "skill", "pobFile", "target"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
 $("talk").addEventListener("change", (e) => save({ plain: e.target.value === "plain" }));
 $("spot").addEventListener("change", (e) => {
   // Пока своё место не выбрано, сохранять нечего: сначала показываем карточку, её надо поставить.

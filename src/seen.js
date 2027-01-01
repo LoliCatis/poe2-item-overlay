@@ -8,25 +8,34 @@ const { isFlask, adviseFlask, PLACES: FLASK_PLACES } = require("./flasks");
 const { goalOf, owed, saves, keepOld } = require("./goals");
 const { applyJewel, adviseJewel } = require("./jewel");
 
-const LIMIT = 200;
+const { owned, lost, trim, clean: cleanHave } = require("./stock");
 // С этими советами вещь пора примерить.
 const GO = new Set(["Надень", "Надень с оговоркой", "Вероятно лучше", "Вставь", "Вероятно поможет"]);
 const { levelOf, quickLevel, againLost, unseen, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
 
-// Редкую вещь узнаём по имени: после перековки это она же, старая запись не нужна.
-const again = (a, b) => (a.rarity === "rare" && b.rarity === "rare" ? a.slot === b.slot && a.name === b.name && a.base === b.base : sameItem(a, b));
+// Редкую вещь узнаём по имени: после перековки это она же, старая запись не нужна. Но имена складываются случайно и повторяются.
+// Уровень предмета перековка не меняет, а почти все свойства разом сменить не может: разошлось это, значит перед нами другая вещь.
+function again(a, b) {
+  if (a.rarity !== "rare" || b.rarity !== "rare") return sameItem(a, b);
+  if (a.slot !== b.slot || a.name !== b.name || a.base !== b.base || (a.props?.ilvl && b.props?.ilvl && a.props.ilvl !== b.props.ilvl)) return false;
+  const own = (x) => new Set(x.mods.filter((m) => m.ref && !m.rune).map((m) => m.ref)), x = own(a), y = own(b), least = Math.min(x.size, y.size);
+  return least < 2 || [...x].filter((ref) => y.has(ref)).length >= least / 3;
+}
 
 // Номер записи не повторяется никогда, даже после «Забыть» и перезапуска: по номерам хранятся посчитанные комплекты и улучшения.
 let lastId = 0;
-function remember(seen, item, time = Date.now()) {
+// Отметка «есть у меня» переходит к новой записи. Проданную или выброшенную снова видно в игре: наличие опять не известно.
+// worn: какие записи лежат на персонаже, их предел истории не трогает.
+function remember(seen, item, time = Date.now(), worn) {
   const id = lastId = Math.max(Date.now(), lastId + 1, ...seen.map((s) => s.id + 1));
-  return [...seen.filter((s) => !again(s.item, item)), { id, time, item }].slice(-LIMIT);
+  const old = seen.filter((s) => again(s.item, item)), mark = old.find(owned);
+  return trim([...seen.filter((s) => !old.includes(s)), { id, time, item, ...(mark ? { have: mark.have, haveAt: mark.haveAt, ...(mark.haveBy ? { haveBy: mark.haveBy } : {}) } : {}) }], worn);
 }
 
 function clean(raw) {
   if (!Array.isArray(raw)) return [];
   return raw.filter((s) => s && Number.isInteger(s.id) && s.item && typeof s.item.slot === "string" && typeof s.item.name === "string"
-    && Array.isArray(s.item.mods) && Array.isArray(s.item.unknown) && s.item.props && s.item.requires).slice(-LIMIT).map((s) => (s.item.v ? s : { ...s, item: rejoin(s.item) }));
+    && Array.isArray(s.item.mods) && Array.isArray(s.item.unknown) && s.item.props && s.item.requires).map(cleanHave).map((s) => (s.item.v ? s : { ...s, item: rejoin(s.item) }));
 }
 // Старые версии разрывали свойство в несколько строк: начало уходило в нераспознанное. Склеиваем обратно.
 function rejoin(item) {
@@ -84,10 +93,12 @@ function openPlaces(item, { worn, full }) {
 const EXACT_VERDICT = { better: "better", same: "same", worse: "worse", trade: "same", breaks: "worse" };
 const EXACT_ORDER = ["better", "trade", "same", "worse", "breaks"];
 
+// Про вещь, которую ты только смотрел, не говорим так, будто она у тебя лежит.
+const ahead = (x) => `${owned(x) ? "" : "среди просмотренных "}есть лучше: ${x.item.name}`;
 const digit = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
 function adviseExact(x, best, profile) {
   const { kind, split, contest: doubt, falls, lift, free, again, more, exact: e } = x.r.compare, word = WORDS[x.r.sure.level];
-  const behind = best && best !== x ? `есть лучше: ${best.item.name}` : "";
+  const behind = best && best !== x ? ahead(best) : "";
   if (kind === "breaks") return ["Не надевай", `не хватит ${e.broken.join(" и ")} для остального`];
   // Обратный случай: повторный выстрел нового лука движок тоже не посчитал, поэтому худшим его не называем.
   const loss = -Math.min(e.damage || 0, e.hit ?? 0);
@@ -115,7 +126,7 @@ function adviseExact(x, best, profile) {
 function advise(x, best, full, worn) {
   const open = openPlaces(x.item, { worn, full }), free = open.some((v) => v.free);
   const { r } = x, verdict = free ? null : r.compare?.verdict, word = WORDS.low;
-  const behind = best && best !== x && best.value >= x.value ? `есть лучше: ${best.item.name}` : "";
+  const behind = best && best !== x && best.value >= x.value ? ahead(best) : "";
   if (open.some((v) => v.unread)) return ["Недостаточно данных", "надетую вещь я не разобрал, сравнить не с чем"];
   if (r.compare?.unsure) return ["Недостаточно данных", r.compare.unsure];
   if (r.blind) return ["Недостаточно данных", "без Path of Building не знаю, что полезно твоему персонажу. Можно выбрать гайд на вкладке «Билды»"];
@@ -158,12 +169,14 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
   const slots = new Map();
   // Надетая вещь под тем именем и с тем текстом, что в игре, если её там уже видели.
   const known = { worn, full, game: (place) => { const w = worn.find((x) => x.place === place); return w && (seen.find((s) => sameItem(s.item, w))?.item || w); } };
-  for (const { id, item, time } of seen) {
+  for (const s of seen) {
+    const { id, item, time } = s;
+    if (lost(s)) continue;
     // Надетая вещь со вставленной руной сама себе не замена.
     if (worn.some((w) => sameItem(w, item) || sameBody(w, item))) continue;
     const r = isFlask(item.slot) ? judge(item, profile, worn) : applyExact(judge(item, profile, worn), exactOf(item), item, profile, known);
     if (r.error) continue;
-    const x = { id, time, item, r, value: (item.slot === "bow" && r.dpsValue) || r.score || 0 };
+    const x = { id, time, item, have: s.have, r, value: (item.slot === "bow" && r.dpsValue) || r.score || 0 };
     slots.set(item.slot, [...(slots.get(item.slot) || []), x]);
   }
   return [...slots.values()].flatMap((list) => {
@@ -188,7 +201,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
       else if (x.r.compare?.owed?.length) why = keepOld(advice, why, goalOf(profile), known.game(x.r.compare.place));
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Спорная замена", "Недостаточно данных"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
-      return { ...x.r, sure: last.sure, others, runes, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
+      return { ...x.r, sure: last.sure, others, runes, id: x.id, time: x.time, have: x.have, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
     }).sort((a, b) => a.order - b.order);
   });
 }
@@ -196,14 +209,14 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
 // Флаконы движок в урон не считает, у них свои правила, а последняя проверка та же.
 function rankFlasks(list, known, profile) {
   const { worn, full } = known;
-  return list.map(({ id, time, item, r }) => {
+  return list.map(({ id, time, item, have, r }) => {
     // Сколько оберегов можно носить, знает движок. Без него про пустое место под оберег молчим.
     const places = FLASK_PLACES[item.slot].slice(0, item.slot === "charm" ? full?.charms || 0 : undefined);
     const free = full && places.find((p) => !worn.some((w) => w.place === p) && !full.unread?.includes(p));
     if (free) r = { ...r, compare: { place: free, free: true, where: "Это место свободно", rows: [], special: [], resists: [], verdict: "better" } };
     const first = adviseFlask(item, r), { advice: [label, why], sure } = seal(first.advice, { view: r.compare, old: known.game(r.compare?.place), sure: first.sure, profile });
     const order = { better: 0, worse: 3 }[r.compare?.verdict] ?? 1;
-    return { ...r, id, time, sure, advice: { label, why: why.replace("F5", profile.wearKey || "F5"), tone: TONE[label], go: GO.has(label) }, order };
+    return { ...r, id, time, have, sure, advice: { label, why: why.replace("F5", profile.wearKey || "F5"), tone: TONE[label], go: GO.has(label) }, order };
   }).sort((a, b) => a.order - b.order || b.id - a.id);
 }
 

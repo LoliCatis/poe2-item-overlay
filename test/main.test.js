@@ -364,3 +364,37 @@ test("своё место: карточку ставят мышью, отмен�
   ipc.save({ spot: "left" });
   assert.equal(ipc.character().profile.spot, "left");
 });
+test("F6 отмечает наличие, надетое отмечается само, продажа убирает вещь из советов, и всё это можно вернуть", async () => {
+  const saved = (name) => JSON.parse(fs.readFileSync(path.join(home, "seen.json"), "utf8")).filter((s) => s.item.name === name).at(-1), id = (name) => saved(name).id;
+  await press("F6", ring("Sixth", 61));
+  assert.equal(card().have, "Отмечено: есть у тебя");
+  await until(() => saved("Sixth")?.have === "yes");
+  ipc.have([id("Sixth")], "stash");
+  await press("F6", ring("Sixth", 61));
+  await nap(60);
+  assert.equal(saved("Sixth").have, "stash", "точную отметку F6 не меняет");
+  await press("F4", ring("Seventh", 62));
+  assert.equal(card().have, "");
+  await until(() => saved("Seventh"));
+  ipc.save({ pool: "own" });
+  assert.ok(ipc.character().own.some((s) => s.name === "Sixth"));
+  assert.ok(!ipc.character().own.some((s) => s.name === "Seventh"));
+  ipc.save({ pool: "all" });
+  assert.equal(ipc.character().own, null);
+  ipc.have([id("Sixth"), id("Seventh")], "sold");
+  assert.equal(row("Sixth"), undefined);
+  assert.equal(ipc.character().lost.length, 2);
+  ipc.undoHave();
+  assert.equal(saved("Sixth").have, "stash");
+  assert.equal(saved("Seventh").have, undefined);
+  // Надел кольцо: и оно, и снятое ради него точно твои. Отменил отметку: про него опять ничего не известно.
+  await press("F5", ring("Seventh", 62));
+  assert.equal(saved("Seventh").have, "yes");
+  const place = ipc.character().worn.find((w) => w.name === "Seventh").place;
+  ipc.unwear(place);
+  assert.equal(saved("Seventh").have, undefined);
+  ipc.forget("all");
+  assert.ok(saved("Sixth"));
+  assert.equal(saved("Seventh"), undefined);
+  assert.deepEqual(ipc.character().trust.map((t) => t.id), ["gear", "tree", "gems", "rewards"]);
+});

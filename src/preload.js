@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("api", {
   wear: (id, place) => ipcRenderer.invoke("wear", id, place),
   switchRing: (place) => ipcRenderer.invoke("switchRing", place),
   unwear: (place) => ipcRenderer.invoke("unwear", place),
+  have: (ids, have) => ipcRenderer.invoke("have", ids, have),
+  undoHave: () => ipcRenderer.invoke("undoHave"),
   forget: (id) => ipcRenderer.invoke("forget", id),
   folder: () => ipcRenderer.invoke("folder"),
   addBuild: (b) => ipcRenderer.invoke("addBuild", b),

@@ -6,7 +6,8 @@ const { createHash } = require("crypto");
 const { parseItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
 const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active, peakOf, levelled } = require("./wear");
-const { remember, clean, rank, sameBody, GO, LOSES } = require("./seen");
+const stock = require("./stock");
+const { remember: recall, clean, rank, sameBody, GO, LOSES } = require("./seen");
 const { createExact, findEngine, gain } = require("./exact");
 const { toEnglish, russianName } = require("./english");
 const { isFlask, charmHint } = require("./flasks");
@@ -64,13 +65,14 @@ function cleanProfile(raw) {
   }
   // Каждой клавише своё действие: при совпадении поздняя уходит на свободную.
   const used = [];
-  for (const id of ["hotkey", "wearKey", "viewKey"]) {
+  for (const id of ["hotkey", "wearKey", "viewKey", "haveKey"]) {
     if (raw && HOTKEYS.includes(raw[id])) out[id] = raw[id];
-    if (used.includes(out[id])) out[id] = HOTKEYS.find((k) => !used.includes(k) && k !== DEFAULT_PROFILE.viewKey);
+    if (used.includes(out[id])) out[id] = HOTKEYS.find((k) => !used.includes(k) && ![DEFAULT_PROFILE.viewKey, DEFAULT_PROFILE.haveKey].includes(k));
     used.push(out[id]);
   }
   out.stage = STAGES[raw?.stage] ? raw.stage : DEFAULT_PROFILE.stage;
   out.goal = GUIDES[raw?.goal]?.needs ? raw.goal : "";
+  out.pool = raw?.pool === "own" ? "own" : "all";
   out.full = raw?.full === true;
   // Вид карточки.
   for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
@@ -163,6 +165,17 @@ function setSeen(next) {
   try { write(seenPath, JSON.stringify(seen)); } catch (e) { console.error(e); }
   pushCharacter();
 }
+const remember = (list, item) => { const on = worn(); return recall(list, item, Date.now(), (s) => on.some((w) => sameItem(w, s.item) || sameBody(w, s.item))); };
+// Проданное и выброшенное ни с чем не сравниваем и не считаем. Из чего советовать замены, выбирает игрок.
+const live = () => seen.filter((s) => !stock.lost(s)), pool = () => (profile.pool === "own" ? seen.filter(stock.owned) : live());
+let undoHave = null; // наличие записей до последней отметки списком
+function setHave(ids, have) {
+  const on = new Set(ids);
+  undoHave = { n: on.size, was: seen.filter((s) => on.has(s.id)).map(({ id, have, haveAt, haveBy }) => ({ id, have, haveAt, haveBy })) };
+  setSeen(stock.put(seen, ids, have));
+}
+// Надетое у тебя точно есть, и снятое ради него тоже.
+const keepWorn = (items) => { seen = stock.put(seen, items.filter(Boolean).flatMap((i) => seen.filter((s) => sameItem(s.item, i) || sameBody(s.item, i)).map((s) => s.id)), "yes", "wear"); };
 let overlay, settings, tray;
 let armed = [], busy = false, shownAt = null, last = null;
 const failed = new Set();
@@ -283,7 +296,7 @@ function askMore() {
 // Комплекты ищем, только когда открыта их вкладка: это несколько секунд работы процессора.
 function askSets() {
   if (!exact.settled()) return;
-  const { keep, hold, pins, risk } = profile, { list, skipped, early } = candidates(judged(seen), pins);
+  const { keep, hold, pins, risk } = profile, { list, skipped, early } = candidates(judged(pool()), pins);
   // Записи могут пропасть, пока идёт подбор, поэтому вещи берём сейчас.
   const items = new Map(list.map((x) => [x.id, seen.find((s) => s.id === x.id).item]));
   exact.askSets(JSON.stringify([list.map((x) => [x.id, x.place]), skipped, early, keep, hold, pins, risk]), { start: () => search(list, { keep, hold, risk }), item: (id) => items.get(id) }, { skipped, early });
@@ -312,7 +325,7 @@ function askRunes() {
   const { holes } = holesNow(), { runeTier: tier, focus, min, risk, keep, pins } = profile, whoNow = JSON.stringify([owner, holes, tier]);
   // Вставил руну или сменил персонажа: старый выбор уже не про эти гнёзда.
   if (plannedFor !== whoNow) { planned = { pick: "", chain: planned.chain }; plannedFor = whoNow; }
-  const { list } = candidates(judged(seen), pins), items = new Map(list.map((x) => [x.id, seen.find((s) => s.id === x.id).item]));
+  const { list } = candidates(judged(pool()), pins), items = new Map(list.map((x) => [x.id, seen.find((s) => s.id === x.id).item]));
   const chain = planned.chain.map((c) => list.find((x) => x.id === c.id && x.place === c.place)).filter(Boolean);
   planned.chain = chain.map(({ id, place }) => ({ id, place }));
   const k = JSON.stringify([holes, tier, focus, min, risk, keep, planned, list.map((x) => [x.id, x.place])]);
@@ -367,10 +380,18 @@ function targets(found) {
   return [line("me", { kind: "me" }), ...Object.entries(GUIDES).map(([id, g]) => line(id, { kind: "guide", author: g.author, bare: !g.weights, needs: g.needs ? `от ${g.needs.amuletSpirit} духа на амулете` : "", goal: profile.goal === id })),
     ...profile.own.map((b) => line(b.id, { kind: "own", file: b.file, fileName: b.file && path.basename(b.file), missing: !!b.file && !stamp(b.file), failed: broke.includes(b.id) }))];
 }
+// Насколько свежо то, на чём держатся советы. Раздельно: вещи отмечают в игре, а дерево и умения знает только файл.
+function trustOf(prizes) {
+  if (!build || profile.manual) return null;
+  const r = record(), file = r.now?.changed || build.time, mine = active(marks, build.worn).map(([, m]) => m.time || 0), told = Object.values(r.at || {}).filter(Number.isFinite), ask = (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length;
+  const good = r.check && r.check.key === gearKey() ? r.check.at : 0, old = (at) => Date.now() - at > STALE;
+  const line = (id, name, at, note = "", ok = !old(at)) => ({ id, name, at, note, ok });
+  return [line("gear", "Вещи", Math.max(file, good, ...mine), mine.length ? `после файла отмечено: ${mine.length}` : ""), line("tree", "Дерево", file), line("gems", "Умения", file), line("rewards", "Награды", Math.max(file, ...told), ask ? `проверь: ${ask}` : "", !ask && !old(file))];
+}
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
   askMore();
-  const p = current(), found = judged(seen, p);
+  const p = current(), on = worn(), found = judged(live(), p), own = profile.pool === "own" ? judged(pool(), p) : null;
   askRest(found);
   const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
@@ -380,7 +401,7 @@ function character() {
     rewards: prizes, sync: syncView(p, prizes),
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
-    worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place], inSet(w.place), goalOf(p), exact.get(seen.find((s) => sameItem(s.item, w.item))?.item)?.idle)), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
+    worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place], inSet(w.place), goalOf(p), exact.get(seen.find((s) => sameItem(s.item, w.item))?.item)?.idle)), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest, own, have: stock.HAVE, stock: stock.count(seen.filter((s) => !on.some((w) => sameItem(w, s.item) || sameBody(w, s.item)))), lost: seen.filter(stock.lost).map(({ id, time, have, haveAt, item }) => ({ id, time, have, haveAt, name: item.name, slot: item.slot })), undo: undoHave?.n || 0, trust: trustOf(prizes),
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
       detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), gems: adviseGems(exact.gems(), profile.keep),
   };
@@ -472,7 +493,7 @@ function updateOthers() {
   // Билд без файла или тот же персонаж: сравнивать не с чем, там только свои настройки.
   const list = profile.own.filter((b) => b.file && b.file !== build?.file).map((b) => ({ ...b, ...builder.prefsOf(profile, b.id), time: stamp(b.file), filled: filledOf(b.file), penalty: STAGES[profile.stage].penalty, read: () => fs.readFileSync(b.file, "utf8") })).filter((b) => b.time);
   // Сначала персонаж: пока он считается, второй движок не запускаем.
-  others.update(exact.settled() ? engine : null, list, seen.map((s) => s.item).filter((i) => !isFlask(i.slot)));
+  others.update(exact.settled() ? engine : null, list, live().map((s) => s.item).filter((i) => !isFlask(i.slot)));
 }
 // Где в билде лежит вещь: сравнивать с пустым местом нечего.
 function filledOf(file) {
@@ -497,7 +518,7 @@ function updateExact() {
     put[place] = toEnglish(m.item);
     if (!put[place]) return exact.update(null);
   }
-  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: skillsNow(), rewards: forEngine(told[owner] || {}, build.talents), read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item).filter((i) => !isFlask(i.slot)));
+  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: skillsNow(), rewards: forEngine(told[owner] || {}, build.talents), read: () => fs.readFileSync(file, "utf8") }, live().map((s) => s.item).filter((i) => !isFlask(i.slot)));
 }
 function engineFolders() {
   if (process.env.POB_ENGINE) return [process.env.POB_ENGINE];
@@ -542,6 +563,8 @@ function wear(item, place = null) {
 function unwear(place) {
   const r = unmark(marks, place);
   if (!r) return;
+  const s = seen.find((x) => sameItem(x.item, r.item));
+  if (s) setSeen(stock.release(seen, s.id));
   // Цифры возвращаем, только если при отметке их меняли.
   setMarks(r.marks, (!build || profile.manual) && r.old ? swap(gear(profile), r.item, r.old) : null);
 }
@@ -667,6 +690,7 @@ function journal(entry) {
   saveText("log.txt", `${history.slice(-200).join("\n")}\n`);
 }
 async function judgeItem(item) {
+  if (took !== item) took = null;
   const result = judge(item, current(), named(worn()));
   if (item?.slot === "bow" && item.props.aps && result.compare?.text === "Это сейчас на тебе") {
     const { phys = 0, ele = 0, aps } = item.props;
@@ -701,7 +725,7 @@ function redraw() {
 // Карточка вещи из списка просмотренных. Когда готов точный расчёт, рисуем её ещё раз.
 function draw(item) {
   // Вещи других мест на этот ответ не влияют, незачем пересчитывать и их.
-  const near = judged(seen.filter((s) => s.item.slot === item.slot)), found = near.find((x) => seen.find((s) => s.id === x.id)?.item === item);
+  const near = judged(live().filter((s) => s.item.slot === item.slot)), found = near.find((x) => seen.find((s) => s.id === x.id)?.item === item);
   const on = named(worn()).find((w) => sameItem(w, item));
   const result = { ...(found || (on ? wornCard(on, item, near) : judge(item, current(), named(worn())))), wearKey: profile.wearKey, fresh: freshness() };
   // Надетую вещь с новыми рунами соперницей самой себе не считаем.
@@ -714,7 +738,8 @@ function draw(item) {
   const mount = holes ? mountFor(item, on.place) : null, hope = result.error ? null : upgrade(item, result, place);
   // Сферы и руны разные вещи: совет не тратить сферы не должен отговаривать от руны.
   const potential = hope && holes && hope.tone === "trash" ? { ...hope, why: `${hope.why}. Руны это не касается, её вставь` } : hope;
-  show({ ...result, holes, mount, potential, source: item }, shownAt);
+  const mine = seen.find((s) => s.item === item)?.have;
+  show({ ...result, have: !on && mine ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, source: item }, shownAt);
   // В журнал: через сколько после нажатия готовы руны и ответ про улучшение.
   if (slow?.item !== item) return;
   const o = options(item, current()), list = (item.slot === "jewel" || (o && !o.stop)) && place && exact.get(item)?.exact && !exact.get(item).missed.length && variants(item, o);
@@ -722,6 +747,18 @@ function draw(item) {
   if (slow.runes == null && (holes ? mount && mount !== "wait" : fit && exact.fitKey(item) === fit.key)) slow.runes = ms;
   if (slow.upgrade == null && list && exact.upgrade(item, print(o))) slow.upgrade = ms;
   if (!result.waiting && (slow.runes != null || !(holes || fit)) && (slow.upgrade != null || !list)) { const { item: done, at, ...rest } = slow; slow = null; if (Object.keys(rest).length) journal({ later: { ...rest, ...exact.cost(item) } }); }
+}
+// F6: вещь есть у игрока, но не надета. Отметку «в сундуке» или «на будущее» не меняем: она точнее.
+let took = null;
+async function haveItem(item) {
+  const result = judge(item, current(), named(worn()));
+  if (result.error) return show(result);
+  seen = remember(seen, item);
+  const s = seen.at(-1);
+  if (!stock.owned(s)) seen = stock.put(seen, [s.id], "yes");
+  undoHave = null;
+  took = item;
+  await judgeItem(item);
 }
 // Надетая вещь: та же оценка и тот же совет, что в окне.
 const wornCard = (on, item, rivals) => wornView(item, on.place, judge(item, current(), [on]), rivals, exact.state().wornMissed?.[on.place], inSet(on.place), goalOf(current()), exact.get(item)?.idle);
@@ -765,7 +802,9 @@ function wearItem(item) {
   // Отмеченная раньше запись про гнёзда могла не знать: меняем её на прочитанную сейчас.
   if (was && marks[was.place] && sameItem(marks[was.place].item, item)) setMarks({ ...marks, [was.place]: { ...marks[was.place], item } });
   // Прочитанное по F5 помним так же, как по F4: по этой записи узнаём гнёзда и русское имя.
-  setSeen(remember(seen, item));
+  seen = remember(seen, item);
+  keepWorn([item, done && !done.both && done.old]);
+  setSeen(seen);
   updateExact();
   const old = was && had.find((x) => x.place === was.place), now = was && holesNow().list.find((x) => x.place === was.place);
   const holes = now && now.empty != null && now.empty !== old?.empty ? now.empty : null;
@@ -780,7 +819,7 @@ function disarm() {
   armed = [];
 }
 function arm() {
-  for (const [key, run] of [[profile.hotkey, onKey(judgeItem, profile.hotkey, hintLoot)], [profile.wearKey, onKey(wearItem, profile.wearKey, () => show({ error: `Это не надевают. Подсказку даст ${profile.hotkey}` }))], [profile.viewKey, toggleView]]) {
+  for (const [key, run] of [[profile.hotkey, onKey(judgeItem, profile.hotkey, hintLoot)], [profile.wearKey, onKey(wearItem, profile.wearKey, () => show({ error: `Это не надевают. Подсказку даст ${profile.hotkey}` }))], [profile.haveKey, onKey(haveItem, profile.haveKey, () => show({ error: `Отмечаю только вещи, которые надевают. Подсказку даст ${profile.hotkey}` }))], [profile.viewKey, toggleView]]) {
     if (armed.includes(key) || failed.has(key)) continue;
     if (globalShortcut.register(key, run)) { armed.push(key); continue; }
     failed.add(key);
@@ -846,7 +885,14 @@ ipcMain.handle("save", (_, raw) => {
   pushCharacter();
   return r;
 });
-ipcMain.handle("wear", (_, id, place) => { const s = seen.find((x) => x.id === id); if (s) wear(s.item, place); });
+ipcMain.handle("wear", (_, id, place) => { const s = seen.find((x) => x.id === id), r = s && wear(s.item, place); if (r?.marks) { keepWorn([s.item, !r.both && r.old]); setSeen(seen); } });
+ipcMain.handle("have", (_, ids, have) => { const list = [].concat(ids).filter((id) => seen.some((s) => s.id === id)); if (list.length) setHave(list, have); });
+ipcMain.handle("undoHave", () => {
+  if (!undoHave) return;
+  const was = new Map(undoHave.was.map((x) => [x.id, x]));
+  undoHave = null;
+  setSeen(seen.map((s) => { const w = was.get(s.id); if (!w) return s; const { have, haveAt, haveBy, ...rest } = s; return Object.assign(rest, Object.fromEntries(Object.entries(w).filter(([, v]) => v !== undefined))); }));
+});
 // Отметили кольцо не на той руке: снимаем отметку и ставим на другую.
 ipcMain.handle("switchRing", (_, place) => {
   const item = marks[place]?.item, to = PAIR[place];
@@ -890,7 +936,7 @@ ipcMain.handle("runePlan", (_, { pick, add, drop } = {}) => {
 ipcMain.handle("tree", () => exact.askTree());
 ipcMain.handle("gems", () => exact.askGems());
 ipcMain.handle("unwear", (_, place) => unwear(place));
-ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? [] : seen.filter((s) => s.id !== id)));
+ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? seen.filter(stock.owned) : seen.filter((s) => s.id !== id)));
 function setProfile(next) {
   profile = cleanProfile(next);
   const r = store();

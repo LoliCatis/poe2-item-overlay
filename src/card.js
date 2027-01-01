@@ -8,10 +8,11 @@ function head(r) {
   const of = r.meters ? (r.slot === "charm" ? null : "Основа") : r.slot === "jewel" ? null : "Статы", known = of && r.grade !== "unknown" && !r.loot;
   const rank = known ? el("span", `rank ${r.grade}`, null, pips(r.grade), `${of} ${(r.meters ? BASE_WORD : talk.many)[r.grade]}`) : null;
   const on = r.mine || r.worn ? el("span", "on", r.slot === "jewel" ? "Вставлен" : "Надето") : null;
+  const own = r.have ? el("span", "own", r.have) : null;
   // Насколько верить совету. Почему не полностью, сказано внизу карточки.
   const trust = !r.sure || r.waiting || r.worn || r.loot ? null : el("span", `trust ${SURE[r.sure.level][1]}`, SURE[r.sure.level][0]);
   const g = r.guide, context = g && !r.loot ? el("div", "context", null, icon("arrow"), [g.skill, g.author || g.title, g.stage].filter(Boolean).join(" · ")) : null;
-  return el("div", "name", null, context, el("b", r.rarity || "", r.name), r.base && r.base !== r.name ? el("span", "", r.base) : null, rank || on || trust ? el("div", "tags", null, rank, on, trust) : null);
+  return el("div", "name", null, context, el("b", r.rarity || "", r.name), r.base && r.base !== r.name ? el("span", "", r.base) : null, rank || on || own || trust ? el("div", "tags", null, rank, on, own, trust) : null);
 }
 // Совет для карточки. Проценты урона и живучести стоят ниже крупно, поэтому под советом пишем, вместо чего надевать.
 const NUMBERS = /^(урон [+−]\d+%(, )?)?(живучесть [+−]\d+%)?$/;

@@ -137,3 +137,6 @@ kbd{font:600 16px/1 "Fira Sans",sans-serif;padding:5px 8px;border:1px solid var(
 .unseen{color:var(--text)}.unseen>b{color:#efc35c}.unseen>div{display:flex;justify-content:space-between;gap:12px}.unseen>div b{color:#efc35c;white-space:nowrap}
 .hero+.unseen{border-top:0;border-bottom:1px solid var(--line)}
 .other small{flex-basis:100%;font-size:16px;color:var(--dim)}
+
+.tags>.own{color:#96d274}
+.tags{align-items:center}
