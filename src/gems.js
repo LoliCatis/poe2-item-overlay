@@ -18,8 +18,12 @@ const gone = (now, was) => AILMENTS.filter(([key]) => was[key] > 0 && !(now[key]
 // Кому нужно состояние, которое умение перестанет накладывать: об этом говорит описание поддержки или другого умения.
 // Кому нужна электризация: её главному умению часто дают чужие метки и стрелы, поэтому запрет смотрим отдельно от чисел.
 const SHOCKED = /\b(is|are) electrocuted|electrocuted (enem|target)|when .*electrocut/i;
-// С такой поддержкой стрелять подряд нельзя, а расчёт считает, что можно.
-const LIMITED = /can only be used|cannot be used (until|unless)/i;
+// С такой поддержкой долго не пострелять: мешает условие или кончается запас, а расчёт этого не знает.
+const LIMITED = [
+  [/can only be used|cannot be used (until|unless)/i, "с этим камнем нельзя бить без остановки, а расчёт считает, что можно"],
+  [/consume a percentage of your maximum \w+ Flask charges/i, "камень тратит заряды флакона на каждый выстрел, а расчёт считает, что они не кончаются"],
+  [/consume an? (Power|Frenzy|Endurance) Charge|spend Rage to|consume a Corpse/i, "камень тратит накопленное на каждый выстрел, а расчёт считает, что запас не кончается"],
+];
 const needs = (x, lost) => lost.some((a) => a[2].test(x.text || ""));
 function price(now, was) {
   const out = [], less = (key, by = 3) => was[key] > 0 && ratio(now[key] || 0, was[key]) <= -by, n = (v) => String(Math.round(v * 10) / 10).replace(".", ",");
@@ -70,7 +74,7 @@ function option(t, g, held, raw) {
     risk = Math.max(risk, helps);
     costs.push(`умение больше не электризует, и «${name(s.name)}» сработает реже${helps >= 1 ? `, а она даёт главному умению до ${Math.round(helps)}% урона` : ""}`);
   }
-  const limited = LIMITED.test(t.text || ""), when = !!t.odd || SOMETIMES.test(t.text || "");
+  const limited = LIMITED.find(([re]) => re.test(t.text || ""))?.[1] || "", when = !!t.odd || SOMETIMES.test(t.text || "");
   return { name: name(t.name), family: t.family || t.name, tier: t.tier, instead: old.name, all, hit, gain: Math.min(all, hit), sure, costs, when, unseen, risk, limited, best: old.best, lack,
     clean: !costs.length && !when && !unseen.length && sure >= WORTH, broken: broken.map((h) => ({ name: h.name, best: h.best })), text: text(t) };
 }
@@ -93,7 +97,7 @@ function adviseGems(raw, keep = []) {
     const all = g.tries.filter((t) => !robs(t, g.base, keep)).map((t) => option(t, g, held, raw)).filter((o) => !o.lack.length && o.gain >= WORTH && o.sure >= 1 && !(o.risk && o.gain < FEW)).sort((a, b) => rank(b) - rank(a) || b.gain - a.gain);
     for (const o of all) if (!o.unseen.length && !o.limited && options.length < SHOW && !options.some((x) => x.family === o.family)) options.push(o);
     // Пользы заменяемой поддержки расчёт не видит или новой не даёт стрелять подряд: сравнить нечего, поэтому это не совет, а справка. По одной на место.
-    for (const o of all) if (!!o.unseen.length !== o.limited && !o.broken.length && !o.risk && !blind.some((x) => x.instead === o.instead || x.family === o.family) && !options.some((x) => x.family === o.family)) blind.push(o);
+    for (const o of all) if (!!o.unseen.length !== !!o.limited && !o.broken.length && !o.risk && !blind.some((x) => x.instead === o.instead || x.family === o.family) && !options.some((x) => x.family === o.family)) blind.push(o);
     return { name: name(g.name), main: !!g.main, level: g.level, shown: g.shown, judged: !!g.judged, held, options, blind, verdict: verdict(g, options, blind) };
   });
   return { groups: groups.sort((a, b) => b.main - a.main || b.judged - a.judged) };

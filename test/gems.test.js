@@ -85,6 +85,9 @@ test("поддержка, с которой нельзя стрелять под
   assert.equal(g.options.length, 0);
   assert.ok(g.blind[0].limited);
   assert.notEqual(g.verdict.tone, "go");
+  const flask = of(group([held(2, "Rapid Attacks II", 1.12)], [swap(2, "Ambrosia II", 1.05, { text: "Supported Skills consume a percentage of your maximum Mana Flask charges, Gaining a percentage of damage as extra Lightning damage." })]));
+  assert.equal(flask.options.length, 0);
+  assert.match(flask.blind[0].limited, /заряды флакона/);
 });
 test("одно семейство показываем один раз, по двум числам урона берём меньшую прибавку", () => {
   const g = of(group([held(2, "Rapid Attacks II", 1.12)], [swap(2, "Ambrosia I", 1.1, { family: "A" }), swap(2, "Ambrosia II", 1.2, { family: "A", hit: 315 })]));

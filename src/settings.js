@@ -319,7 +319,7 @@ function drawGems(c) {
     ...o.broken.filter((b) => b.best).map((b) => el("small", "warn", `Сейчас «${b.name}» даёт до ${percent(b.best)}, когда срабатывает. С учётом этого выигрыш может быть всего около ${percent(o.sure)}.`)),
     el("small", "", `${o.when ? "Работает по условию. " : ""}${o.text}`));
   const blind = (o) => el("li", "", null, el("div", "talent", null, el("b", "", `${o.name} вместо «${o.instead}»`)),
-    el("small", "", `${o.limited ? `Расчёт даёт ${two(o)}, будто умением бьёшь без остановки, а с этим камнем так нельзя.` : `По одному врагу расчёт даёт ${two(o)}, но что потеряешь без «${o.instead}», он не видит.`} Нужен камень поддержки уровня ${o.tier}.`),
+    el("small", "", `${o.limited ? `Расчёт даёт ${two(o)}, но ${o.limited}.` : `По одному врагу расчёт даёт ${two(o)}, но что потеряешь без «${o.instead}», он не видит.`} Нужен камень поддержки уровня ${o.tier}.`),
     o.costs.length ? el("small", "warn", `Цена: ${o.costs.join("; ")}.`) : null,
     el("small", "", `${o.when ? "Работает по условию. " : ""}${o.text}`));
   const card = (g) => el("section", `plate gem ${g.verdict.tone}`, null,
