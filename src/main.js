@@ -662,6 +662,11 @@ async function selfTest() {
     const gems = adviseGems(exact.gems(), []);
     console.log("GEMS", JSON.stringify(gems?.error || gems?.groups.map((g) => [g.name, g.held.length, g.options.length])));
     if (!gems?.groups?.some((g) => g.held[0]?.all > 0 && g.options.length)) throw new Error("Поддержки не посчитаны");
+    // В примере у метки столько же поддержек, сколько у выстрела, и стоит она первой: главным всё равно должно быть умение с уроном.
+    if (exact.state().skill !== "Bow Shot") throw new Error(`Главным выбрано умение без урона: ${exact.state().skill}`);
+    // Требования растут от поддержек по цветам: в примере их две.
+    const raw = exact.gems(), sum = Object.values(raw.colours).reduce((a, b) => a + b, 0);
+    if (sum !== 2 || raw.groups.some((g) => [...g.supports, ...g.tries].some((s) => !["Str", "Dex", "Int"].includes(s.colour)))) throw new Error(`Цвета поддержек не посчитаны: ${JSON.stringify(raw.colours)}`);
   }
   if (win) {
     win.activeTitle();

@@ -310,19 +310,24 @@ function drawGems(c) {
   const held = (h, judged) => {
     const bar = el("i", h.all == null ? "maybe" : ""), what = h.all != null ? two(h) : h.best ? `до ${percent(h.best)}, когда срабатывает` : judged ? "в уроне не видно" : "";
     bar.style.width = `${Math.max(0, h.all ?? h.best ?? 0) / top * 100}%`;
-    return el("li", "", null, el("div", "talent", null, el("b", "", h.name), el("span", h.all > 0 ? "up" : "", what)), judged ? el("div", "bar", null, bar) : null, judged && h.all != null ? null : el("small", "", h.text));
+    return el("li", "", null, el("div", "talent", null, el("b", "", h.name), el("span", h.all > 0 ? "up" : "", what)), judged ? el("div", "bar", null, bar) : null, judged && h.all != null ? null : el("small", "", `${h.text}${judged && h.all == null && !h.best ? " Это не значит, что камень бесполезен: урон считается по одному врагу, а пользу против толпы и удобство расчёт не видит." : ""}`));
   };
   const option = (o) => el("li", "", null, el("div", "talent", null, el("b", "", o.name), el("span", "up", `урон ${two(o)}`)),
     el("small", "", `Вместо «${o.instead}». Нужен камень поддержки уровня ${o.tier}.`),
     o.costs.length ? el("small", "warn", `Цена: ${o.costs.join("; ")}.`) : null,
     o.best ? el("small", "warn", `«${o.instead}» само даёт до ${percent(o.best)}, когда срабатывает. Тогда выигрыш всего около ${percent(o.sure)}.`) : null,
-    o.unseen ? el("small", "warn", `Пользу «${o.instead}» расчёт не видит, реши по описанию выше.`) : null,
+    ...o.broken.filter((b) => b.best).map((b) => el("small", "warn", `Сейчас «${b.name}» даёт до ${percent(b.best)}, когда срабатывает. С учётом этого выигрыш может быть всего около ${percent(o.sure)}.`)),
+    el("small", "", `${o.when ? "Работает по условию. " : ""}${o.text}`));
+  const blind = (o) => el("li", "", null, el("div", "talent", null, el("b", "", `${o.name} вместо «${o.instead}»`)),
+    el("small", "", `По одному врагу расчёт даёт ${two(o)}, но что потеряешь без «${o.instead}», он не видит. Нужен камень поддержки уровня ${o.tier}.`),
+    o.costs.length ? el("small", "warn", `Цена: ${o.costs.join("; ")}.`) : null,
     el("small", "", `${o.when ? "Работает по условию. " : ""}${o.text}`));
   const card = (g) => el("section", `plate gem ${g.verdict.tone}`, null,
     el("h2", "", g.name), el("p", "", `${g.main ? "Главное умение, уровень" : "Уровень"} ${g.shown}${g.shown !== g.level ? `: сам камень ${g.level}, остальное от вещей и талантов` : ""}`),
     el("p", "say", g.verdict.text),
     el("h3", "", g.judged ? "Что дают поддержки" : "Поддержки"), el("ul", "talents", null, ...g.held.map((h) => held(h, g.judged))),
-    g.options.length ? el("h3", "", "На что заменить") : null, g.options.length ? el("ul", "talents", null, ...g.options.map(option)) : null);
+    g.options.length ? el("h3", "", "На что заменить") : null, g.options.length ? el("ul", "talents", null, ...g.options.map(option)) : null,
+    g.blind.length ? el("h3", "", "Сравнить нельзя") : null, g.blind.length ? el("ul", "talents", null, ...g.blind.map(blind)) : null);
   const judged = r.groups.filter((g) => g.judged), rest = r.groups.filter((g) => !g.judged), more = el("details", "", null, el("summary", "", `Без советов: ${rest.map((g) => g.name).join(", ")}`), el("div", "stack", null, ...rest.map(card)));
   more.open = gemOpen;
   more.addEventListener("toggle", () => { gemOpen = more.open; });

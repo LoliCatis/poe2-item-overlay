@@ -114,3 +114,9 @@ test("надетые сапоги со свойством в несколько 
   assert.equal(en.mods.length, 3);
   assert.ok(sameItem(en, ru));
 });
+test("похищение на самом луке: русская строка та же, что на кольце, а свойство своё", () => {
+  const text = (kind) => `Класс предмета: ${kind}\nРедкость: Редкий\nПроба\n${kind === "Луки" ? "Составной лук" : "Кольцо с рубином"}\n--------\nУровень предмета: 70\n--------\n6,57% физического урона от атак похищается в виде маны`;
+  const bow = parseItem(text("Луки")), ring = parseItem(text("Кольца"));
+  assert.deepEqual(bow.mods.map((m) => m.ref), ["Leeches #% of Physical Damage as Mana"]);
+  assert.deepEqual(ring.mods.map((m) => m.ref), ["Leech #% of Physical Attack Damage as Mana"]);
+});

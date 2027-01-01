@@ -47,6 +47,9 @@ const BASE_NAMES = Object.keys(BASES).sort((a, b) => b.length - a.length);
 const RU = {};
 for (const [text, [ref, sign]] of Object.entries(LINES.ru)) if (!sign && !RU[ref]) RU[ref] = text;
 for (const [from, to] of Object.entries(ALIAS)) if (RU[from]) RU[to] = RU[from];
+// По-русски похищение на самом луке и на кольце написано одинаково, а свойства это разные.
+const ON_WEAPON = Object.fromEntries(["Life", "Mana"].map((x) => [`Leech #% of Physical Attack Damage as ${x}`, `Leeches #% of Physical Damage as ${x}`]));
+for (const [from, to] of Object.entries(ON_WEAPON)) RU[to] ||= RU[from];
 function russian(ref, values) {
   let i = 0;
   const t = (RU[ref] || ref).replace(/#/g, () => String(Math.round((values[i++] ?? 0) * 100) / 100).replace(".", ","));
@@ -196,6 +199,7 @@ function parseItem(text) {
     // Художественное описание уникальной вещи тоже стоит отдельно, сюда оно не попадёт.
     if (item.mods.length > before && ["rare", "magic", "unique"].includes(rarity)) item.unknown.push(...silent);
   }
+  if (slot === "bow") for (const m of item.mods) m.ref = ON_WEAPON[m.ref] || m.ref;
   return item;
 }
 

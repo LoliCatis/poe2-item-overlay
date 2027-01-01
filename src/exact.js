@@ -244,7 +244,7 @@ function createExact({ spawn, log, changed }) {
       if (r.error) return fail(r);
       const groups = list(r.groups).map((g) => ({ ...g, main: g.name === skill, supports: list(g.supports), tries: [], helps: list(detail?.effects).find((e) => e.name === g.name)?.more ?? null, ids: list(g.tries) }));
       // Умения, нужные ради метки или усиления, по собственному урону не судим.
-      gems = { groups, work: groups.filter((g) => g.base.all > 0 && (g.main || (g.helps == null && !g.attack))).sort((a, b) => b.main - a.main).map((g) => {
+      gems = { groups, colours: r.colours, skills: list(r.skills), work: groups.filter((g) => g.base.all > 0 && (g.main || (g.helps == null && !g.attack))).sort((a, b) => b.main - a.main).map((g) => {
         const give = (s) => (s.without.all > 0 ? g.base.all / s.without.all : 1), weak = [...g.supports].sort((a, b) => give(a) - give(b))[0];
         g.judged = true;
         return { g, give, quick: g.ids.map((id) => ({ at: weak.at, id })), found: [], full: null };
@@ -293,7 +293,7 @@ function createExact({ spawn, log, changed }) {
           const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards }, 60000);
           // Пока грузили, персонаж сменился или расчёт выключили: этот ответ уже ничей.
           if (job || key !== q.key) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; wornMissed = missedOn(r.unknown); problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.values(wornMissed).flat().length }); }
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; wornMissed = missedOn(r.unknown); problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
           changed();
           continue;
         }

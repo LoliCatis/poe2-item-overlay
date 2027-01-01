@@ -8,7 +8,7 @@ const { EventEmitter } = require("events");
 const base = { all: 1000, hit: 300, Speed: 2, ProjectileCount: 2, ManaPerSecondCost: 60, ShockChance: 8, TotalEHP: 3000, Int: 58, ReqInt: 20 };
 const held = (at, name, all, more = {}) => ({ at, name, tier: 2, without: { ...base, all: 1000 / all, hit: 300 / all }, ...more });
 const swap = (at, name, k, more = {}) => ({ ...base, at, name, tier: 3, family: name, all: 1000 * k, hit: 300 * k, text: "Supports any Skill that Hits.", ...more });
-const group = (supports, tries, more = {}) => ({ groups: [{ group: 1, name: "Lightning Arrow", level: 14, shown: 14, main: true, judged: true, base, supports, tries, ...more }] });
+const group = (supports, tries, more = {}, colours = {}, skills = []) => ({ colours, skills, groups: [{ group: 1, name: "Lightning Arrow", level: 14, shown: 14, main: true, judged: true, base, supports, tries, ...more }] });
 const of = (raw, keep) => adviseGems(raw, keep).groups[0];
 
 test("замена без потерь: говорим прямо, какую поддержку на какую", () => {
@@ -20,8 +20,11 @@ test("замена без потерь: говорим прямо, какую п
 test("польза старой поддержки не видна или бывает по условию: твёрдо не советуем", () => {
   const unseen = of(group([held(2, "Chain III", 1)], [swap(2, "Deliberation", 1.2)]));
   assert.equal(unseen.held[0].all, null);
-  assert.equal(unseen.verdict.tone, "doubt");
-  assert.ok(unseen.options[0].unseen);
+  // Сравнить нельзя: это не совет, стоит отдельно и в главный вывод не идёт.
+  assert.equal(unseen.options.length, 0);
+  assert.deepEqual(unseen.blind.map((o) => [o.name, o.instead]), [["Целеустремлённость", "Цепь III"]]);
+  assert.equal(unseen.verdict.tone, "good");
+  assert.match(unseen.verdict.text, /сравнить нельзя/);
   // В лучшем случае старая даёт 17%, новая 20%: настоящая разница меньше трёх процентов.
   const often = of(group([held(2, "Innervate", 1, { best: 17 })], [swap(2, "Deliberation", 1.2)]));
   assert.equal(often.verdict.tone, "doubt");
@@ -38,10 +41,35 @@ test("не хочу терять, нехватка характеристик и
   const slow = swap(2, "Elemental Focus", 1.3, { Speed: 1.8 }), stand = [held(2, "Rapid Attacks II", 1.12)];
   assert.equal(of(group(stand, [slow]), []).options.length, 1);
   assert.equal(of(group(stand, [slow]), ["speed"]).options.length, 0);
-  assert.equal(of(group(stand, [swap(2, "Deliberation", 1.3, { ReqInt: 70 })])).options.length, 0);
+  assert.equal(of(group(stand, [swap(2, "Deliberation", 1.3, { colour: "Int" })], {}, { Int: 11 })).options.length, 0);
+  assert.equal(of(group(stand, [swap(2, "Deliberation", 1.3, { colour: "Int" })], {}, { Int: 10 })).options.length, 1);
   const small = of(group(stand, [swap(2, "Deliberation", 1.02)]));
   assert.equal(small.verdict.tone, "good");
   assert.match(small.verdict.text, /Менять нечего/);
+});
+test("требование не выросло, когда цвет прежний: камень вставится", () => {
+  const g = of(group([held(2, "Rapid Attacks II", 1.12, { colour: "Int" })], [swap(2, "Deliberation", 1.3, { colour: "Int" })], {}, { Int: 40 }));
+  assert.equal(g.options.length, 1);
+});
+test("замена убирает шок, а соседней поддержке он нужен", () => {
+  const innervate = held(2, "Innervate", 1, { best: 17.6, text: "Shocking or Electrocuting targets with Supported Skills imbues your damage with Lightning damage." }), rapid = held(3, "Rapid Attacks II", 1.12);
+  const focus = (at, k) => swap(at, "Elemental Focus", k, { ShockChance: undefined });
+  // +10% вместо «Быстрых атак», но без «Возбуждения» это потеря: такой замены нет, а место самого «Возбуждения» видно.
+  const g = of(group([innervate, rapid], [focus(3, 1.1), focus(2, 1.24)]));
+  assert.deepEqual(g.options.map((o) => [o.name, o.instead, Math.round(o.sure)]), [["Концентрация стихий", "Возбуждение", 5]]);
+  assert.equal(of(group([innervate, rapid], [focus(3, 1.1)])).options.length, 0);
+  // Прибавка больше потери: показываем с ценой, но первой не ставим и твёрдо не советуем.
+  const big = of(group([innervate, rapid], [focus(3, 1.5), swap(3, "Deliberation", 1.05)]));
+  assert.deepEqual(big.options.map((o) => o.name), ["Целеустремлённость", "Концентрация стихий"]);
+  assert.ok(big.options[1].costs.includes("без этого перестанет работать «Возбуждение»"));
+  assert.equal(Math.round(big.options[1].sure), 28);
+  const only = of(group([innervate, rapid], [focus(3, 1.5)]));
+  assert.equal(only.verdict.tone, "doubt");
+});
+test("замена убирает шок, а он нужен вестнику: говорим об этом", () => {
+  const raw = group([held(2, "Rapid Attacks II", 1.12)], [swap(2, "Elemental Focus", 1.3, { ShockChance: undefined })], {}, {}, [{ name: "Herald of Thunder", text: "While active, killing Shocked enemies will release lightning bolts." }, { name: "Tornado Shot", text: "Fires a tornado." }]);
+  assert.match(of(raw).options[0].costs.join(), /«Вестник грома»: это умение больше не поможет ему срабатывать/);
+  assert.doesNotMatch(of(raw).options[0].costs.join(), /Вихрь/);
 });
 test("одно семейство показываем один раз, по двум числам урона берём меньшую прибавку", () => {
   const g = of(group([held(2, "Rapid Attacks II", 1.12)], [swap(2, "Ambrosia I", 1.1, { family: "A" }), swap(2, "Ambrosia II", 1.2, { family: "A", hit: 315 })]));
@@ -52,6 +80,8 @@ test("метки и умения без урона не судим", () => {
   assert.match(of(raw).verdict.text, /урон больше на 45%/);
   raw.groups[0].helps = null;
   assert.match(of(raw).verdict.text, /Урона не наносит/);
+  raw.groups[0].herald = true;
+  assert.match(of(raw).verdict.text, /Урон этого вестника расчёт не видит/);
 });
 test("перебор: занятое семейство пробуем только вместо той же поддержки, ответы раскладываются по местам", async () => {
   const asked = [];

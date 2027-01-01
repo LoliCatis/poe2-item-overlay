@@ -341,6 +341,24 @@ end
 local commands = {}
 -- Разобранные вещи для комплектов: одна и та же встречается в сотнях, держим её до следующей загрузки персонажа.
 local kept = {}
+-- Главное умение, когда его никто не назвал: больше всего поддержек, а при равенстве больше урона. Без урона не берём.
+local function strongest(skills)
+	local was, best, most = build.mainSocketGroup, nil, 0
+	local list = {}
+	for i, s in ipairs(skills) do list[i] = s end
+	table.sort(list, function(a, b) if a.links ~= b.links then return a.links > b.links end return a.group < b.group end)
+	for _, s in ipairs(list) do
+		if best and s.links < best.links then break end
+		build.mainSocketGroup = s.group
+		findTimed()
+		enter(enemies.usual)
+		local ok, o = pcall(enemies.usual.calc, {}, nil, nil, true)
+		local damage = ok and o.CombinedDPS or 0
+		if damage > most then best, most = s, damage end
+	end
+	build.mainSocketGroup = was
+	return best
+end
 function commands.load(q)
 	if GlobalCache and GlobalCache.cachedData then wipeGlobalCache() end
 	main:SetMode("BUILD", false, "overlay", q.xml)
@@ -359,6 +377,7 @@ function commands.load(q)
 	for _, name in ipairs(q.skills or {}) do
 		for _, s in ipairs(skills) do if not pick_ and s.name == name then pick_ = s end end
 	end
+	local guessed = not pick_
 	for _, s in ipairs(pick_ and {} or skills) do if not pick_ or s.links > pick_.links then pick_ = s end end
 	local names = {}
 	for i, s in ipairs(skills) do names[i] = s.name end
@@ -389,6 +408,16 @@ function commands.load(q)
 	local given = giveRewards(q.rewards or {})
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }
+	-- Метка без урона главной быть не может, даже если камней у неё столько же или больше.
+	if guessed then
+		local real = strongest(skills)
+		if real and real ~= pick_ then
+			pick_, skill = real, real.name
+			build.mainSocketGroup = real.group
+			boss = against("Pinnacle")
+			enemies = { usual = against("None"), boss = boss }
+		end
+	end
 	findTimed()
 	now = measure({ {} })[1]
 	local ok, detail = pcall(makeup)
@@ -548,6 +577,19 @@ local function terms(e)
 	end
 	return when, odd
 end
+-- Каждая поддержка просит по пять единиц характеристики своего цвета. При примерке движок этого не пересчитывает.
+local function colourOf(e) return not e.hidden and ({ "Str", "Dex", "Int" })[e.color] or nil end
+local function colours()
+	local out = { Str = 0, Dex = 0, Int = 0 }
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		for _, gem in ipairs(group.enabled and group.gemList or {}) do
+			local e = supportOf(gem)
+			local c = e and colourOf(e)
+			if c then out[c] = out[c] + 1 end
+		end
+	end
+	return out
+end
 -- Делает умение группы главным на время расчёта.
 local function asMain(index, f)
 	local was = build.mainSocketGroup
@@ -603,11 +645,11 @@ function commands.gems()
 		if group.enabled and active and #supports > 0 then
 			out[#out + 1] = asMain(i, function()
 				local base = both()
-				local g = { group = i, name = active.nameSpec, level = active.level, shown = active.displayEffect and active.displayEffect.level or active.level, base = base, supports = {}, tries = {}, attack = active.gemData.Tier == 0 and active.gemData.reqStr + active.gemData.reqDex + active.gemData.reqInt == 0 or nil }
+				local g = { group = i, name = active.nameSpec, level = active.level, shown = active.displayEffect and active.displayEffect.level or active.level, base = base, supports = {}, tries = {}, text = active.gemData.grantedEffect.description, herald = active.gemData.grantedEffect.skillTypes[SkillType.Herald] and true or nil, attack = active.gemData.Tier == 0 and active.gemData.reqStr + active.gemData.reqDex + active.gemData.reqInt == 0 or nil }
 				for k, n in ipairs(supports) do
 					local gem = group.gemList[n]
 					local when, odd = terms(gem.gemData.grantedEffect)
-					local s = { at = n, name = gem.nameSpec, tier = gem.gemData.Tier, lineage = gem.gemData.grantedEffect.isLineage and true or nil, text = gem.gemData.grantedEffect.description, odd = odd or nil }
+					local s = { at = n, colour = colourOf(gem.gemData.grantedEffect), name = gem.nameSpec, tier = gem.gemData.Tier, lineage = gem.gemData.grantedEffect.isLineage and true or nil, text = gem.gemData.grantedEffect.description, odd = odd or nil }
 					s.without = without(gem, both)
 					if next(when) and base.all > 0 then
 						s.best = supposing(when, function()
@@ -634,7 +676,16 @@ function commands.gems()
 		end
 	end
 	for _, g in ipairs(out) do g.main = g.group == build.mainSocketGroup end
-	return { groups = out }
+	-- Умения без поддержек тоже могут ждать шока или поджога от главного.
+	local skills = {}
+	for _, s in ipairs(activeSkills()) do
+		local group = build.skillsTab.socketGroupList[s.group]
+		for _, gem in ipairs(group.enabled and group.gemList or {}) do
+			local e = gem.gemData and gem.gemData.grantedEffect
+			if gem.nameSpec == s.name and e and not e.support then skills[#skills + 1] = { name = s.name, text = e.description } break end
+		end
+	end
+	return { groups = out, colours = colours(), skills = skills }
 end
 -- Две одинаковые поддержки или две одного семейства вместе не работают.
 local function clash(a, b)
@@ -665,7 +716,7 @@ function commands.supports(q)
 				if not ok then error(r, 0) end
 				if not q.quick then
 					local when, odd = terms(e)
-					r.name, r.tier, r.text, r.family, r.odd = d.name, d.Tier, e.description, type(e.gemFamily) == "table" and e.gemFamily[1] or nil, odd or next(when) ~= nil or nil
+					r.colour, r.name, r.tier, r.text, r.family, r.odd = colourOf(e), d.name, d.Tier, e.description, type(e.gemFamily) == "table" and e.gemFamily[1] or nil, odd or next(when) ~= nil or nil
 				end
 				out[i] = r
 			end
