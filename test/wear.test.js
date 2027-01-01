@@ -7,7 +7,7 @@ const { parseItem } = require("../src/item");
 const { parseBuild } = require("../src/pob");
 const { judge, inspect } = require("../src/judge");
 const { DEFAULT_PROFILE: P } = require("../src/build");
-const { mergeWorn, mark, swap, cleanMarks } = require("../src/wear");
+const { mergeWorn, mark, unmark, swap, cleanMarks } = require("../src/wear");
 
 const b = parseBuild(fs.readFileSync(path.join(__dirname, "pob-sample.xml"), "utf8")).worn;
 const ring = (name, life, cold) => parseItem(`Item Class: Rings\nRarity: Rare\n${name}\nGold Ring\n--------\nItem Level: 70\n--------\n+${life} to maximum Life\n+${cold}% to Cold Resistance`);
@@ -42,4 +42,14 @@ test("испорченный файл отметок не мешает", () => {
   for (const bad of [null, [], "x", { Helmet: null }, { Helmet: { item: bow, over: null } }, { Nope: { item: bow, over: null } }]) assert.deepEqual(cleanMarks(bad), {});
   const { marks } = mark({}, bow, [], P);
   assert.deepEqual(Object.keys(cleanMarks(JSON.parse(JSON.stringify(marks)))), ["Weapon 1"]);
+});
+test("отметку можно отменить: возвращаются прошлая вещь и цифры", () => {
+  const one = mark({}, ring("A", 50, 10), [], P).marks, two = mark(one, ring("B", 50, 20), [], P).marks;
+  const r = mark(two, ring("C", 90, 30), [], P);
+  const numbers = { fire: 59, cold: 24, lightning: 41, chaos: 10 };
+  const after = swap(numbers, r.old, r.marks[r.place].item);
+  const u = unmark(r.marks, r.place);
+  assert.equal(mergeWorn([], u.marks).find((w) => w.place === r.place).name, r.old.name);
+  assert.deepEqual(swap(after, u.item, u.old), numbers);
+  assert.equal(unmark(u.marks, "Helmet"), null);
 });

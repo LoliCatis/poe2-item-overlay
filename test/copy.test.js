@@ -14,10 +14,11 @@ const { DEFAULT_PROFILE } = require("../src/build");
 const bow = fs.readFileSync(path.join(__dirname, "bow-ru.txt"), "utf8").replace(/\r?\n/g, "\r\n");
 
 // События: [через сколько мс, что стало в буфере]; null значит «занят».
-function fake(events, before = "старый текст") {
+function fake(events, before = "старый текст", active = true) {
   let ms = 0, pressed = false, presses = 0;
   const past = () => (pressed ? events.filter(([at]) => at <= ms) : []);
   return {
+    active: () => active,
     press: () => { pressed = true; presses++; }, presses: () => presses,
     stamp: () => 7 + past().filter((e) => !e[2]).length,
     hasText: () => { const e = past().at(-1); return e ? e[1] !== "" : !!before; },
@@ -32,8 +33,14 @@ test("буфер очищен раньше, чем записан текст", a
   assert.equal(r.reason, "item");
   assert.equal(r.text, bow);
 });
-test("буфер занят, текст появился без нового номера", async () => {
-  assert.equal((await run([[20, null], [300, bow, true]])).reason, "item");
+test("буфер занят: одно чтение, сами не повторяем", async () => {
+  const r = await run([[20, null], [300, bow, true]]);
+  assert.deepEqual([r.reason, r.log.reads], ["empty", 1]);
+});
+test("активно другое окно: Ctrl+C не нажимаем и буфер не читаем", async () => {
+  const f = fake([[20, bow]], "пароль", false);
+  const r = await copyItem(f);
+  assert.deepEqual([r.reason, r.text, r.log.reads, f.presses()], ["away", "", 0, 0]);
 });
 test("читаем один раз за нажатие", async () => {
   assert.equal((await run([[20, ""], [60, "x"], [100, bow]])).log.reads, 1);
@@ -54,12 +61,15 @@ test("русский лук со скриншота разбирается це�
 
 const sample = parseBuild(fs.readFileSync(path.join(__dirname, "pob-sample.xml"), "utf8"));
 test("пустой билд персонажем не считается, даже выбранный", () => {
-  const builds = { new: { ...sample, name: "Unnamed build", level: 1, worn: [], imported: false }, me: { ...sample, name: "me" } };
+  const builds = { new: { ...sample, name: "Unnamed build", level: 1, worn: [], imported: false }, me: { ...sample, name: "me", imported: true } };
   const list = [{ file: "new" }, { file: "me" }], read = (e) => builds[e.file];
   assert.equal(pickBuild(list, read).build.name, "me");
-  assert.deepEqual(pickBuild(list.slice(0, 1), read), { build: null, empty: "Unnamed build" });
-  assert.deepEqual(pickBuild(list, read, "new"), { build: null, empty: "Unnamed build" });
-  assert.deepEqual(pickBuild([], read), { build: null, empty: "" });
+  assert.deepEqual(pickBuild(list.slice(0, 1), read), { build: null, empty: "Unnamed build", foreign: "" });
+  assert.deepEqual(pickBuild(list, read, "new"), { build: null, empty: "Unnamed build", foreign: "" });
+  builds.guide = { ...sample, name: "guide", imported: false };
+  assert.deepEqual(pickBuild([{ file: "guide" }], read), { build: null, empty: "", foreign: "guide" });
+  assert.equal(pickBuild([{ file: "guide" }], read, "guide").build.name, "guide");
+  assert.deepEqual(pickBuild([], read), { build: null, empty: "", foreign: "" });
 });
 test("находим папку билдов переносного Path of Building", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "poe2-"));

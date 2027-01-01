@@ -117,7 +117,7 @@ const weightsFor = (slot, profile) => ({ ...resistWeights(profile), ...WEIGHTS[s
 const DEFAULT_PROFILE = {
   level: 66, str: 83, dex: 122, int: 58,
   fire: 59, cold: 24, lightning: 41, chaos: 10,
-  hotkey: "F4",
+  hotkey: "F4", wearKey: "F5",
 };
 
 module.exports = { GUIDE, WEIGHTS, weightsFor, DEFAULT_PROFILE };

@@ -29,7 +29,15 @@ function mark(marks, item, build, profile) {
   const worn = mergeWorn(build, marks);
   const place = worn.some((w) => sameItem(w, item)) ? null : placeFor(item, worn, profile);
   if (!place) return null;
-  return { place, old: at(worn, place) || null, marks: { ...marks, [place]: { item, over: print(at(build, place)) } } };
+  const old = at(worn, place) || null;
+  // Помним, что было, чтобы отметку можно было отменить. Глубже одного шага не храним.
+  const { back, ...prev } = marks[place] || {};
+  return { place, old, marks: { ...marks, [place]: { item, over: print(at(build, place)), back: { mark: prev.item ? prev : null, old } } } };
+}
+function unmark(marks, place) {
+  const { [place]: gone, ...rest } = marks;
+  if (!gone) return null;
+  return { item: gone.item, old: gone.back?.old || null, marks: gone.back?.mark ? { ...rest, [place]: gone.back.mark } : rest };
 }
 
 // Насколько смена вещи меняет сопротивления персонажа.
@@ -46,4 +54,4 @@ function cleanMarks(raw) {
     && (m.over === null || typeof m.over === "string")));
 }
 
-module.exports = { mergeWorn, mark, swap, cleanMarks, active };
+module.exports = { mergeWorn, mark, unmark, swap, cleanMarks, active };

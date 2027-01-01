@@ -58,7 +58,7 @@ summary{cursor:pointer;color:var(--dim)}details p{margin-top:6px}
 #why{margin-top:6px;color:#e6b94e}#why:empty{display:none}
 label{display:grid;gap:4px;color:var(--dim)}
 input,select{min-height:42px;padding:6px 10px;background:var(--ink);color:var(--bone);border:1px solid #6b563b;width:100%}
-.row{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:12px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:12px}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .check{display:flex;align-items:center;gap:10px;color:var(--bone)}
 .check input{width:20px;min-height:20px;accent-color:#e6b94e}
@@ -69,7 +69,7 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 </style>
 </head>
 <body>
-<header><div><h1 id="name"></h1><p id="from"></p></div><button class="btn" id="toggle" type="button"></button></header>
+<header><div><h1 id="name"></h1><p id="from"></p><p id="source"></p></div><button class="btn" id="toggle" type="button"></button></header>
 <main>
 <div>
 <div id="doll"></div>
@@ -83,7 +83,7 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 <h2>Покажи, что на тебе надето</h2>
 <ol style="margin:10px 0">
 <li>В игре наведи курсор на свою надетую вещь.</li>
-<li>Нажми <b class="key"></b> два раза. Вещь появится слева.</li>
+<li>Нажми <b class="key"></b>, и вещь появится слева.</li>
 <li>Повтори для остальных и впиши свои цифры внизу.</li>
 </ol>
 <details><summary>Или загрузить всё сразу из Path of Building</summary>
@@ -92,15 +92,17 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 </details>
 </div>
 <div class="row"><label>Билд из Path of Building<select id="pobFile"></select></label>
-<label>Клавиша в игре<select id="hotkey"></select></label></div>
+<label>Оценить<select id="hotkey"></select></label>
+<label>На мне<select id="wearKey"></select></label></div>
 <div class="buttons"><button class="btn" id="pick" type="button">Выбрать папку с билдами</button> <button class="btn" id="clear" type="button"></button></div>
 <label class="check"><input id="manual" type="checkbox">Вписать цифры вручную</label>
+<label class="check"><input id="saveUnknown" type="checkbox">Сохранять нераспознанные вещи в файл</label>
 <form id="form"><div class="grid" id="fields"></div><button class="btn">Сохранить цифры</button></form>
 <div id="state" role="status"></div>
 </div>
 </div>
 </main>
-<footer>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
+<footer>Это быстрая оценка по статам, а не расчёт урона персонажа. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
 <script src="icons.js"></script><script src="ui.js"></script><script src="settings.js"></script>
 </body>
 </html>

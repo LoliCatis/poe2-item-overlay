@@ -39,3 +39,8 @@ test("без билда есть лучшая, испорченный файл �
   assert.deepEqual(clean("x"), []);
   assert.equal(clean(JSON.parse(JSON.stringify(all(ring("A", 1, 1))))).length, 1);
 });
+test("неотмеченный слот не считаем пустым, пустой в билде считаем", () => {
+  const helmet = parseItem("Item Class: Helmets\nRarity: Rare\nHat\nHelm\n--------\nItem Level: 70\n--------\n+110 to maximum Life\n+35% to Cold Resistance");
+  assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn)), { Hat: "Лучшая" });
+  assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn, true)), { Hat: "Надень" });
+});

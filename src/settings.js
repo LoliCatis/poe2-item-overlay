@@ -86,7 +86,7 @@ function drawItem(c) {
     parts.push(verdict(open, ...extra), el("div", "name", `${PLACES[slot]}, ${open.name}`), statList(open.stats),
       el("div", "foot", `Нажми ${c.profile.hotkey} на другой вещи в игре, и она появится здесь для сравнения.`));
   }
-  if (!open.id && c.marked.includes(open.place)) parts.push(el("div", "foot", null, button("Это уже не на мне", () => window.api.unwear(open.place))));
+  if (!open.id && c.marked.includes(open.place)) parts.push(el("div", "foot", null, button("Отменить отметку", () => window.api.unwear(open.place))));
   $("item").replaceChildren(...parts);
   const list = $("item").querySelector(".list");
   if (list) list.scrollTop = scroll;
@@ -104,8 +104,12 @@ function draw(c) {
   if (!picked) settingsOpen = true;
 
   $("name").textContent = b ? b.name : "Мой персонаж";
-  $("from").textContent = [auto && b.className, `${c.now.level} уровень`,
-    b && `обновлён ${new Date(b.time).toLocaleString("ru", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`].filter(Boolean).join(", ");
+  const when = b && new Date(b.time).toLocaleString("ru", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  $("from").textContent = [auto && b.className, `${c.now.level} уровень`].filter(Boolean).join(", ");
+  $("source").textContent = [
+    auto ? `Цифры из Path of Building от ${when}` : "Цифры вписаны вручную",
+    b && (auto ? "" : `вещи из Path of Building от ${when}`), b?.setTitle && `комплект «${b.setTitle}»`,
+    c.marked.length && `отмечено в игре: ${c.marked.length}`].filter(Boolean).join(", ");
   $("toggle").hidden = !picked;
   $("toggle").textContent = settingsOpen ? "К вещам" : "Настройки";
 
@@ -124,17 +128,20 @@ function draw(c) {
   $("clear").hidden = !c.seen.length;
   $("clear").textContent = `Забыть просмотренные вещи (${c.seen.length})`;
   $("empty").hidden = !!b;
-  $("why").textContent = c.emptyBuild ? `В билде «${c.emptyBuild}» нет вещей, поэтому я его не беру.` : "";
-  for (const k of document.querySelectorAll(".key")) k.textContent = c.profile.hotkey;
+  $("why").textContent = c.foreignBuild ? `Билд «${c.foreignBuild}» не импортирован с персонажа. Если он твой, выбери его в списке ниже.` : c.emptyBuild ? `В билде «${c.emptyBuild}» нет вещей, поэтому я его не беру.` : "";
+  for (const k of document.querySelectorAll(".key")) k.textContent = c.profile.wearKey;
   $("folder").textContent = c.folder;
   // Форму не трогаем, пока в ней печатают.
   if (!$("form").contains(document.activeElement)) for (const id of Object.keys(FIELDS)) $(`f-${id}`).value = c.profile[id];
   $("manual").checked = c.profile.manual;
   $("manual").parentElement.hidden = !b;
   $("form").hidden = !!b && !c.profile.manual;
-  $("hotkey").replaceChildren(...c.hotkeys.map((k) => new Option(k, k)));
-  $("hotkey").value = c.profile.hotkey;
-  $("pobFile").replaceChildren(new Option(c.builds.length ? "Автоматически" : "Билдов пока нет", ""), ...c.builds.map((x) => new Option(x.name, x.file)));
+  for (const id of ["hotkey", "wearKey"]) {
+    $(id).replaceChildren(...c.hotkeys.map((k) => new Option(k, k)));
+    $(id).value = c.profile[id];
+  }
+  $("saveUnknown").checked = c.profile.saveUnknown;
+  $("pobFile").replaceChildren(new Option(c.builds.length ? "Свежий персонаж" : "Билдов пока нет", ""), ...c.builds.map((x) => new Option(x.name, x.file)));
   $("pobFile").value = c.builds.some((x) => x.file === c.profile.pobFile) ? c.profile.pobFile : "";
 }
 
@@ -143,7 +150,8 @@ async function save(change) {
   $("state").textContent = r.ok ? "Сохранено" : `Не сохранилось: ${r.error}. Перенеси папку туда, где есть право записи`;
 }
 $("toggle").addEventListener("click", () => { settingsOpen = !settingsOpen; $("state").textContent = ""; draw(last); });
-$("hotkey").addEventListener("change", (e) => save({ hotkey: e.target.value }));
+for (const id of ["hotkey", "wearKey"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+$("saveUnknown").addEventListener("change", (e) => save({ saveUnknown: e.target.checked }));
 $("pobFile").addEventListener("change", (e) => save({ pobFile: e.target.value }));
 $("manual").addEventListener("change", (e) => save({ manual: e.target.checked }));
 $("pick").addEventListener("click", () => window.api.folder());

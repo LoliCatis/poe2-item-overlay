@@ -75,7 +75,7 @@ function parseBuild(xml) {
       const weapon = s.name.match(/^Weapon \d(.*)$/);
       if (weapon && weapon[1] !== suffix) continue;
       const item = items[s.itemId];
-      if (item && item.slot) worn.push({ ...item, place: s.name });
+      if (item && item.slot) worn.push({ ...item, place: weapon ? s.name.slice(0, 8) : s.name });
     }
   }
   return {
@@ -84,6 +84,7 @@ function parseBuild(xml) {
     str: int("Str"), dex: int("Dex"), int: int("Int"),
     fire: resist("Fire"), cold: resist("Cold"), lightning: resist("Lightning"), chaos: resist("Chaos"),
     life: int("Life"), mana: int("Mana"), spirit: int("Spirit"), evade: int("EvadeChance"),
+    setTitle: sets.length > 1 ? set.title || `№ ${sets.indexOf(set) + 1}` : "",
     imported: !!(tags(xml, "Import")[0] || {}).lastCharacterHash,
     worn,
   };
@@ -134,7 +135,9 @@ function pickBuild(list, read, chosenFile) {
   const chosen = list.find((e) => e.file === chosenFile);
   const all = (chosen ? [chosen] : list).map(read).filter(Boolean);
   const full = all.filter((b) => b.worn.length);
-  return { build: full.find((b) => b.imported) || full[0] || null, empty: full.length ? "" : all[0]?.name || "" };
+  // Чужой гайд за персонажа не выдаём: такой билд берём, только если его выбрали руками.
+  const build = (chosen ? full : full.filter((b) => b.imported))[0] || null;
+  return { build, empty: full.length ? "" : all[0]?.name || "", foreign: build || !full.length ? "" : full[0].name };
 }
 
 module.exports = { parseBuild, parsePobItem, listBuilds, buildFolders, savePath, pickBuild };

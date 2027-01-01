@@ -162,7 +162,7 @@ function judge(item, profile, worn = []) {
     const d = r.score - cmp.before;
     compare = {
       verdict: d >= 3 ? "better" : d <= -3 ? "worse" : "same",
-      text: `${d >= 3 ? "Лучше надетой" : d <= -3 ? "Хуже надетой" : "Примерно как надетая"}: ${r.score} против ${cmp.before}`,
+      text: `${d >= 8 ? "Лучше надетой" : d >= 3 ? "Немного лучше надетой" : d <= -8 ? "Хуже надетой" : d <= -3 ? "Немного хуже надетой" : "Примерно как надетая"}: ${r.score} против ${cmp.before}`,
       name: cmp.name, lost: cmp.lost, resists: cmp.resists,
     };
     // У лука главное урон, поэтому при известном DPS сравниваем по нему.
