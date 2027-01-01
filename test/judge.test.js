@@ -41,7 +41,7 @@ test("числа внутри текста и отрицательные ста�
 test("не вещь и неподдерживаемый класс", () => {
   assert.equal(parseItem("пароль"), null);
   assert.ok(judge(null, P).error);
-  assert.ok(judge(parseItem("Item Class: Jewels\nRarity: Rare\nA\nRuby\n--------\nItem Level: 5"), P).error);
+  assert.ok(judge(parseItem("Item Class: Waystones\nRarity: Rare\nA\nWaystone\n--------\nItem Level: 5"), P).error);
 });
 test("каждый важный стат известен игре на обоих языках", () => {
   for (const lang of ["ru", "en"]) {

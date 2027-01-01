@@ -85,6 +85,8 @@ function exactLine(e, brief) {
   for (const w of e.warn || []) box.append(el("div", "warn", w));
   return box;
 }
+// Пора надевать: дальше игрок нажмёт F5.
+const puts = (r) => ["Надень", "Вставь"].includes(r.advice?.label);
 // Особые свойства надетой вещи пропадут вместе с ней. В точном расчёте это уже учтено.
 function specialLine(c) {
   return c.special?.length ? [el("div", "warn", `Особое свойство пропадёт: ${c.special.join("; ")}${c.exact ? " (в числах учтено)" : ""}`)] : [];

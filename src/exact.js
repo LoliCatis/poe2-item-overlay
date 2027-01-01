@@ -105,8 +105,8 @@ function warnings(was, now) {
 function readSwap(item, source, r) {
   if (r.error) return { error: r.error };
   const missed = [...source.missed, ...(r.unknown || [])];
-  const places = Object.entries(r.slots).map(([place, o]) => ({
-    place, broken: broken(o, r.base),
+  const places = Object.entries(Array.isArray(r.slots) ? {} : r.slots).map(([place, o]) => ({
+    place, broken: broken(o, r.base), ...(r.sockets ? { socket: r.sockets[place] } : {}),
     damage: pct(o.CombinedDPS, r.base.CombinedDPS),
     life: pct(o.TotalEHP, r.base.TotalEHP),
     was: numbers(r.base), now: numbers(o), warn: warnings(numbers(r.base), numbers(o)),
@@ -124,18 +124,23 @@ function talent(t, o, base, boss) {
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
   let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = 0, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null;
+  // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
-    const { item, place, list } = wanted, from = base, got = [];
-    wanted = null;
-    for (let i = 0; i < list.length; i += 10) {
-      const r = await c.ask({ cmd: "variants", slot: place, items: list.slice(i, i + 10) }, 20000);
-      if (base !== from || job) return;
-      if (r.error) { log({ engine: r.error }); upgrades.set(item, null); return changed(item); }
-      got.push(...r.list);
+    const w = wanted, from = base, done = () => { if (wanted === w) wanted = null; changed(w.item); };
+    const r = await c.ask({ cmd: "variants", slot: w.place, items: w.list.slice(w.got.length, w.got.length + 10) }, 20000);
+    if (base !== from || job) return;
+    if (r.error) { log({ engine: r.error }); upgrades.set(w.item, null); return done(); }
+    w.got.push(...r.list);
+    const self = w.got[0], against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP), speed: 0, broken: broken(o, b) });
+    if (self.bad) { upgrades.set(w.item, null); return done(); }
+    const found = results.get(w.item);
+    if (w.parts && !found?.parts && w.got.length > w.parts) {
+      if (found) found.parts = w.got.slice(1, w.parts + 1).map((o) => against(o, self));
+      changed(w.item);
     }
-    const self = got[0], against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP), speed: 0, broken: broken(o, b) });
-    upgrades.set(item, self.bad ? null : { self: against(self, base), list: got.slice(1).map((o) => against(o, self)) });
-    changed(item);
+    if (w.got.length < w.list.length) return;
+    upgrades.set(w.item, { self: against(self, base), list: w.got.slice(1 + w.parts).map((o) => against(o, self)) });
+    done();
   }
   // Порция талантов за раз: вещь, на которую нажали, ждёт не дольше неё.
   async function nextTalents() {
@@ -164,7 +169,7 @@ function createExact({ spawn, log, changed }) {
       while (job || (base && (items.some((s) => !results.has(s)) || wanted || treeWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map();
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null;
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -207,7 +212,7 @@ function createExact({ spawn, log, changed }) {
       run();
     },
     // list: варианты вещи, первым идёт она сама.
-    askUpgrade(item, place, list) { if (base && place && !upgrades.has(item) && wanted?.item !== item) { wanted = { item, place, list }; run(); } },
+    askUpgrade(item, place, list, parts = 0) { if (base && place && !upgrades.has(item) && wanted?.item !== item) { wanted = { item, place, list, parts, got: [] }; run(); } },
     upgrade: (item) => upgrades.get(item) || null,
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
     tree: () => (tree && (tree.error || !tree.rest.length) ? tree : null),

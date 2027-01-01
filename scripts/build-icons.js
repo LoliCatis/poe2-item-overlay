@@ -5,7 +5,7 @@ const path = require("path");
 const { icons } = JSON.parse(fs.readFileSync(process.argv[2] || require.resolve("@iconify-json/game-icons/icons.json"), "utf8"));
 const NAMES = {
   bow: "pocket-bow", quiver: "quiver", helmet: "visored-helm", body_armour: "leather-armor", gloves: "gauntlet", boots: "leather-boot",
-  ring: "power-ring", amulet: "gem-pendant", belt: "belt",
+  ring: "power-ring", amulet: "gem-pendant", belt: "belt", jewel: "cut-diamond",
   life: "hearts", mana: "water-drop", spirit: "spark-spirit", fire: "flame", cold: "snowflake-2", lightning: "focused-lightning", chaos: "death-skull",
   all: "triquetra", evasion: "dodging", armour: "shield", es: "energy-shield", speed: "quick-slash", physical: "crossed-swords", arrow: "heavy-arrow",
   accuracy: "bullseye", move: "run", rarity: "gems", str: "biceps", dex: "feather", int: "brain", stun: "shield-impact", flask: "potion-ball",

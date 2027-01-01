@@ -13,6 +13,7 @@ const CLASSES = {
   "Helmets": "helmet", "Шлемы": "helmet",
   "Gloves": "gloves", "Перчатки": "gloves",
   "Boots": "boots", "Обувь": "boots",
+  "Jewels": "jewel", "Самоцветы": "jewel",
 };
 const RARITY = {
   Normal: "normal", Magic: "magic", Rare: "rare", Unique: "unique",
@@ -50,9 +51,17 @@ function russian(ref, values) {
 }
 
 function slotOf(itemClass, base) {
-  const key = BASES[base] ? base : BASE_NAMES.find((b) => base.includes(b));
-  return CLASSES[itemClass] || (key && BASES[key]) || null;
+  const key = BASES[base] ? base : BASE_NAMES.find((b) => BASES[b] !== "jewel" && base.includes(b));
+  return CLASSES[itemClass] || (key && BASES[key]) || (/jewel|самоцвет/i.test(itemClass) ? "jewel" : null);
 }
+// Основа самоцвета по-английски. У волшебных она внутри имени и с маленькой буквы.
+const JEWELS = { "вневременной самоцвет": "Timeless Jewel", "утерянный рубин": "Time-Lost Ruby", "утерянный изумруд": "Time-Lost Emerald", "утерянный сапфир": "Time-Lost Sapphire", "утерянный алмаз": "Time-Lost Diamond",
+  "рубин": "Ruby", "изумруд": "Emerald", "сапфир": "Sapphire", "алмаз": "Diamond" };
+function jewelBase(name) {
+  const low = name.toLowerCase();
+  return (Object.entries(JEWELS).find(([ru, en]) => low.includes(ru) || low.includes(en.toLowerCase())) || [])[1] || null;
+}
+const RADIUS = [[/^(Very Large|Очень больш)/i, "Very Large"], [/^(Small|Мал)/i, "Small"], [/^(Medium|Средн)/i, "Medium"], [/^(Large|Больш)/i, "Large"]];
 
 // В начале бывает метка кодировки или пустая строка, \s убирает и то и другое.
 const isItem = (text) => /^\s*(Item Class|Класс предмета):\s/.test(text);
@@ -147,6 +156,8 @@ function parseItem(text) {
         else item.props[key] = num(prop[2]);
         continue;
       }
+      const radius = slot === "jewel" && !inMod && line.match(/^(?:Radius|Радиус): (.+)$/);
+      if (radius) { item.props.radius = (RADIUS.find(([re]) => re.test(radius[1])) || [])[1]; continue; }
       if (/^\{.+\}$/.test(line)) {
         inMod = true;
         // Занятые места считаем по заголовкам игры: одно свойство бывает в две строки.
@@ -168,4 +179,4 @@ function parseItem(text) {
   return item;
 }
 
-module.exports = { isItem, looksLikeItem, parseItem, matchLine, takeMod, slotOf, russian, RARITY };
+module.exports = { jewelBase, isItem, looksLikeItem, parseItem, matchLine, takeMod, slotOf, russian, RARITY };

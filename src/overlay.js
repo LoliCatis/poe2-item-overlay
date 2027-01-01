@@ -9,6 +9,7 @@ function source(r) {
 function compareBlock(c = {}) {
   const box = el("div", `cmp ${c.verdict || ""}`);
   if (c.other) box.append(el("div", "which", `Вместо «${c.name}»`));
+  if (c.where) box.append(el("div", "which", c.where));
   if (c.exact) box.append(exactLine(c.exact, c.brief || c.second));
   else if (c.text && !(c.other && c.text.startsWith("Надето"))) box.append(el("b", "", c.text));
   if (c.resists?.length && !c.second) {
@@ -21,7 +22,7 @@ function compareBlock(c = {}) {
 }
 function foot(r, brief) {
   const key = (k, text) => (k ? [el("span", "key", null, el("kbd", "", k), text)] : []);
-  return el("div", "ask", null, ...key(r.advice?.label === "Надень" || r.worn ? "" : r.wearKey, "уже на мне"), ...(r.worn ? [] : key(r.viewKey, brief ? "подробнее" : "короче")),
+  return el("div", "ask", null, ...key(puts(r) || r.worn ? "" : r.wearKey, r.slot === "jewel" ? "уже вставлен" : "уже на мне"), ...(r.worn ? [] : key(r.viewKey, brief ? "подробнее" : "короче")),
     ...((brief && !r.exact?.busy) || r.worn ? [] : [el("small", "", source(r))]),
     ...(r.stage ? [el("small", "", `Билд: ${r.stage.toLowerCase()}`)] : []),
     ...(r.fresh ? [el("small", r.fresh.old ? "old" : "", r.fresh.text)] : []));
@@ -32,11 +33,11 @@ function draw(r) {
   const brief = r.brief && !r.worn;
   card.append(verdict(r));
   if (r.worn) {
-    const title = r.worn !== "new" ? "Она уже отмечена надетой" : r.both ? `Понял, надеты оба: и «${r.both}»` : `Запомнил: она на тебе${r.instead ? ` вместо «${r.instead}»` : ""}`;
+    const title = r.worn !== "new" ? "Она уже отмечена надетой" : r.both ? `Понял, надеты оба: и «${r.both}»` : r.slot === "jewel" ? "Запомнил: он вставлен" : `Запомнил: она на тебе${r.instead ? ` вместо «${r.instead}»` : ""}`;
     const hint = r.worn === "new" && !r.both && r.left && r.instead ? `Снял «${r.left}»? Нажми ${r.wearKey} и на «${r.instead}»` : "Отменить можно в окне «Мой персонаж»";
     card.append(el("div", "onme", null, el("b", "", title), el("span", "", hint)));
   }
-  if (!r.worn && r.advice?.label === "Надень" && r.wearKey) card.append(el("div", "need", null, el("kbd", "", r.wearKey), el("span", "", "Надел? Нажми на этой вещи, и я запомню")));
+  if (!r.worn && puts(r) && r.wearKey) card.append(el("div", "need", null, el("kbd", "", r.wearKey), el("span", "", r.slot === "jewel" ? "Вставил? Нажми на нём в гнезде, и я запомню" : "Надел? Нажми на этой вещи, и я запомню")));
   if (r.potential && !r.worn) card.append(el("div", `hope ${r.potential.tone}`, null, el("b", "", r.potential.label), el("span", "", r.potential.why)));
   if (r.need && !r.worn && r.advice?.why !== r.need.toLowerCase()) card.append(el("div", "need", null, icon("lock"), el("span", "", r.need)));
   if (!r.worn && r.compare) card.append(compareBlock({ ...r.compare, brief }));

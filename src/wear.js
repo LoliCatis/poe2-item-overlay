@@ -7,6 +7,7 @@ const PLACES = {
   boots: ["Boots"], amulet: ["Amulet"], belt: ["Belt"], ring: ["Ring 1", "Ring 2"],
 };
 const PAIR = { "Ring 1": "Ring 2", "Ring 2": "Ring 1" };
+const fits = (item, place) => (item.slot === "jewel" ? /^Jewel \d+$/.test(place || "") : !!PLACES[item.slot]?.includes(place));
 const print = (item) => (item ? JSON.stringify([item.name, item.mods.map((m) => [m.ref, m.value])]) : null);
 const at = (worn, place) => worn.find((w) => w.place === place);
 
@@ -50,7 +51,7 @@ function mark(marks, item, build, profile, want = null, time = Date.now()) {
     const moved = mark(unmark(marks, hit[0]).marks, hit[1].item, build, profile, PAIR[hit[0]], time);
     if (moved) return { ...moved, both: hit[1].item };
   }
-  const place = worn.some((w) => sameItem(w, item)) ? null : PLACES[item.slot]?.includes(want) ? want : placeFor(item, worn, profile);
+  const place = worn.some((w) => sameItem(w, item)) ? null : fits(item, want) ? want : placeFor(item, worn, profile);
   if (!place) return null;
   const old = at(worn, place) || null;
   // Помним, что было, чтобы отметку можно было отменить. Глубже одного шага не храним.
@@ -72,7 +73,7 @@ function swap(numbers, old, item) {
 function cleanMarks(raw) {
   const ok = new Set(Object.values(PLACES).flat());
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  return Object.fromEntries(Object.entries(raw).filter(([place, m]) => ok.has(place) && m?.item && PLACES[m.item.slot]?.includes(place)
+  return Object.fromEntries(Object.entries(raw).filter(([place, m]) => (ok.has(place) || /^Jewel \d+$/.test(place)) && m?.item && fits(m.item, place)
     && typeof m.item.name === "string" && Array.isArray(m.item.mods) && Array.isArray(m.item.unknown) && m.item.props && m.item.requires
     && (m.over === null || typeof m.over === "string")));
 }

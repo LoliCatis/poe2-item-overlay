@@ -201,6 +201,14 @@ function setMarks(next, numbers) {
 // Отмечаем вещь надетой. Цифры, вписанные руками, меняем только если знаем, какую вещь она сменила.
 // Место берём то же, что показала карточка: быстрая оценка и точный расчёт могут назвать разные кольца.
 function wear(item, place = null) {
+  // Точный расчёт хранится у той записи, которую считали, а F5 читает вещь заново.
+  item = seen.find((s) => sameItem(s.item, item))?.item || item;
+  if (item.slot === "jewel" && !worn().some((w) => sameItem(w, item))) {
+    const r = rank([{ id: 1, item }], current(), named(worn()), !!build, exact.get)[0];
+    if (!r?.compare?.exact && !r?.noSocket) return { why: "Сначала нажми " + profile.hotkey + " на этом самоцвете и дождись расчёта, тогда я пойму, в каком он гнезде" };
+    if (r.noSocket || r.compare.points) return { why: "В Path of Building нет открытого гнезда под него. Импортируй персонажа ещё раз, и я его увижу" };
+    place ||= r.compare.place;
+  }
   const now = worn(), busyBoth = (PLACES[item.slot] || []).every((p) => now.some((w) => w.place === p));
   const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, !!build, exact.get)[0]?.compare?.place : null;
   const r = mark(marks, item, build?.worn || [], current(), place || shown);
@@ -324,9 +332,10 @@ function draw(item) {
 // Строка о том, стоит ли вкладываться. Точные числа приходят чуть позже и обновляют карточку.
 function upgrade(item, r, place) {
   const p = current(), o = options(item, p), sure = exact.get(item);
-  if (o && !o.stop && place && sure?.exact && !sure.missed.length) {
+  const jewel = item.slot === "jewel";
+  if ((jewel || (o && !o.stop)) && place && sure?.exact && !sure.missed.length) {
     const list = variants(item, o);
-    if (list) exact.askUpgrade(item, place, list);
+    if (list) exact.askUpgrade(item, place, list, jewel ? item.mods.length : 0);
   }
   return potential(item, r, p, exact.upgrade(item));
 }
@@ -346,6 +355,7 @@ function wearItem(item) {
   const result = judge(item, current(), named(worn()));
   if (result.error) return show(result);
   const before = named(worn()), done = wear(item);
+  if (done?.why) return show({ error: done.why });
   // Имя снятой вещи русское, если её уже видели в игре.
   const gone = done && !done.both && before.find((w) => w.place === done.place);
   show({ ...judge(item, current(), named(worn())), wearKey: profile.wearKey, worn: done ? "new" : "already", both: done?.both?.name, instead: gone?.name,

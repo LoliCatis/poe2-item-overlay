@@ -4,7 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const BOWS = require("./data/bows.json");
-const { takeMod, slotOf, RARITY } = require("./item");
+const { takeMod, slotOf, jewelBase, RARITY } = require("./item");
 
 const BOW_NAMES = Object.keys(BOWS).sort((a, b) => b.length - a.length);
 
@@ -106,8 +106,14 @@ function parseBuild(xml) {
       const weapon = s.name.match(/^Weapon \d(.*)$/);
       if (weapon && weapon[1] !== suffix) continue;
       const item = items[s.itemId];
-      if (item && item.slot) worn.push({ ...item, place: weapon ? s.name.slice(0, 8) : s.name });
+      if (item && item.slot && item.slot !== "jewel") worn.push({ ...item, place: weapon ? s.name.slice(0, 8) : s.name });
     }
+  }
+  // Самоцветы PoB хранит не с вещами, а в самом дереве.
+  const trees = [...xml.matchAll(/<Spec\b[^>]*>([\s\S]*?)<\/Spec>/g)].map((m) => m[1]);
+  for (const s of tags(trees[(parseInt((tags(xml, "Tree")[0] || {}).activeSpec, 10) || 1) - 1] || "", "Socket")) {
+    const item = items[s.itemId];
+    if (item && jewelBase(item.base || item.name)) worn.push({ ...item, slot: "jewel", place: `Jewel ${s.nodeId}` });
   }
   return {
     level: parseInt(build.level, 10) || null,

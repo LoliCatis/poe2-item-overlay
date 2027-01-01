@@ -1,7 +1,7 @@
 "use strict";
 const TIERS = require("./data/tiers.json");
 const { weightsFor } = require("./build");
-const { russian } = require("./item");
+const { russian, jewelBase } = require("./item");
 
 const GRADES = ["trash", "mid", "good", "top"];
 const STAT_LABEL = { top: "Отлично", good: "Хорошо", mid: "Так себе", trash: "Говно", unknown: "Не распознал" };
@@ -12,7 +12,7 @@ const ITEM_LABEL = { top: "Топ", good: "Хорошая вещь", mid: "Ср�
 const armourType = ({ armour, evasion, es }) =>
   [armour && "str", evasion && "dex", es && "int"].filter(Boolean).join("_") || "dex";
 
-const slotKey = (item) => (TIERS.slots[item.slot] ? item.slot : `${item.slot}:${armourType(item.props)}`);
+const slotKey = (item) => (item.slot === "jewel" ? `jewel:${jewelBase(item.base || item.name)}` : TIERS.slots[item.slot] ? item.slot : `${item.slot}:${armourType(item.props)}`);
 
 // Лучшее значение стата на такой вещи среди тиров, открытых к уровню персонажа.
 function best(table, ref, level) {
@@ -35,7 +35,7 @@ function gradeStat(weight, quality) {
 }
 
 // Особое свойство не выпадает на обычных вещах: его не вернуть другой находкой.
-const COMMON_REFS = new Set(Object.values(TIERS.slots).flatMap((t) => Object.keys(t).flatMap((k) => k.split(" + "))));
+const COMMON_REFS = new Set(Object.entries(TIERS.slots).filter(([slot]) => !slot.startsWith("jewel")).flatMap(([, t]) => Object.keys(t).flatMap((k) => k.split(" + "))));
 const special = (w, sums) => (w.rarity !== "unique" ? [] : [...sumMods(w.mods).values()].filter((s) => !COMMON_REFS.has(s.ref) && !sums.has(s.ref)))
   .map((s) => russian(s.ref, s.values));
 
@@ -169,6 +169,12 @@ function judge(item, profile, worn = []) {
 
   const sums = sumMods(item.mods);
   const mine = worn.some((w) => sameItem(w, item));
+  // Весов для самоцветов нет, их судит только движок, см. jewel.js.
+  if (item.slot === "jewel") {
+    return { name: item.name, base: item.base, slot: "jewel", rarity: item.rarity, dps: "", dpsValue: 0, need: "", score: null, grade: "unknown", label: "Самоцвет", compare: mine ? { verdict: "same", text: "Это сейчас на тебе" } : null,
+      notes: item.rarity === "unique" ? ["Уникальный самоцвет: особые свойства могли посчитаться не полностью"] : [],
+      stats: [...item.mods, ...item.unknown.map((text) => ({ text }))].map((m) => ({ text: m.text, ref: m.ref, grade: "unknown", label: m.ref ? "" : STAT_LABEL.unknown, weight: 0 })) };
+  }
   const options = mine ? [] : versus(item, sums, profile, worn);
   const cmp = options[0];
   const r = cmp?.now || rate(item, sums, mine ? without(sums, profile) : profile);

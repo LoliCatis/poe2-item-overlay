@@ -2,6 +2,7 @@
 // Переводит разобранную вещь на английский в том виде, который понимает Path of Building.
 const LINES = require("./data/lines.json");
 const NAMES = require("./data/names.json");
+const { jewelBase } = require("./item");
 const LONGEST = Object.keys(NAMES).sort((a, b) => b.length - a.length);
 
 // Английские строки стата: прямые и с обратным знаком («increased» и «reduced»).
@@ -30,12 +31,19 @@ const english = (name) => NAMES[name] || (/[а-я]/i.test(name) ? NAMES[LONGEST.
 
 // null: основу или свойство перевести не смогли, точный расчёт по такой вещи был бы враньём.
 function toEnglish(item) {
-  const base = english(item.base || item.name);
+  const jewel = item.slot === "jewel", base = jewel ? jewelBase(item.base || item.name) : english(item.base || item.name);
   if (!base || !RARITY[item.rarity]) return null;
   const named = item.rarity === "rare" || item.rarity === "unique";
   const head = [`Rarity: ${RARITY[item.rarity]}`, ...(named ? [english(item.name) || "Item"] : []), base, "--------"];
   head.push(`Item Level: ${item.props.ilvl || 1}`, "--------");
-  return { head, mods: item.mods.map((m) => lines(m).map((l) => l.replace(/\n/g, " "))), missed: [...item.unknown], ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
+  const missed = [...item.unknown];
+  if (jewel) {
+    if (item.props.radius) head.push(`Radius: ${item.props.radius}`);
+    else if (base.startsWith("Time-Lost")) missed.push("Радиус");
+    // Эти два перестраивают само дерево, заменой вещи их не посчитать.
+    if (base === "Timeless Jewel" || named && english(item.name) === "From Nothing") missed.push("меняет таланты дерева");
+  }
+  return { head, mods: item.mods.map((m) => lines(m).map((l) => l.replace(/\n/g, " "))), missed, ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
 }
 
 module.exports = { toEnglish, lines: (m) => lines(m).map((l) => l.replace(/\n/g, " ")) };

@@ -243,24 +243,56 @@ function commands.load(q)
 	enemies = { usual = against("None"), boss = boss }
 	return { base = pick(enemies.usual.base), boss = enemies.boss.base.CombinedDPS, skill = skill, skills = names, unknown = unknown }
 end
+-- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
+local REACH = 7
+local function pathOf(slot)
+	local node = build.spec.nodes[tonumber(slot:match("^Jewel (%d+)$"))]
+	if not node or node.alloc then return end
+	local set = { [node] = true }
+	for _, n in pairs(node.path or {}) do set[n] = true end
+	return set
+end
+local function nearest(node)
+	local best, far = nil, nil
+	for _, n in pairs(build.spec.nodes) do
+		if n.type == "Notable" and not n.ascendancyName and n.x and node.x then
+			local d = (n.x - node.x) ^ 2 + (n.y - node.y) ^ 2
+			if not far or d < far or (d == far and n.id < best.id) then best, far = n, d end
+		end
+	end
+	return best and { id = best.id, name = best.dn }
+end
+local function socketsFor(item)
+	local out, slots = {}, {}
+	for id, slot in pairs(build.itemsTab.sockets) do
+		local node = build.spec.nodes[id]
+		if node and (node.alloc or (node.path and node.pathDist and node.pathDist <= REACH and not node.ascendancyName and not node.sinister))
+			and build.itemsTab:IsItemValidForSlot(item, slot.slotName) then
+			local old = build.itemsTab.items[slot.selItemId]
+			slots[#slots + 1] = slot.slotName
+			out[slot.slotName] = { points = node.alloc and 0 or node.pathDist, near = nearest(node), has = node.alloc and old and old.name or nil }
+		end
+	end
+	return slots, out
+end
 function commands.swap(q)
 	local item, unknown = makeItem(q.item)
-	local out = {}
+	local out, sockets = {}, nil
+	if not q.slots then q.slots, sockets = socketsFor(item) end
 	enter(enemies.boss)
 	local bosses = {}
-	for _, slot in ipairs(q.slots) do bosses[slot] = enemies.boss.calc({ repSlotName = slot, repItem = item }, nil, nil, true).CombinedDPS end
+	for _, slot in ipairs(q.slots) do bosses[slot] = enemies.boss.calc({ repSlotName = slot, repItem = item, addNodes = pathOf(slot) }, nil, nil, true).CombinedDPS end
 	enter(enemies.usual)
 	for _, slot in ipairs(q.slots) do
-		out[slot] = pick(enemies.usual.calc({ repSlotName = slot, repItem = item }))
+		out[slot] = pick(enemies.usual.calc({ repSlotName = slot, repItem = item, addNodes = pathOf(slot) }))
 		out[slot].BossDPS = bosses[slot]
 	end
 	local base = pick(enemies.usual.base)
 	base.BossDPS = enemies.boss.base.CombinedDPS
-	return { base = base, slots = out, own = own(item), unknown = unknown }
+	return { base = base, slots = out, sockets = sockets, own = own(item), unknown = unknown }
 end
 
 -- Дерево. Крупные таланты рядом с взятыми и сами взятые. Считаем их потом порциями, чтобы не задерживать вещи.
-local REACH = 7
 local function about(node)
 	return { id = node.id, name = node.dn, text = node.sd, odd = (node.unknown or node.extra) and true or nil }
 end
@@ -316,7 +348,7 @@ function commands.variants(q)
 	enter(enemies.usual)
 	for i, source in ipairs(q.items) do
 		local item, unknown = makeItem(source)
-		out[i] = #unknown == 0 and pick(enemies.usual.calc({ repSlotName = q.slot, repItem = item })) or { bad = true }
+		out[i] = #unknown == 0 and pick(enemies.usual.calc({ repSlotName = q.slot, repItem = item, addNodes = pathOf(q.slot) })) or { bad = true }
 	end
 	return { list = out }
 end

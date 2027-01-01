@@ -1,12 +1,12 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const FIELDS = { level: "Уровень", str: "Сила", dex: "Ловкость", int: "Интеллект", fire: "Огонь, %", cold: "Холод, %", lightning: "Молния, %", chaos: "Хаос, %" };
-const PLACES = { bow: "Лук", quiver: "Колчан", body_armour: "Нагрудник", helmet: "Шлем", gloves: "Перчатки", boots: "Сапоги", amulet: "Амулет", ring: "Кольцо", belt: "Пояс" };
+const PLACES = { bow: "Лук", quiver: "Колчан", body_armour: "Нагрудник", helmet: "Шлем", gloves: "Перчатки", boots: "Сапоги", amulet: "Амулет", ring: "Кольцо", belt: "Пояс", jewel: "Самоцветы" };
 // Ячейка -> [что лежит, место в файле PoB]
 const CELLS = {
   bow: ["bow"], helmet: ["helmet"], amulet: ["amulet"], quiver: ["quiver"],
   r1: ["ring", "Ring 1"], body: ["body_armour"], r2: ["ring", "Ring 2"], r3: ["ring", "Ring 3"],
-  gloves: ["gloves"], belt: ["belt"], boots: ["boots"],
+  gloves: ["gloves"], belt: ["belt"], boots: ["boots"], jewel: ["jewel"],
 };
 let last = null, picked = null, pickedId = null, settingsOpen = false, treeOpen = false;
 
@@ -24,10 +24,11 @@ function drawDoll(c) {
     const w = c.worn.find((x) => x.slot === slot && (!place || x.place === place));
     if (cell === "r3" && !w) return "";
     const mine = c.seen.filter((s) => s.slot === slot);
-    const up = mine.some((s) => s.advice.label === "Надень");
+    const up = mine.some(puts);
     const live = w || mine.length;
     const b = el(live ? "button" : "div", `cell ${w ? `has ${w.grade}` : live ? "has unknown" : ""}`, null, icon(slot), w ? pips(w.grade) : el("span", "", PLACES[slot]));
-    if (up) b.append(el("span", "up", "есть лучше"));
+    if (slot === "jewel" && w) b.append(el("span", "", `вставлено: ${c.worn.filter((x) => x.slot === slot).length}`));
+    if (up) b.append(el("span", "up", slot === "jewel" ? "есть что вставить" : "есть лучше"));
     b.style.gridArea = cell;
     b.dataset.place = cell;
     if (live) {
@@ -46,7 +47,7 @@ const cellOf = (c, slot) => Object.keys(CELLS).find((k) => CELLS[k][0] === slot 
 // В слоте сразу открываем то, что стоит надеть, а если такого нет, надетое.
 function choose(cell, id) {
   picked = cell;
-  pickedId = id ?? last?.seen.find((s) => s.slot === CELLS[cell][0] && s.advice.label === "Надень")?.id ?? null;
+  pickedId = id ?? last?.seen.find((s) => s.slot === CELLS[cell][0] && puts(s))?.id ?? null;
 }
 function button(text, onClick) {
   const b = el("button", "btn", text);
@@ -78,7 +79,9 @@ function drawItem(c) {
   if (!picked) return;
   const slot = CELLS[picked][0], w = wornIn(c, picked), seen = c.seen.filter((s) => s.slot === slot);
   const cand = seen.find((s) => s.id === pickedId);
-  const open = cand || w || seen[0];
+  // Самоцветов вставлено несколько, а ячейка одна: выбранный помним по гнезду.
+  const gems = slot === "jewel" ? c.worn.filter((x) => x.slot === slot) : [];
+  const open = cand || gems.find((x) => x.place === pickedId) || w || seen[0];
   const scroll = $("item").querySelector(".list")?.scrollTop || 0;
   const row = (x, mark, tone, why, onPick) => {
     const b = el("button", `row-item ${tone}`, null, el("span", "", x.name, el("small", "", why)), el("b", "", mark));
@@ -91,6 +94,7 @@ function drawItem(c) {
   // Надетые стоят между теми, что лучше, и остальными.
   const at = rows.filter(([o]) => o < 1).length;
   const worn = Object.keys(CELLS).filter((k) => CELLS[k][0] === slot && wornIn(c, k)).map((k) => [0, row(wornIn(c, k), "Надето", "worn", wornIn(c, k).label.toLowerCase(), () => { picked = k; pickedId = null; })]);
+  if (gems.length) worn.splice(0, worn.length, ...gems.map((x) => [0, row(x, "Вставлен", "worn", "", () => { pickedId = x.place; })]));
   rows.splice(at, 0, ...worn);
 
   const extra = [];
@@ -99,6 +103,7 @@ function drawItem(c) {
   for (const v of [open.compare, open.compare?.other]) {
     if (!v || !(v.exact || v.special?.length)) continue;
     if (open.compare.other) extra.push(el("div", "instead", `Вместо «${v.name}»`));
+    if (v.where) extra.push(el("div", "instead", v.where));
     if (v.exact) extra.push(exactLine(v.exact));
     extra.push(...specialLine(v));
   }
@@ -110,7 +115,7 @@ function drawItem(c) {
     const hands = ["Ring 1", "Ring 2"].map((p) => c.worn.find((x) => x.place === p));
     const put = (place) => () => { pickedId = null; window.api.wear(open.id, place); };
     const two = slot === "ring" && hands.every(Boolean);
-    if (open.id) title.append(...(two ? [] : [button("Надел, это на мне", put())]), button("Убрать", () => { pickedId = null; window.api.forget(open.id); }));
+    if (open.id) title.append(...(two || (slot === "jewel" && (!open.compare?.place || open.compare.points)) ? [] : [button(slot === "jewel" ? "Вставил" : "Надел, это на мне", put(slot === "jewel" ? open.compare?.place : undefined))]), button("Убрать", () => { pickedId = null; window.api.forget(open.id); }));
     parts.push(title, el("div", "list", null, ...rows.map((r) => r[1])), ...(open.id && two ? [el("div", "hands", null, el("span", "", "Надел? Какое кольцо снял:"), ...hands.map((h) => button(h.name, put(h.place))))] : []), verdict(open, ...extra), ...hope(open), statList(open.stats));
   } else {
     parts.push(verdict(open, ...extra), el("div", "name", `${PLACES[slot]}, ${open.name}`), statList(open.stats),
@@ -153,7 +158,7 @@ function draw(c) {
   const b = c.build, auto = b && !c.profile.manual;
   if (fresh) { choose(cellOf(c, fresh.slot), fresh.id); settingsOpen = treeOpen = false; }
   if (!picked || !(wornIn(c, picked) || c.seen.some((s) => s.slot === CELLS[picked][0]))) {
-    const first = c.seen.find((s) => s.advice.label === "Надень") || c.worn[0] || c.seen[0];
+    const first = c.seen.find(puts) || c.worn[0] || c.seen[0];
     picked = null;
     if (first) choose(c.worn.includes(first) ? Object.keys(CELLS).find((k) => wornIn(c, k) === first) : cellOf(c, first.slot));
   }

@@ -5,9 +5,10 @@ const { takeMod } = require("./item");
 
 const { weigh, gain } = require("./exact");
 const { STAGES, ready } = require("./build");
+const { applyJewel, adviseJewel } = require("./jewel");
 
 const LIMIT = 200;
-const TONE = { "Надень": "top", "Лучшая": "good", "Норм": "mid", "Придержи": "mid", "На потом": "good", "Реши сам": "unknown", "Пока не сравнить": "unknown", "Не нужна": "trash", "Не надевай": "trash" };
+const TONE = { "Надень": "top", "Лучшая": "good", "Норм": "mid", "Придержи": "mid", "На потом": "good", "Реши сам": "unknown", "Пока не сравнить": "unknown", "Не нужна": "trash", "Не надевай": "trash", "Вставь": "top", "Не вставляй": "trash", "Не нужен": "trash" };
 
 // Редкую вещь узнаём по имени: после перековки это она же, старая запись не нужна.
 const again = (a, b) => (a.rarity === "rare" && b.rarity === "rare" ? a.slot === b.slot && a.name === b.name && a.base === b.base : sameItem(a, b));
@@ -43,6 +44,7 @@ const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, M
 
 // Ставит рядом со сравнением точные числа. Выгоднее то место, где замена даёт больше.
 function applyExact(r, exact, item, focus) {
+  if (item.slot === "jewel") return applyJewel(r, exact, item, focus);
   if (!r.compare || !exact) return r;
   const bad = exact.error || exact.missed.length || !exact.exact;
   const note = bad && !item.v ? "Запись старая: нажми на вещь ещё раз, и посчитаю точно" : exact.error ? "Точно посчитать не вышло" : exact.missed.length ? `Точно не посчитать, не понял свойство: ${exact.missed[0]}`
@@ -127,7 +129,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null) {
     const bestSure = sure.filter((x) => !x.r.need && weigh(x.r.compare.exact, profile.focus) === "better").sort((a, b) => gain(b.r.compare.exact, profile.focus) - gain(a.r.compare.exact, profile.focus))[0];
     const keep = keepForLater(list, profile, worn);
     return list.map((x) => {
-      let [advice, why] = x.r.compare?.exact ? adviseExact(x, bestSure, profile.focus) : advise(x, bestSure || best, full);
+      let [advice, why] = x.item.slot === "jewel" ? adviseJewel(x, list, profile.focus) : x.r.compare?.exact ? adviseExact(x, bestSure, profile.focus) : advise(x, bestSure || best, full);
       if (x.id === keep && ["Не нужна", "Норм"].includes(advice)) [advice, why] = ["На потом", `пригодится: ${STAGES.farmer.name.toLowerCase()}`];
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Реши сам", "Пока не сравнить"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;

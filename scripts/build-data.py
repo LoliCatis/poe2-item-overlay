@@ -28,7 +28,9 @@ for slot in ("body_armour", "helmet", "gloves", "boots"):
         SLOTS[f"{slot}:{a}"] = [slot, f"{a}_armour", "armour"]
 
 CATEGORY = {"Bow": "bow", "Quiver": "quiver", "Ring": "ring", "Amulet": "amulet", "Belt": "belt",
-            "Body Armour": "body_armour", "Helmet": "helmet", "Gloves": "gloves", "Boots": "boots"}
+            "Body Armour": "body_armour", "Helmet": "helmet", "Gloves": "gloves", "Boots": "boots", "Jewel": "jewel"}
+# Самоцветы: своя область свойств и метки у каждой основы. Утерянные и вневременной пропускаем: их свойства на вещи написаны иначе.
+JEWELS = {"Ruby": ["strjewel"], "Emerald": ["dexjewel"], "Sapphire": ["intjewel"], "Diamond": ["strjewel", "dexjewel", "intjewel"]}
 
 
 def rows(lang, name):
@@ -91,12 +93,13 @@ def refs_of(text):
 mods = json.load(open(mods_path, encoding="utf-8"))
 tiers, skipped = {}, set()
 for mod in mods.values():
-    if mod["domain"] != "item" or mod["generation_type"] not in ("prefix", "suffix") or not mod["text"]:
+    if mod["domain"] not in ("item", "misc") or mod["generation_type"] not in ("prefix", "suffix") or not mod["text"]:
         continue
     if mod["is_essence_only"]:
         continue
     slots = []
-    for slot, tags in SLOTS.items():
+    places = SLOTS if mod["domain"] == "item" else {f"jewel:{n}": t for n, t in JEWELS.items()}
+    for slot, tags in places.items():
         weight = next((w["weight"] for w in mod["spawn_weights"] if w["tag"] in tags or w["tag"] == "default"), 0)
         if weight > 0:
             slots.append(slot)
