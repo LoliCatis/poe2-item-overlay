@@ -8,6 +8,7 @@ const { weightsFor } = require("./build");
 const { toEnglish, lines } = require("./english");
 const { gain, weigh } = require("./exact");
 const { russian } = require("./item");
+const { isFlask } = require("./flasks");
 const { plural: count } = require("./words");
 
 const ORB = { augment: "Сфера усиления", regal: "Сфера царей", exalt: "Сфера возвышения" };
@@ -16,6 +17,7 @@ const FULL_QUALITY = 20, SMALL = 2, ANY = 0.3;
 
 // Что можно сделать с вещью и какие свойства могут выпасть.
 function options(item, profile) {
+  if (isFlask(item.slot)) return null;
   if (item.slot === "jewel" && !TIERS.slots[slotKey(item)]) return null;
   if (item.corrupted) return { stop: "Не меняется", why: "вещь осквернена" };
   if (item.rarity === "normal" || item.rarity === "other" || !item.slot || item.unidentified) return null;

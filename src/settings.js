@@ -1,13 +1,15 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const FIELDS = { level: "Уровень", str: "Сила", dex: "Ловкость", int: "Интеллект", fire: "Огонь, %", cold: "Холод, %", lightning: "Молния, %", chaos: "Хаос, %" };
-const PLACES = { bow: "Лук", quiver: "Колчан", body_armour: "Нагрудник", helmet: "Шлем", gloves: "Перчатки", boots: "Сапоги", amulet: "Амулет", ring: "Кольцо", belt: "Пояс", jewel: "Самоцветы" };
+const PLACES = { bow: "Лук", quiver: "Колчан", body_armour: "Нагрудник", helmet: "Шлем", gloves: "Перчатки", boots: "Сапоги", amulet: "Амулет", ring: "Кольцо", belt: "Пояс", jewel: "Самоцветы", life_flask: "Флакон жизни", mana_flask: "Флакон маны", charm: "Оберег" };
 // Ячейка -> [что лежит, место в файле PoB]
 const CELLS = {
   bow: ["bow"], helmet: ["helmet"], amulet: ["amulet"], quiver: ["quiver"],
   r1: ["ring", "Ring 1"], body: ["body_armour"], r2: ["ring", "Ring 2"], r3: ["ring", "Ring 3"],
   gloves: ["gloves"], belt: ["belt"], boots: ["boots"], jewel: ["jewel"],
+  f1: ["life_flask", "Flask 1"], c1: ["charm", "Charm 1"], c2: ["charm", "Charm 2"], c3: ["charm", "Charm 3"], f2: ["mana_flask", "Flask 2"],
 };
+const FLASKS = { life_flask: "flask", mana_flask: "flask", charm: "other" };
 const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["history", "История"], ["tree", "Дерево"], ["settings", "Настройки"]];
 const ASCENDANCY = { Deadeye: "Снайпер" };
 const FIRST = 3; // столько мест помечаем цифрами на снаряжении
@@ -49,7 +51,7 @@ function drawDoll(c) {
     const w = c.worn.find((x) => x.slot === slot && (!place || x.place === place));
     if (cell === "r3" && !w) { const cat = el("img", "crest"); cat.src = "cat.svg"; cat.alt = ""; cat.width = 72; return cat; }
     const mine = c.seen.filter((s) => s.slot === slot), up = mine.some(puts), live = w || mine.length, n = order.indexOf(cell) + 1;
-    const b = el(live ? "button" : "div", `cell ${w ? `has ${w.grade}` : live ? "has unknown" : ""}`, null, icon(slot), w && slot !== "jewel" ? pips(w.grade) : el("span", "", PLACES[slot]));
+    const b = el(live ? "button" : "div", `cell ${w ? `has ${w.grade}` : live ? "has unknown" : ""}`, null, icon(w?.icon || FLASKS[slot] || slot), w?.short ? el("span", "", w.short) : w && slot !== "jewel" ? pips(w.grade) : el("span", "", PLACES[slot]));
     if (slot === "jewel" && w) b.append(el("span", "", `вставлено: ${c.worn.filter((x) => x.slot === slot).length}`));
     if (up) b.append(el("span", "better", slot === "jewel" ? "есть что вставить" : "есть лучше"));
     if (n) b.append(el("span", "first", n));
@@ -159,12 +161,15 @@ function drawItem(c) {
       if (v !== x.compare && v.exact) body.splice(1, 0, hero(v.exact, true));
       if (body.length) parts.push(el("div", "block", null, ...body));
     }
-    parts.push(why(c, x), hope(x));
+    if (x.facts) parts.push(factList(x));
+    else parts.push(why(c, x), hope(x));
     const old = slot !== "jewel" && c.worn.find((g) => g.place === x.compare?.place);
     parts.push(...(old ? [sideBySide(old, x)] : statList(x.stats)));
   } else {
     const n = (c.room || []).findIndex((r) => r.place === x.place), r = c.room?.[n];
     if (r && r.gain >= 2) parts.push(el("div", "block", null, el("h3", "", n < FIRST ? `Менять ${n + 1}-й по счёту` : "Запас для роста"), el("span", "", `Обычная хорошая находка сюда даст: ${say(r)}.`)));
+    if (x.facts) parts.push(factList(x));
+    if (c.charm?.place === x.place) parts.push(el("div", "block", null, el("h3", "", "Что взять вместо него"), el("span", "", c.charm.text)));
     parts.push(...statList(x.stats, false));
     if (!seen.length) parts.push(el("p", "junk", `Нажми ${c.profile.hotkey} на другой вещи в игре, и она появится здесь для сравнения.`));
     if (c.marked.includes(x.place)) {
@@ -188,11 +193,13 @@ function drawPlan(c) {
   const pairs = el("section", "plate", null, el("h2", "", "Выгоднее вместе"), el("p", "", "По одной эти вещи дают меньше, чем парой."),
     ...(!c.pairs ? [wait.cloneNode(true)] : !c.pairs.length ? [el("p", "", "Таких пар среди твоих находок нет.")] : c.pairs.map((p) => el("div", "pair", null,
       el("ul", "", null, ...p.items.map((i) => el("li", "", null, el("b", "", i.name), ` вместо «${i.old}»`))), hero(p.e, true),
-      el("p", "", changes({ exact: p.e, resists: ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: p.e.was[key], to: p.e.now[key] })) }).filter((r) => !/Мана при|боссу/.test(r.name)).map((r) => `${r.name.toLowerCase()} ${r.from} → ${r.to}`).join(", "))))));
+      el("p", "", changes({ exact: p.e, resists: ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: p.e.was[key], to: p.e.now[key] })) }).filter((r) => !/Мана при|боссу/.test(r.name)).map((r) => `${r.name.toLowerCase()} ${r.from} → ${r.to}`).join(", ")),
+      p.price?.length ? el("p", "price", `Цена: ${p.price.join(", ")}`) : null))));
 
   const low = ["fire", "cold", "lightning"].map((key) => ({ key, v: Math.round(c.now[key]) })).sort((a, b) => a.v - b.v)[0];
   const help = c.seen.map((s) => ({ s, r: s.compare?.resists?.find((x) => x.key === low.key) })).filter((x) => x.r && x.r.to - x.r.from >= 5 && x.s.advice.label !== "Не надевай").sort((a, b) => b.r.to - a.r.to || a.s.order - b.s.order).slice(0, 3);
   const weak = low.v >= 75 ? null : el("section", `plate ${low.key}`, null, el("div", "weak", null, icon(low.key), el("div", "", null, el("h2", "", `Слабое место: ${RESIST[low.key].toLowerCase()} ${low.v}%`), el("p", "", `До предела не хватает ${75 - low.v}. Ищи это свойство на следующей вещи.${help.length ? " Поднимут его и эти находки, но посмотри на цену." : ""}`))),
+    c.charm ? el("p", "", c.charm.text) : null,
     help.length ? el("div", "finds", null, ...help.map(({ s, r }) => { const b = row(s); b.querySelector("small").textContent = `${PLACES[s.slot]}. ${RESIST[low.key]} ${r.from} → ${r.to}%${s.compare.exact ? `, ${say(s.compare.exact)}` : ""}`; return b; })) : null);
 
   const slots = el("section", "plate", null, el("h2", "", "Что искать в первую очередь"), el("p", "", `Сколько даст обычная хорошая находка на ${c.now.level} уровне вместо того, что на тебе. Чем больше прибавка, тем слабее надетое.`),

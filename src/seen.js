@@ -5,6 +5,7 @@ const { takeMod } = require("./item");
 
 const { weigh, gain, PLACES } = require("./exact");
 const { STAGES, ready } = require("./build");
+const { isFlask, adviseFlask, PLACES: FLASK_PLACES } = require("./flasks");
 const { applyJewel, adviseJewel } = require("./jewel");
 
 const LIMIT = 200;
@@ -134,12 +135,13 @@ function rank(seen, profile, worn, full = false, exactOf = () => null) {
   const known = { worn, full, game: (place) => { const w = worn.find((x) => x.place === place); return w && (seen.find((s) => sameItem(s.item, w))?.item || w); } };
   for (const { id, item, time } of seen) {
     if (worn.some((w) => sameItem(w, item))) continue;
-    const r = applyExact(judge(item, profile, worn), exactOf(item), item, profile, known);
+    const r = isFlask(item.slot) ? judge(item, profile, worn) : applyExact(judge(item, profile, worn), exactOf(item), item, profile, known);
     if (r.error) continue;
     const x = { id, time, item, r, value: (item.slot === "bow" && r.dpsValue) || r.score || 0 };
     slots.set(item.slot, [...(slots.get(item.slot) || []), x]);
   }
   return [...slots.values()].flatMap((list) => {
+    if (isFlask(list[0].item.slot)) return rankFlasks(list, worn, full, profile);
     list.sort((a, b) => b.value - a.value || a.id - b.id);
     const best = list.find((x) => x.r.score != null && !x.r.need);
     // Точно посчитанные сравниваем только между собой: баллы и проценты урона не складываются.
@@ -155,6 +157,15 @@ function rank(seen, profile, worn, full = false, exactOf = () => null) {
       return { ...x.r, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
     }).sort((a, b) => a.order - b.order);
   });
+}
+
+// Флаконы движок в урон не считает, у них свои правила.
+function rankFlasks(list, worn, full, profile) {
+  return list.map(({ id, time, item, r }) => {
+    const free = full && FLASK_PLACES[item.slot].some((p) => !worn.some((w) => w.place === p) && !full.unread?.includes(p));
+    const { advice: [label, why], sure } = adviseFlask(item, r, free), order = { better: 0, worse: 3 }[r.compare?.verdict] ?? 1;
+    return { ...r, id, time, sure, advice: { label, why: why.replace("F5", profile.wearKey || "F5"), tone: TONE[label], go: GO.has(label) }, order };
+  }).sort((a, b) => a.order - b.order || b.id - a.id);
 }
 
 module.exports = { remember, clean, rank };

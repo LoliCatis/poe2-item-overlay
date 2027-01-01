@@ -5,11 +5,12 @@ const TIERS = require("./data/tiers.json");
 const { slotKey } = require("./judge");
 const { weightsFor } = require("./build");
 const { toEnglish, lines } = require("./english");
+const { isFlask } = require("./flasks");
 const { gain } = require("./exact");
 
 // Хорошая находка: не лучший, а следующий за ним тир, открытый уровню персонажа, со средним значением.
 function roomPlan(worn, profile) {
-  return worn.filter((w) => w.slot !== "jewel" && !w.place.endsWith("3")).map((w) => {
+  return worn.filter((w) => w.slot !== "jewel" && !isFlask(w.slot) && !w.place.endsWith("3")).map((w) => {
     const now = toEnglish(w), weights = weightsFor(w.slot, profile), adds = { prefix: [], suffix: [] };
     if (!now) return null;
     for (const [key, group] of Object.entries(TIERS.slots[slotKey(w)] || {})) {

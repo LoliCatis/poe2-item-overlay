@@ -2,6 +2,7 @@
 const TIERS = require("./data/tiers.json");
 const { weightsFor, COMFORT } = require("./build");
 const { russian, jewelBase } = require("./item");
+const { isFlask, judgeFlask } = require("./flasks");
 
 const GRADES = ["trash", "mid", "good", "top"];
 const STAT_LABEL = { top: "Отлично", good: "Хорошо", mid: "Так себе", trash: "Говно", unknown: "Не распознал" };
@@ -178,6 +179,7 @@ function judge(item, profile, worn = []) {
       notes: item.rarity === "unique" ? ["Уникальный самоцвет: особые свойства могли посчитаться не полностью"] : [],
       stats: [...item.mods, ...item.unknown.map((text) => ({ text }))].map((m) => ({ text: m.text, ref: m.ref, grade: "unknown", label: m.ref ? "" : STAT_LABEL.unknown, weight: 0 })) };
   }
+  if (isFlask(item.slot)) return judgeFlask(item, profile, worn, mine);
   const options = mine ? [] : versus(item, sums, profile, worn);
   const cmp = options[0];
   const r = cmp?.now || rate(item, sums, mine ? without(sums, profile) : profile);
@@ -233,7 +235,7 @@ function inspect(worn, profile) {
     // Надетую вещь судим так же, как новую: по тому, что она закрывает.
     const r = judge(w, profile, [w]);
     return {
-      place: w.place, slot: w.slot, name: w.name, base: w.base, score: r.score, grade: r.grade, label: r.label,
+      place: w.place, slot: w.slot, name: r.facts ? r.name : w.name, base: w.base, score: r.score, grade: r.grade, label: r.label, facts: r.facts, short: r.short, icon: r.icon,
       stats: (r.stats || []).map((s) => {
         const sum = s.ref && sumMods(w.mods).get(s.ref);
         return { ...s, text: sum && !/[а-я]/i.test(s.text) ? russian(s.ref, sum.values) : s.text };

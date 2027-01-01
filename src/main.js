@@ -8,6 +8,7 @@ const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active } = requ
 const { remember, clean, rank } = require("./seen");
 const { createExact, findEngine, gain } = require("./exact");
 const { toEnglish } = require("./english");
+const { isFlask, charmHint } = require("./flasks");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
 const { options, variants, potential } = require("./potential");
@@ -126,8 +127,9 @@ function current() {
     // Движок уже посчитал персонажа со всеми отметками. Пока он считает, прикидываем сами.
     const e = exact.state().base;
     if (e?.FireResistTotal != null) {
-      return { ...out, level: build.level ?? out.level, str: e.Str, dex: e.Dex, int: e.Int, fire: e.FireResistTotal, cold: e.ColdResistTotal, lightning: e.LightningResistTotal, chaos: e.ChaosResistTotal };
+      return { ...out, life: e.Life, mana: e.Mana, level: build.level ?? out.level, str: e.Str, dex: e.Dex, int: e.Int, fire: e.FireResistTotal, cold: e.ColdResistTotal, lightning: e.LightningResistTotal, chaos: e.ChaosResistTotal };
     }
+    Object.assign(out, { life: build.life, mana: build.mana });
     for (const key of Object.keys(LIMITS)) if (build[key] !== null) out[key] = build[key];
     // PoB сам ставит штраф −60%, а в шестой главе он ещё −50%.
     for (const key of ELEMENTS) if (build[key] !== null) out[key] += STAGES[profile.stage].penalty - build.penalty;
@@ -161,7 +163,7 @@ function guide() {
 }
 // Билд знает всё надетое, поэтому место без вещи в нём действительно свободно.
 const known = () => (build ? { unread: build.unread.filter((p) => !marks[p]) } : false);
-const pending = (item) => { const s = exact.state(); return s.busy || (s.ready && !exact.get(item)); };
+const pending = (item) => { if (isFlask(item.slot)) return false; const s = exact.state(); return s.busy || (s.ready && !exact.get(item)); };
 // Пока движок считает, вывода нет: иначе на миг показался бы один совет, а потом другой.
 function judged(list, p = current()) {
   return rank(list, p, named(worn()), known(), exact.get).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
@@ -178,7 +180,7 @@ function character() {
   askMore(p, found);
   const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
   return {
-    guide: guide(), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, pairs: exact.pairs() && bestPairs(exact.pairs(), profile).filter((x) => x.items.every((i) => seen.some((s) => s.id === i.id))),
+    guide: guide(), charm: charmHint(worn(), p), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, pairs: exact.pairs() && bestPairs(exact.pairs(), profile).filter((x) => x.items.every((i) => seen.some((s) => s.id === i.id))),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), noGuide: !ready(profile.stage), focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
@@ -208,10 +210,11 @@ function updateExact() {
   if (!engine && Date.now() - engineAt > 60e3) { engineAt = Date.now(); engine = findEngine(engineFolders()); }
   const { file, time } = build, put = {};
   for (const [place, m] of active(marks, build.worn)) {
+    if (isFlask(m.item.slot)) continue;
     put[place] = toEnglish(m.item);
     if (!put[place]) return exact.update(null);
   }
-  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: [profile.skill, STAGES[profile.stage].skill].filter(Boolean), read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item));
+  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: [profile.skill, STAGES[profile.stage].skill].filter(Boolean), read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item).filter((i) => !isFlask(i.slot)));
 }
 function engineFolders() {
   if (process.env.POB_ENGINE) return [process.env.POB_ENGINE];

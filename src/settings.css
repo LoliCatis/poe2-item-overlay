@@ -28,7 +28,7 @@ main{flex:1}
 .plate{border:1px solid var(--line);background:var(--panel)}
 .framed{position:relative}
 /* Снаряжение лежит так же, как в инвентаре игры */
-#doll{display:grid;grid-template:"bow r3 helmet amulet quiver" 112px "bow r1 body r2 quiver" 136px "gloves gloves belt boots boots" 96px "jewel jewel jewel jewel jewel" 60px/1.15fr 1fr 1.25fr 1fr 1.15fr;gap:8px;padding:16px;background:var(--panel)}
+#doll{display:grid;grid-template:"bow r3 helmet amulet quiver" 112px "bow r1 body r2 quiver" 136px "gloves gloves belt boots boots" 96px "f1 c1 c2 c3 f2" 84px "jewel jewel jewel jewel jewel" 60px/1.15fr 1fr 1.25fr 1fr 1.15fr;gap:8px;padding:16px;background:var(--panel)}
 #doll::after{content:"";position:absolute;inset:0;pointer-events:none;border:32px solid transparent;border-image:url(frame.svg) 32 stretch}
 .cell{position:relative;border:1px solid var(--line);background:var(--ink);display:grid;place-content:center;justify-items:center;gap:8px;padding:6px;color:#a9a294;line-height:1.1}
 .cell svg{width:48px;height:48px}
@@ -38,6 +38,9 @@ main{flex:1}
 .cell[aria-pressed=true]{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
 .cell .better{font-weight:600;text-align:center}
 .cell .first{position:absolute;top:0;left:0;min-width:26px;padding:5px 7px;background:var(--gold);color:var(--ink);font-weight:600;line-height:1}
+#doll [data-place=f1] svg,#doll [data-place=f2] svg,#doll [data-place^=c] svg{width:32px;height:32px}
+#doll [data-place^=c]{padding-inline:0;font-size:14px}
+#doll [data-place=f1] svg{color:#d9574b}#doll [data-place=f2] svg{color:#4f8fdb}
 #doll [data-place=jewel]{grid-auto-flow:column;align-items:center;gap:14px}
 #doll [data-place=jewel] svg{width:32px;height:32px}
 .crest{grid-area:r3;place-self:center;opacity:.9}
@@ -88,7 +91,7 @@ main{flex:1}
 .plan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
 .finds{display:grid;gap:1px;margin:10px -20px 0}
 .pair{padding:12px 0}.pair+.pair{border-top:1px solid var(--line)}
-.pair ul{list-style:none;padding:0;margin-bottom:6px}.pair li{padding:2px 0}.pair li b{color:var(--gold);font-weight:600}
+.pair ul{list-style:none;padding:0;margin-bottom:6px}.pair li{padding:2px 0}.pair li b{color:var(--gold);font-weight:600}.pair .price{color:var(--gold)}
 .slots{display:grid;gap:2px;margin:12px -20px 0}
 .slot{display:grid;grid-template-columns:28px 32px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;padding:8px 20px;border:0;background:none;text-align:left}
 .slot:hover{background:var(--raised)}

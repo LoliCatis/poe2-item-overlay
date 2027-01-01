@@ -94,3 +94,4 @@ kbd{font:600 16px/1 "Fira Sans",sans-serif;padding:5px 8px;border:1px solid var(
 /* Низкий экран: в коротком виде остаются слова-выводы без пояснений, буквы те же. */
 .brief .name span,.brief .hope span,.brief .sure span{display:none}
 .brief .strip{gap:10px;padding-block:8px}
+.facts div+div{margin-top:4px}

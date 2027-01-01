@@ -230,6 +230,12 @@ local function activeSkills()
 	return list
 end
 
+-- Оружие примеряем в тот набор, который включён в билде. Наружу места всегда зовём «Weapon 1» и «Weapon 2».
+local SETS = { [2] = " Swap", [3] = " Set 3" }
+local function spot(slot)
+	return slot:match("^Weapon %d$") and slot .. (SETS[build.itemsTab.activeItemSet.weaponSet] or "") or slot
+end
+
 local commands = {}
 function commands.load(q)
 	if GlobalCache and GlobalCache.cachedData then wipeGlobalCache() end
@@ -258,8 +264,8 @@ function commands.load(q)
 	for slot, source in pairs(q.worn or {}) do
 		local item, missed = makeItem(source)
 		build.itemsTab:AddItem(item, true)
-		build.itemsTab.slots[slot]:SetSelItemId(item.id)
-		unknown[slot] = missed
+		build.itemsTab.slots[spot(slot)]:SetSelItemId(item.id)
+		unknown[spot(slot)] = missed
 	end
 	-- Вещи из самого импорта: чего PoB не понял на каждом месте. Без этого снятая вещь кажется слабее, чем есть.
 	for name, slot in pairs(build.itemsTab.slots) do
@@ -274,6 +280,7 @@ function commands.load(q)
 			unknown[name] = missed
 		end
 	end
+	for _, name in ipairs({ "Weapon 1", "Weapon 2" }) do unknown[name] = unknown[spot(name)] end
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }
 	return { base = pick(enemies.usual.base), boss = enemies.boss.base.CombinedDPS, skill = skill, skills = names, unknown = unknown }
@@ -316,10 +323,10 @@ function commands.swap(q)
 	if not q.slots then q.slots, sockets = socketsFor(item) end
 	enter(enemies.boss)
 	local bosses = {}
-	for _, slot in ipairs(q.slots) do bosses[slot] = enemies.boss.calc({ repSlotName = slot, repItem = item, addNodes = pathOf(slot) }, nil, nil, true).CombinedDPS end
+	for _, slot in ipairs(q.slots) do bosses[slot] = enemies.boss.calc({ repSlotName = spot(slot), repItem = item, addNodes = pathOf(slot) }, nil, nil, true).CombinedDPS end
 	enter(enemies.usual)
 	for _, slot in ipairs(q.slots) do
-		out[slot] = pick(enemies.usual.calc({ repSlotName = slot, repItem = item, addNodes = pathOf(slot) }))
+		out[slot] = pick(enemies.usual.calc({ repSlotName = spot(slot), repItem = item, addNodes = pathOf(slot) }))
 		out[slot].BossDPS = bosses[slot]
 	end
 	local base = pick(enemies.usual.base)
@@ -379,7 +386,7 @@ end
 
 -- Две замены сразу: первую вещь надеваем, вторую примеряем, потом возвращаем как было.
 function commands.pairs(q)
-	local first, place = makeItem(q.item), build.itemsTab.slots[q.slot]
+	local first, place = makeItem(q.item), build.itemsTab.slots[spot(q.slot)]
 	local old, out = place.selItemId, {}
 	build.itemsTab:AddItem(first, true)
 	place.selItemId = first.id
@@ -387,7 +394,7 @@ function commands.pairs(q)
 		for _, kind in ipairs({ "boss", "usual" }) do
 			enter(enemies[kind])
 			for i, other in ipairs(q.list) do
-				local o = enemies[kind].calc({ repSlotName = other.slot, repItem = (makeItem(other.item)) }, nil, nil, kind == "boss")
+				local o = enemies[kind].calc({ repSlotName = spot(other.slot), repItem = (makeItem(other.item)) }, nil, nil, kind == "boss")
 				if kind == "boss" then out[i] = o.CombinedDPS else local boss = out[i] out[i] = pick(o) out[i].BossDPS = boss end
 			end
 		end
@@ -406,7 +413,7 @@ function commands.variants(q)
 	enter(enemies.usual)
 	for i, source in ipairs(q.items) do
 		local item, unknown = makeItem(source)
-		out[i] = #unknown == 0 and pick(enemies.usual.calc({ repSlotName = q.slot, repItem = item, addNodes = pathOf(q.slot) })) or { bad = true }
+		out[i] = #unknown == 0 and pick(enemies.usual.calc({ repSlotName = spot(q.slot), repItem = item, addNodes = pathOf(q.slot) })) or { bad = true }
 	end
 	return { list = out }
 end

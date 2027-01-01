@@ -2,6 +2,7 @@
 // Разбирает текст, который игра кладёт в буфер обмена, на русском и английском.
 const LINES = require("./data/lines.json");
 const BASES = require("./data/bases.json");
+const FLASKS = Object.entries(require("./data/flasks.json")).flatMap(([en, b]) => [[en.toLowerCase(), b.kind], [b.ru.toLowerCase(), b.kind]]);
 
 const CLASSES = {
   "Bows": "bow", "Луки": "bow",
@@ -13,6 +14,9 @@ const CLASSES = {
   "Helmets": "helmet", "Шлемы": "helmet",
   "Gloves": "gloves", "Перчатки": "gloves",
   "Boots": "boots", "Обувь": "boots",
+  "Life Flasks": "life_flask", "Флаконы жизни": "life_flask",
+  "Mana Flasks": "mana_flask", "Флаконы маны": "mana_flask",
+  "Charms": "charm", "Обереги": "charm",
   "Jewels": "jewel", "Самоцветы": "jewel",
 };
 const RARITY = {
@@ -52,7 +56,8 @@ function russian(ref, values) {
 
 function slotOf(itemClass, base) {
   const key = BASES[base] ? base : BASE_NAMES.find((b) => BASES[b] !== "jewel" && base.includes(b));
-  return CLASSES[itemClass] || (key && BASES[key]) || (/jewel|самоцвет/i.test(itemClass) ? "jewel" : null);
+  const flask = !CLASSES[itemClass] && !key && FLASKS.find(([n]) => base.toLowerCase().includes(n));
+  return CLASSES[itemClass] || (flask && (flask[1] === "charm" ? "charm" : `${flask[1]}_flask`)) || (key && BASES[key]) || (/jewel|самоцвет/i.test(itemClass) ? "jewel" : null);
 }
 // Основа самоцвета по-английски. У волшебных она внутри имени и с маленькой буквы.
 const JEWELS = { "вневременной самоцвет": "Timeless Jewel", "утерянный рубин": "Time-Lost Ruby", "утерянный изумруд": "Time-Lost Emerald", "утерянный сапфир": "Time-Lost Sapphire", "утерянный алмаз": "Time-Lost Diamond",
@@ -106,6 +111,15 @@ function takeMod(lines, i) {
   return { hit: null, used: 1 };
 }
 
+// Игра пишет на флаконе готовые числа, уже со всеми его свойствами: «Восстанавливает 1310 здоровья за 4 с», «Тратит 10 из 75 зарядов».
+const FLASK_SLOT = /_flask$|^charm$/;
+function readFlask(item, line) {
+  const clean = line.replace(/\((augmented|усилено)\)/gi, ""), n = (clean.match(/\d+(?:[.,]\d+)?/g) || []).map(num), put = (o) => { item.flask = { ...item.flask, ...o }; };
+  if (/заряд|charges/i.test(clean)) { if (n.length === 2) put({ use: n[0], max: n[1] }); }
+  else if (/^(Recovers|Восст)/i.test(clean) && n.length === 2) put({ amount: n[0], seconds: n[1] });
+  else if (/^(Lasts|Длит|Действ)/i.test(clean) && n.length === 1) put({ seconds: n[0] });
+}
+
 function parseItem(text) {
   if (!isItem(text)) return null;
   const sections = text.replace(/\u200b/g, "").trim().split(/\r?\n-{8}\r?\n/).map((s) => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
@@ -157,6 +171,7 @@ function parseItem(text) {
         else item.props[key] = num(prop[2]);
         continue;
       }
+      if (FLASK_SLOT.test(slot) && !inMod && !seenLevel) readFlask(item, line);
       const radius = slot === "jewel" && !inMod && line.match(/^(?:Radius|Радиус): (.+)$/);
       if (radius) { item.props.radius = (RADIUS.find(([re]) => re.test(radius[1])) || [])[1]; continue; }
       if (/^\{.+\}$/.test(line)) {
@@ -178,8 +193,8 @@ function parseItem(text) {
       else silent.push(line);
     }
     // Свойство без чисел в тексте без подробностей узнаём по соседям: пояснения игра пишет отдельным блоком.
-    // У уникальных так выглядит и описание, их и без того судим осторожно.
-    if (item.mods.length > before && (rarity === "rare" || rarity === "magic")) item.unknown.push(...silent);
+    // Художественное описание уникальной вещи тоже стоит отдельно, сюда оно не попадёт.
+    if (item.mods.length > before && ["rare", "magic", "unique"].includes(rarity)) item.unknown.push(...silent);
   }
   return item;
 }

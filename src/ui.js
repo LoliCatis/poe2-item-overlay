@@ -47,9 +47,9 @@ const signed = (n, d = 0) => `${n > 0 ? "+" : "−"}${d ? exactly(Math.abs(n), d
 // Он всегда один. Есть совет по вещи, значит крупно он, а качество статов поясняет его мелко.
 const STATS_WORD = { trash: "говно", mid: "средние", good: "хорошие", top: "отличные" };
 function verdict(r, ...extra) {
-  const a = r.advice, known = r.grade !== "unknown";
+  const a = r.advice, known = r.grade !== "unknown" && !(a && r.facts); // у флакона судим не статы
   const under = !known ? null : a ? el("div", "own", null, el("span", "", "Статы:"), el("b", r.grade, STATS_WORD[r.grade]), el("span", r.grade, null, pips(r.grade))) : pips(r.grade);
-  return el("div", `verdict ${a ? a.tone : r.grade}`, null, el("span", "medal", null, icon(r.slot)),
+  return el("div", `verdict ${a ? a.tone : r.grade}`, null, el("span", "medal", null, icon(r.icon || r.slot)),
     el("div", "", null, el("span", "word", a ? a.label : r.label), a?.why ? el("span", "why-not", upper(a.why)) : null, under, ...extra));
 }
 // Две главные цифры: урон и живучесть.
@@ -62,6 +62,7 @@ function hero(e, small) {
 const RESIST = { fire: "Огонь", cold: "Холод", lightning: "Молния", chaos: "Хаос" };
 const COMFORT_ICON = { speed: "speed", run: "move", arrows: "arrow", pierce: "arrow", flight: "arrow", lifekill: "life", manakill: "mana", rarity: "rarity" };
 function changes(v) {
+  if (v.rows) return v.rows;
   const rows = [], e = v.exact;
   const add = (ic, name, from, to, by, good = to - from) => { if (from != null && to != null && good) rows.push({ icon: ic, name, from, to, by, good }); };
   const whole = (ic, name, a, b) => { if (a != null && b != null && Math.round(a) !== Math.round(b)) add(ic, name, number(a), number(b), signed(b - a), b - a); };
@@ -88,7 +89,7 @@ function changeTables(v) {
     ...list.map((r) => el("tr", "", null, el("th", "", null, icon(r.icon), r.name), el("td", "", r.from), el("td", "to", r.to), el("td", "by", r.by))),
     ...texts.map((t) => { const td = el("td", "", t); td.colSpan = 4; return el("tr", "text", null, td); })) : null);
   const gone = [...(v.special || []).map((s) => `Пропадёт особое свойство: ${s}`), ...(!v.exact && v.lost ? v.lost.map((s) => `Потеряешь: ${s}`) : [])];
-  return [group("Станет лучше", "up", rows.filter((r) => r.good > 0)), group("Станет хуже", "down", rows.filter((r) => r.good < 0), gone)];
+  return [group("Станет лучше", "up", rows.filter((r) => r.good > 0), (v.gained || []).map((s) => `Появится: ${s}`)), group("Станет хуже", "down", rows.filter((r) => r.good < 0), gone)];
 }
 // В таблице потеря урона по боссу уже есть, а в коротком виде таблицы нет.
 const warnings = (v, brief = false) => [v.weak, ...(v.exact?.warn || []).filter((w) => brief || !/^По боссу/.test(w)), v.falls?.length && `Опасно низко станет: ${v.falls.join(", ")}`].filter(Boolean).map((w) => el("div", "warn", w));

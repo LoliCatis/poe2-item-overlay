@@ -1,7 +1,7 @@
 "use strict";
 // Надетые вещи, которые игрок отметил сам, без Path of Building.
 const { judge, givesOf, sameItem } = require("./judge");
-const { PLACES } = require("./exact");
+const PLACES = { ...require("./exact").PLACES, ...require("./flasks").PLACES };
 
 const PAIR = { "Ring 1": "Ring 2", "Ring 2": "Ring 1" };
 const fits = (item, place) => (item.slot === "jewel" ? /^Jewel \d+$/.test(place || "") : !!PLACES[item.slot]?.includes(place));

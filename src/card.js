@@ -1,8 +1,9 @@
 "use strict";
+const factList = (r) => el("div", "block facts", null, ...r.facts.map((t) => el("div", "", t)));
 // Карточка поверх игры. Ещё её рисует окно настроек как образец.
 function compareBlock(c) {
   const parts = [];
-  if (c.other || c.where) parts.push(el("h3", "", c.where || `Вместо «${c.name}»`));
+  if (c.other || c.where || c.rows) parts.push(el("h3", "", c.where || `Вместо «${c.name}»`));
   if (!c.exact && c.text && !/^(Надето|Это сейчас)/.test(c.text)) parts.push(el("div", c.verdict, null, el("b", "line", c.text)));
   parts.push(...changeTables(c), ...warnings(c));
   const real = parts.filter(Boolean);
@@ -34,6 +35,7 @@ function drawCard(card, r) {
   if (c?.exact) a.append(hero(c.exact));
   if (!r.worn && puts(r) && r.wearKey) a.append(el("div", "block need", null, el("kbd", "", r.wearKey), el("span", "", r.slot === "jewel" ? "Вставил? Нажми на нём в гнезде, и я запомню" : "Надел? Нажми на этой вещи, и я запомню")));
   if (r.need && !r.worn && r.advice?.why !== r.need.toLowerCase()) a.append(el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
+  if (r.facts && !brief) a.append(factList(r));
   if (c && !brief) { const box = compareBlock(c); if (box) a.append(box); }
   if (c && brief) { const w = warnings(c, true); if (w.length) a.append(el("div", "block", null, ...w)); }
   if (c?.other) a.append(otherBlock(c.other));

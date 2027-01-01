@@ -55,6 +55,9 @@ test("за большую прибавку тоже платят: скорост
   const cases = [[{ rate: 1.7 }, /скорость атаки −15%/], [{ arrows: 2 }, /снарядов станет меньше/], [{ boss: 940 }, /урон по боссу −6%/], [{ cold: 27 }, /холод упадёт до 27%/],
     [{ life: 800 }, /здоровье −200/], [{ mana: { net: -40, seconds: 18 } }, /кончится за 18 с/], [{ chaos: -30 }, /хаос упадёт до −30%/]];
   for (const [now, why] of cases) { const [l, w] = pay(now); assert.equal(l, "Спорная замена", w); assert.match(w, why); }
+  // Малая прибавка не проходит легче большой.
+  for (const now of [{ boss: 850 }, { mana: { net: -40, seconds: 8 } }, { chaos: -40, life: 700 }, { cold: 10 }]) assert.equal(pay(now, 4)[0], "Спорная замена", JSON.stringify(now));
+  assert.equal(pay({}, 4)[0], "Надень");
   // Мелкая потеря или прибавка втрое больше неё: советуем твёрдо.
   assert.equal(pay({ rate: 1.95 })[0], "Надень");
   assert.equal(pay({ rate: 1.7 }, 60)[0], "Надень");
@@ -116,4 +119,8 @@ test("пробивание из списка «не хочу терять» ло
   const go = (keep) => rank([{ id: 1, item: q("New", "+60 to maximum Life") }], { ...P, keep }, [old], { unread: [] }, () => ({ exact: true, missed: [], wornMissed: { "Weapon 2": ["+100% Surpassing chance to Pierce a target"] }, places: [place("Weapon 2", { damage: 30 })] }))[0].advice;
   assert.equal(go([]).label, "Вероятно лучше");
   assert.deepEqual([go(["pierce"]).label, go(["pierce"]).why], ["Спорная замена", "упадёт пробивание целей, а ты просил не терять"]);
+});
+test("уникальная вещь: непонятая строка без чисел замечена, описание нет", () => {
+  const q = parseItem("Item Class: Rings\nRarity: Unique\nOdd One\nRuby Ring\n--------\nItem Level: 70\n--------\n+40 to maximum Life\nSomething wholly new\n--------\nA tale of old kings.");
+  assert.deepEqual(q.unknown, ["Something wholly new"]);
 });

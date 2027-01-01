@@ -31,7 +31,7 @@ test("самоцвет разбирается и переводится для �
   assert.ok(wide.head.includes("Radius: Large") && !wide.missed.length);
   // Рубиновое кольцо и рубиновый оберег не самоцветы.
   assert.equal(parsePobItem("Rarity: RARE\nX\nRuby Ring\nImplicits: 0").slot, "ring");
-  assert.equal(parsePobItem("Rarity: MAGIC\nRuby Charm\nImplicits: 0").slot, null);
+  assert.equal(parsePobItem("Rarity: MAGIC\nRuby Charm\nImplicits: 0").slot, "charm");
 });
 test("без движка самоцвет не сравниваем, с ним называем гнездо и вклад каждого свойства", () => {
   assert.deepEqual(one(() => null).advice.label, "Недостаточно данных");
