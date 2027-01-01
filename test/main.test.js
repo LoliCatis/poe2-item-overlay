@@ -213,3 +213,12 @@ test("награда, отмеченная взятой, попадает в р�
   ipc.reward(49308, null);
   assert.equal(find().state, "missed");
 });
+test("валюта: F4 даёт подсказку и не пишет в историю, F5 её не надевает", async () => {
+  const text = "Item Class: Stackable Currency\nRarity: Currency\nVaal Orb\n--------\nStack Size: 1/20\n--------\nCorrupts an item", was = ipc.character().seen.length;
+  await press("F4", text);
+  assert.ok(card().loot);
+  assert.equal(card().advice.label, "Осторожно");
+  await press("F5", text);
+  assert.match(card().error, /не надевают/);
+  assert.equal(ipc.character().seen.length, was);
+});

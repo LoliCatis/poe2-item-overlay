@@ -16,6 +16,7 @@ const { adviseTree } = require("./tree");
 const { roomPlan, bestFind, worthOf } = require("./room");
 const builder = require("./builds");
 const { adviseGems } = require("./gems");
+const { readLoot, judgeLoot } = require("./loot");
 const { rewards, cleanTold, forEngine } = require("./rewards");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
@@ -434,14 +435,14 @@ async function copyUnderCursor(key) {
   if (r.reason === "item" || (r.reason === "unknown" && profile.saveUnknown)) saveText("last-item.txt", r.text);
   return r;
 }
-const onKey = (use, key) => async () => {
+const onKey = (use, key, loot) => async () => {
   if (busy) return;
   busy = true;
   try {
     const r = await copyUnderCursor(key);
     if (r.reason === "away") return hide();
     if (r.reason !== "item") return show({ error: ERRORS[r.reason] });
-    try { use(parseItem(r.text)); }
+    try { const thing = readLoot(r.text); if (thing) loot(thing); else use(parseItem(r.text)); }
     catch (e) { journal({ error: String(e.stack || e) }); show({ error: "Не смог разобрать эту вещь. Её текст лежит в last-item.txt рядом с программой" }); }
   } finally { busy = false; }
 };
@@ -501,6 +502,12 @@ function toggleView() {
   pushCharacter();
   send();
 }
+// Валюта, руны, камни умений и путевые камни: показываем подсказку и нигде не запоминаем.
+function hintLoot(thing) {
+  const p = current(), drop = profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0;
+  const resists = { fire: p.fire - drop, cold: p.cold - drop, lightning: p.lightning - drop, chaos: p.chaos };
+  show(judgeLoot(thing, { resists, level: p.level, worn: named(worn()), profile: p, gems: adviseGems(exact.gems(), profile.keep) }));
+}
 function wearItem(item) {
   const result = judge(item, current(), named(worn()));
   if (result.error) return show(result);
@@ -517,7 +524,7 @@ function disarm() {
   armed = [];
 }
 function arm() {
-  for (const [key, run] of [[profile.hotkey, onKey(judgeItem, profile.hotkey)], [profile.wearKey, onKey(wearItem, profile.wearKey)], [profile.viewKey, toggleView]]) {
+  for (const [key, run] of [[profile.hotkey, onKey(judgeItem, profile.hotkey, hintLoot)], [profile.wearKey, onKey(wearItem, profile.wearKey, () => show({ error: `Это не надевают. Подсказку даст ${profile.hotkey}` }))], [profile.viewKey, toggleView]]) {
     if (armed.includes(key) || failed.has(key)) continue;
     if (globalShortcut.register(key, run)) { armed.push(key); continue; }
     failed.add(key);
