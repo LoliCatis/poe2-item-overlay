@@ -22,14 +22,16 @@ function own(item, missed) {
 const quickLevel = () => ({ level: "low", text: "быстрая оценка по статам, урон не посчитан" });
 
 // Высокая: понято всё. Средняя: не понято одно свойство этой вещи или что-то из надетого. Низкая: расчёт есть, но опираться на него рано.
-function levelOf(item, exact) {
+// off: вещь, которую снимают. Её непонятое свойство пропадёт, а в числах этого не видно, поэтому выгода завышена.
+function levelOf(item, exact, place, off) {
   if (!exact) return quickLevel();
   if (exact.error) return { level: "low", text: "урон посчитать не вышло, оценка по статам" };
   const old = item.v ? "" : ". Запись старая: нажми на вещь ещё раз";
   const missed = exact.missed.length && `движок не понял: «${own(item, exact.missed).join("», «")}»`;
   if (!exact.exact) return { level: "low", text: `у Path of Building вещь вышла не такой, как в игре${old}` };
   if (missed) return { level: exact.missed.length > 1 || item.rarity === "unique" ? "low" : "medium", text: missed + old };
-  if (exact.wornMissed) return { level: "medium", text: `на надетых вещах движок не понял свойств: ${exact.wornMissed}` };
+  const hidden = exact.wornMissed?.[place];
+  if (hidden) return { level: "medium", text: `на надетой вещи движок не понял: «${(off ? own(off, hidden) : hidden).join("», «")}». Выгода может быть меньше` };
   const checked = ["phys", "ele", "evasion", "armour", "es"].some((k) => item.props[k]);
   return { level: "high", text: checked ? "все свойства поняты, числа вещи сошлись с игрой" : "все свойства поняты" };
 }
@@ -48,24 +50,48 @@ function comfort(view, e) {
 }
 // Заметные потери, которых не видно в уроне и живучести.
 const losses = (view, e) => [...comfort(view, e).filter((x) => x.drop > 0.5 && (["speed", "run", "arrows"].includes(x.id) ? x.drop >= 1 : x.drop >= 50)).map((x) => x.name.toLowerCase()), ...(view.special?.length ? ["особое свойство"] : [])];
+// Чем платишь за большую прибавку. Потеря в процентах спорна, если прибавка не втрое больше её, как и при размене.
+// Провал сопротивления, здоровья или маны спорен всегда: в общей живучести его можно не заметить.
+function prices(view, e, up) {
+  const { was, now } = e, out = [], minus = (n) => `−${show(n)}%`;
+  if (!was || !now) return out;
+  const boss = was.boss > 0 && now.boss != null ? (1 - now.boss / was.boss) * 100 : 0;
+  if (boss >= 2 && up < boss * 3) out.push(`урон по боссу ${minus(boss)}`);
+  for (const x of comfort(view, e)) {
+    if (x.id === "speed" && x.drop >= 10 && up < x.drop * 3) out.push(`скорость атаки ${minus(x.drop)}`);
+    if (x.id === "arrows" && x.from - x.to >= 1) out.push("снарядов станет меньше");
+  }
+  const dry = now.mana?.seconds;
+  if (dry != null && dry < 30 && (was.mana?.seconds == null || dry < was.mana.seconds * 0.7)) out.push(`мана при стрельбе кончится за ${dry} с`);
+  if (was.life > 0 && now.life < was.life * 0.85) out.push(`здоровье −${Math.round(was.life - now.life)}`);
+  for (const f of holes(e).falls) out.push(`${f.replace(" ", " упадёт до ")}`);
+  if (was.chaos - now.chaos >= 20 && now.chaos < 0) out.push(`хаос упадёт до −${Math.abs(now.chaos)}%`);
+  return out;
+}
 // Замена лучше по числам, но за неё просят то, что в них не видно. Возвращает причину или пустую строку.
 function contest(view, e, profile) {
   const lost = comfort(view, e).filter((x) => x.drop > 0.5), name = (x) => x.name.toLowerCase();
   const pinned = lost.filter((x) => profile.keep?.includes(x.id));
   if (pinned.length) return `упадёт ${pinned.map(name).join(", ")}, а ты просил не терять`;
   const up = Math.max(e.damage || 0, e.life || 0);
-  if (up >= SMALL_GAIN) return "";
+  if (up >= SMALL_GAIN) {
+    const price = prices(view, e, up);
+    return price.length ? `прибавка ${show(up)}%, но ${price.join(", ")}` : "";
+  }
   const gone = losses(view, e);
   return gone.length ? `прибавка всего ${show(up)}%, а потеряешь: ${gone.join(", ")}` : "";
 }
 // Сопротивления стихиям до и после: что провалится и закрывает ли вещь самое слабое место.
 const ELEMENTS = { fire: "огонь", cold: "холод", lightning: "молния" }, WEAK = 45, SAFE = 60;
 function holes(e) {
-  if (e?.was?.fire == null) return { falls: [], weak: "" };
+  if (e?.was?.fire == null) return { falls: [], weak: "", lift: "" };
   const keys = Object.keys(ELEMENTS), low = keys.reduce((a, b) => (e.was[b] < e.was[a] ? b : a));
   return {
     falls: keys.filter((k) => e.now[k] <= e.was[k] - 8 && e.now[k] < SAFE).map((k) => `${ELEMENTS[k]} ${e.now[k]}%`),
+    lift: e.was[low] < SAFE && e.now[low] >= e.was[low] + 10 ? `${ELEMENTS[low]} ${e.was[low]} → ${e.now[low]}%` : "",
     weak: e.was[low] < WEAK && e.now[low] < e.was[low] + 5 ? `Слабое место не закрывает: ${ELEMENTS[low]} ${e.was[low]}%` : "",
   };
 }
-module.exports = { holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };
+// Живучесть падает так, что никакой урон этого не стоит. Границу выбирает игрок.
+const risky = (v, profile) => v.exact.life <= -profile.risk;
+module.exports = { risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };

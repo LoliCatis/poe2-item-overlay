@@ -11,8 +11,9 @@ function compareBlock(c) {
 // Второе кольцо коротко: главное уже сказано про первое.
 function otherBlock(c) {
   if (!c.exact) return el("div", "block other", null, el("h3", "", `Вместо «${c.name}»`), c.text && !/^Надето/.test(c.text) ? el("span", "", c.text) : null);
+  const title = c.where || `Вместо «${c.name}»`;
   const part = (name, n) => el("span", trend(n), null, `${name} `, el("b", "", percent(n)));
-  return el("div", "block other", null, el("h3", "", `Вместо «${c.name}»`), part("урон", c.exact.damage), part("живучесть", c.exact.life));
+  return el("div", "block other", null, el("h3", "", title), part("урон", c.exact.damage), part("живучесть", c.exact.life));
 }
 function keys(r, brief) {
   const key = (k, text) => (k ? el("span", "key", null, el("kbd", "", k), text) : null);
@@ -34,7 +35,7 @@ function drawCard(card, r) {
   if (!r.worn && puts(r) && r.wearKey) a.append(el("div", "block need", null, el("kbd", "", r.wearKey), el("span", "", r.slot === "jewel" ? "Вставил? Нажми на нём в гнезде, и я запомню" : "Надел? Нажми на этой вещи, и я запомню")));
   if (r.need && !r.worn && r.advice?.why !== r.need.toLowerCase()) a.append(el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
   if (c && !brief) { const box = compareBlock(c); if (box) a.append(box); }
-  if (c && brief) { const w = warnings(c); if (w.length) a.append(el("div", "block", null, ...w)); }
+  if (c && brief) { const w = warnings(c, true); if (w.length) a.append(el("div", "block", null, ...w)); }
   if (c?.other) a.append(otherBlock(c.other));
   if (r.potential && !r.worn) a.append(el("div", `block hope ${r.potential.tone}`, null, el("b", "", r.potential.label), el("span", "", upper(r.potential.why))));
   if (brief || r.strip) b.append(statStrip(r.stats));

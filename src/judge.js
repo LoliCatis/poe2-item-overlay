@@ -187,7 +187,7 @@ function judge(item, profile, worn = []) {
     ref: s.ref, grade, label: weight ? STAT_LABEL[grade] : "Не нужно", weight,
     // Три отдельные оценки: как выпало, нужно ли билду, что меняется против надетой.
     quality: top ? GRADES[quality >= 0.8 ? 3 : quality >= 0.55 ? 2 : quality >= 0.35 ? 1 : 0] : null,
-    tier: s.count === 1 && s.tier || null, use: usefulness(weight), range: top ? `${show(s.value)} из ${show(top.value)}` : "",
+    tier: s.count === 1 && s.tier || null, use: usefulness(weight) + (grade === "trash" && weight >= 3 ? ", но слабо" : ""), range: top ? `${show(s.value)} из ${show(top.value)}` : "",
     delta: cmp ? Math.round(cmp.diff.get(s.ref) * 10) / 10 : null, deltaText: cmp ? signed(cmp.diff.get(s.ref)) : "",
   }));
   stats.sort((a, b) => GRADES.indexOf(b.grade) - GRADES.indexOf(a.grade) || b.weight - a.weight);

@@ -43,7 +43,7 @@ test("без билда есть лучшая, испорченный файл �
 test("неотмеченный слот не считаем пустым, пустой в билде считаем", () => {
   const helmet = parseItem("Item Class: Helmets\nRarity: Rare\nHat\nHelm\n--------\nItem Level: 70\n--------\n+110 to maximum Life\n+35% to Cold Resistance");
   assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn)), { Hat: "Предварительно интересно" });
-  assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn, true)), { Hat: "Надень" });
+  assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn, true)), { Hat: "Предварительно интересно" });
 });
 test("вещь для билда после кампании придерживаем, а сам этап без важностей не виден", () => {
   const { STAGES, ready } = require("../src/build");

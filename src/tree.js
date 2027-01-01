@@ -1,19 +1,17 @@
 "use strict";
 // Советы по дереву: куда вложить следующие очки и какие взятые таланты почти ничего не дают.
 const { gain } = require("./exact");
-const { matchLine, russian } = require("./item");
-const { passive: name } = require("./passives");
+const { passive: name, stats } = require("./passives");
 
 const SHOW = 8, CHEAP = 4, WEAK = 0.5;
 const QUEST_POINTS = 24, CAMPAIGN_LEVEL = 65; // столько очков дают задания кампании к её концу
-const text = (line) => { const m = matchLine(line); return m ? russian(m.ref, m.values) : line; };
 // Работает не всегда: от состояния врага, фляги, недавнего действия. Движок такую пользу может не посчитать или завысить.
 const SOMETIMES = /\b(if|while|when|whenever|recently|against|during|for each|for every|per|chance|on (hit|kill)|shock|ignit|freez|chill|electrocut|pin|stun|bleed|poison|flask|charm|culling|mark|exposure|break|presence|duration|triggers?|grants skill)/i;
 const condition = (t) => {
   const all = (t.text || []).join("\n");
   return /enem(y|ies) you mark|marked enem/i.test(all) ? "только по помеченным врагам" : SOMETIMES.test(all) ? "работает по условию, прочитай описание" : "";
 };
-const view = (t) => ({ id: t.id, name: name(t), points: t.points, damage: t.damage, boss: t.boss, life: t.life, odd: !!t.odd, after: t.after || "", when: condition(t), stats: (t.text || []).map(text) });
+const view = (t) => ({ id: t.id, name: name(t), points: t.points, damage: t.damage, boss: t.boss, life: t.life, odd: !!t.odd, after: t.after || "", when: condition(t), stats: stats(t.text || []) });
 
 // Если по дороге уже лежит полезный талант, считаем только то, что даёт остаток пути.
 function rest(t, all, each) {

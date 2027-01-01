@@ -100,14 +100,16 @@ function parseBuild(xml) {
   const active = (tags(xml, "Items")[0] || {}).activeItemSet;
   const sets = [...xml.matchAll(/<ItemSet\b([^>]*)>([\s\S]*?)<\/ItemSet>/g)].map((m) => ({ ...attrs(m[1]), body: m[2] }));
   const set = sets.find((s) => s.id === active) || sets[0];
-  const worn = [];
+  const worn = [], unread = [];
   if (set) {
     const suffix = { 2: " Swap", 3: " Set 3" }[set.weaponSet] || "";
     for (const s of tags(set.body, "Slot")) {
       const weapon = s.name.match(/^Weapon \d(.*)$/);
       if (weapon && weapon[1] !== suffix) continue;
       const item = items[s.itemId];
-      if (item && item.slot && item.slot !== "jewel") worn.push({ ...item, place: weapon ? s.name.slice(0, 8) : s.name });
+      const place = weapon ? s.name.slice(0, 8) : s.name;
+      if (item && item.slot && item.slot !== "jewel") worn.push({ ...item, place });
+      else if (+s.itemId) unread.push(place); // вещь есть, а что это, не понял: место не свободно
     }
   }
   // Самоцветы PoB хранит не с вещами, а в самом дереве.
@@ -126,7 +128,7 @@ function parseBuild(xml) {
     penalty: penaltyOf(xml),
     setTitle: sets.length > 1 ? set.title || `№ ${sets.indexOf(set) + 1}` : "",
     imported: !!(tags(xml, "Import")[0] || {}).lastCharacterHash,
-    worn,
+    worn, unread,
   };
 }
 

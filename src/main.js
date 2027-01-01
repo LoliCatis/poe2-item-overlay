@@ -49,7 +49,7 @@ function cleanProfile(raw) {
   out.brief = raw?.brief === true;
   out.focus = FOCUS[raw?.focus] ? raw.focus : DEFAULT_PROFILE.focus;
   // Вид карточки и строгость советов.
-  for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100], min: [1, 10] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
+  for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100], min: [1, 10], risk: [3, 50] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
   out.keep = Array.isArray(raw?.keep) ? COMFORT.map((c) => c.id).filter((id) => raw.keep.includes(id)) : DEFAULT_PROFILE.keep;
   out.skill = typeof raw?.skill === "string" ? raw.skill.slice(0, 80) : "";
   out.saveUnknown = raw?.saveUnknown === true;
@@ -159,10 +159,12 @@ function guide() {
   const { name, title, author } = STAGES[profile.stage];
   return { stage: name, title, author, skill: exact.state().skill || "", borrowed: !ready(profile.stage), focus: FOCUS[profile.focus].name };
 }
+// Билд знает всё надетое, поэтому место без вещи в нём действительно свободно.
+const known = () => (build ? { unread: build.unread.filter((p) => !marks[p]) } : false);
 const pending = (item) => { const s = exact.state(); return s.busy || (s.ready && !exact.get(item)); };
 // Пока движок считает, вывода нет: иначе на миг показался бы один совет, а потом другой.
 function judged(list, p = current()) {
-  return rank(list, p, named(worn()), !!build, exact.get).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
+  return rank(list, p, named(worn()), known(), exact.get).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
 }
 // Долгие вопросы движку: что слабее всего и какие находки хороши вместе. Нужны только открытому окну.
 function askMore(p, seenNow) {
@@ -181,7 +183,7 @@ function character() {
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
-    exact: (({ ready: on, busy, skill, skills, problem }) => ({ on, busy, skill, skills, problem }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level),
+    exact: (({ ready: on, base, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level),
   };
 }
 const pushCharacter = () => {
@@ -229,13 +231,13 @@ function wear(item, place = null) {
   // Точный расчёт хранится у той записи, которую считали, а F5 читает вещь заново.
   item = seen.find((s) => sameItem(s.item, item))?.item || item;
   if (item.slot === "jewel" && !worn().some((w) => sameItem(w, item))) {
-    const r = rank([{ id: 1, item }], current(), named(worn()), !!build, exact.get)[0];
+    const r = rank([{ id: 1, item }], current(), named(worn()), known(), exact.get)[0];
     if (!r?.compare?.exact && !r?.noSocket) return { why: "Сначала нажми " + profile.hotkey + " на этом самоцвете и дождись расчёта, тогда я пойму, в каком он гнезде" };
     if (r.noSocket || r.compare.points) return { why: "В Path of Building нет открытого гнезда под него. Импортируй персонажа ещё раз, и я его увижу" };
     place ||= r.compare.place;
   }
   const now = worn(), busyBoth = (PLACES[item.slot] || []).every((p) => now.some((w) => w.place === p));
-  const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, !!build, exact.get)[0]?.compare?.place : null;
+  const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, known(), exact.get)[0]?.compare?.place : null;
   const r = mark(marks, item, build?.worn || [], current(), place || shown);
   journal({ worn: r ? r.place : "уже отмечена", both: r?.both ? true : undefined });
   if (!r) return false;
@@ -365,7 +367,7 @@ function upgrade(item, r, place) {
   return potential(item, r, p, exact.upgrade(item));
 }
 function upgradeFor(id) {
-  const s = seen.find((x) => x.id === id), r = s && rank(seen, current(), named(worn()), !!build, exact.get).find((x) => x.id === id);
+  const s = seen.find((x) => x.id === id), r = s && rank(seen, current(), named(worn()), known(), exact.get).find((x) => x.id === id);
   return r ? upgrade(s.item, r, r.compare?.place) : null;
 }
 // Меняет вид уже показанной карточки. Игру и буфер не трогает.
@@ -486,12 +488,15 @@ async function selfTest() {
   if (sample && result.compare?.verdict !== "better") throw new Error("Сравнение с PoB не сработало");
   // Настоящий движок Path of Building: запуск, персонаж и замена лука.
   if (process.env.POB_ENGINE) {
+    // Строку о пробивании выпущенный Path of Building сам не понимает, см. engine.lua.
+    const quiver = parseItem("Item Class: Quivers\nRarity: Rare\nTest\nBroadhead Quiver\n--------\nItem Level: 70\n--------\n+100% Surpassing chance to Pierce a target");
     const item = parseItem(bowEn), from = Date.now();
-    setSeen([{ id: 1, time: from, item }]);
-    while (!exact.get(item) && !exact.state().problem && Date.now() - from < 90e3) await sleep(50);
+    setSeen([{ id: 1, time: from, item }, { id: 2, time: from, item: quiver }]);
+    while (!(exact.get(item) && exact.get(quiver)) && !exact.state().problem && Date.now() - from < 90e3) await sleep(50);
     const r = exact.get(item);
     console.log("ENGINE", JSON.stringify({ ms: Date.now() - from, state: exact.state(), r }));
     if (!r?.exact || r.missed.length || !(r.places[0].damage > 0)) throw new Error("Точный расчёт не сработал");
+    if (!exact.get(quiver) || exact.get(quiver).error || exact.get(quiver).missed.length) throw new Error("Пробивание не понято");
   }
   if (win) {
     win.activeTitle();

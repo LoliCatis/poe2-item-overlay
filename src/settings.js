@@ -74,19 +74,19 @@ function drawNumbers(c) {
   $("orbs").replaceChildren(...["fire", "cold", "lightning", "chaos"].map((key) => {
     const all = Math.round(c.now[key]), v = Math.min(75, all), fill = el("i");
     fill.style.height = `${Math.max(0, Math.min(100, (v / 75) * 100))}%`;
-    return el("div", `${key}${v < 45 && key !== "chaos" ? " low" : ""}`, null, el("div", "orb", null, fill, icon(key)), el("b", "", `${v}%`, all > v ? el("span", "over", ` из ${all}`) : null), el("small", "", v < 75 ? `${RESIST[key]}, ещё ${75 - v}` : `${RESIST[key]}, хватает`));
+    return el("div", `${key}${v < 45 && key !== "chaos" ? " low" : ""}`, null, el("div", "orb", null, fill, icon(key)), el("b", "", `${v}%`, all > v ? el("span", "over", ` из ${all}`) : null), el("small", "", RESIST[key]), el("small", "", v < 75 ? `ещё ${75 - v}` : "хватает"));
   }));
   const nums = [["Сила", c.now.str], ["Ловкость", c.now.dex], ["Интеллект", c.now.int]];
   if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit], ["Уклонение", c.evade == null ? null : `${Math.round(c.evade)}%`]);
-  $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", typeof v === "number" ? number(v) : v))));
+  $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", typeof v === "number" ? number(v) : v))), c.exact.damage ? el("small", "", `Урон ${number(c.exact.damage)}: ${c.exact.skill || "главное умение"} по обычному врагу в 4 метрах, как считает Path of Building. Вблизи он больше.`) : "");
 }
 // Подробно о том, как улучшить выбранную вещь. Ответ приходит отдельно и перерисовывает окно.
 function hope(x) {
   if (!x.id || x.waiting) return null;
-  const p = hopes[x.id];
+  const k = `${x.id}:${x.time}`, p = hopes[k]; // номера после «Забыть» повторяются
   window.api.upgrade(x.id).then((next) => {
-    if (JSON.stringify(next) === JSON.stringify(hopes[x.id] ?? null)) return;
-    hopes[x.id] = next;
+    if (JSON.stringify(next) === JSON.stringify(hopes[k] ?? null)) return;
+    hopes[k] = next;
     draw(last);
   });
   if (!p) return null;
@@ -279,7 +279,7 @@ function drawSettings(c) {
     $(id).replaceChildren(...c.hotkeys.map((k) => new Option(k, k)));
     $(id).value = c.profile[id];
   }
-  for (const id of ["scale", "opacity", "min"]) { if (document.activeElement !== $(id)) $(id).value = c.profile[id]; $(`${id}Out`).textContent = `${$(id).value}%`; }
+  for (const id of ["scale", "opacity", "min", "risk"]) { if (document.activeElement !== $(id)) $(id).value = c.profile[id]; $(`${id}Out`).textContent = `${$(id).value}%`; }
   $("brief").checked = c.profile.brief;
   const had = document.activeElement?.dataset?.keep;
   $("keep").replaceChildren($("keep").querySelector("legend"), ...c.comforts.map((k) => {
@@ -354,9 +354,9 @@ async function save(change) {
 }
 for (const id of ["hotkey", "wearKey", "viewKey", "focus", "skill", "pobFile"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
 for (const id of ["brief", "saveUnknown", "manual"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.checked }));
-for (const id of ["scale", "opacity", "min"]) {
+for (const id of ["scale", "opacity", "min", "risk"]) {
   // Пока тянут ползунок, меняем только образец, записываем в конце.
-  $(id).addEventListener("input", (e) => { $(`${id}Out`).textContent = `${e.target.value}%`; if (id !== "min") drawSample({ ...last, profile: { ...last.profile, [id]: e.target.valueAsNumber } }); });
+  $(id).addEventListener("input", (e) => { $(`${id}Out`).textContent = `${e.target.value}%`; if (!["min", "risk"].includes(id)) drawSample({ ...last, profile: { ...last.profile, [id]: e.target.valueAsNumber } }); });
   $(id).addEventListener("change", (e) => save({ [id]: e.target.valueAsNumber }));
 }
 $("pick").addEventListener("click", () => window.api.folder());
@@ -371,4 +371,4 @@ window.api.onCharacter((c) => {
   if (last && !last.worn.length && c.worn.length && tab === "settings") tab = "hero";
   draw(c);
 });
-window.api.character().then(draw);
+window.api.character().then((c) => { draw(c); scrollTo(0, 0); });

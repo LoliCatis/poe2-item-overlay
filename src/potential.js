@@ -83,7 +83,7 @@ function potential(item, r, profile, results) {
     const best = (q ? Math.max(0, gain(q, focus)) : 0) + (top ? gain(top.e, focus) : 0);
     if (best < SMALL) return r.grade === "top" && full ? { label: "Уже топ", tone: "top", why: "улучшение почти ничего не даст", steps: [], best: [] } : stop("даже удачное улучшение почти ничего не даст");
     // Складываем лучший случай с тем, насколько вещь сейчас хуже надетой.
-    if (results.self && ["worse", "breaks"].includes(weigh({ ...results.self, damage: results.self.damage + (q?.damage || 0) + (top?.e.damage || 0), life: results.self.life + (q?.life || 0) + (top?.e.life || 0) }, focus))) return stop("даже после удачной сферы хуже надетой");
+    if (results.self && ["worse", "breaks"].includes(weigh({ ...results.self, damage: results.self.damage + (q?.damage || 0) + (top?.e.damage || 0), life: results.self.life + (q?.life || 0) + (top?.e.life || 0) }, focus, profile.min))) return stop("даже после удачной сферы хуже надетой");
   } else if (!["good", "top"].includes(r.grade) && r.compare?.verdict !== "better" && item.rarity !== "unique") return stop("основа слабая");
   // На карточку идёт верный шаг, если он заметен, иначе удачный случай.
   const first = (q && gain(q, focus) >= SMALL && steps[0]) || steps.find((s) => !s.sure) || steps[0];

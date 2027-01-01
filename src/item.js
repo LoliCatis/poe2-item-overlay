@@ -132,6 +132,7 @@ function parseItem(text) {
   let seenLevel = false;
   for (const section of sections) {
     let inMod = false, tier = 0;
+    const before = item.mods.length, silent = [];
     for (let i = 0; i < section.length; i++) {
       const line = section[i];
       if (/^(Twice Corrupted|Corrupted|Sanctified|Осквернено|Дважды осквернено|Освящено|Неизменяемый|Отражено|Mirrored)$/.test(line)) { item.corrupted = true; continue; }
@@ -174,7 +175,11 @@ function parseItem(text) {
       i += used - 1;
       if (hit) item.mods.push(tier ? { ...hit, tier } : hit);
       else if (inMod || marked || /\d/.test(line)) item.unknown.push(line.replace(/(\d)\(-?\d[^)]*\)/g, "$1"));
+      else silent.push(line);
     }
+    // Свойство без чисел в тексте без подробностей узнаём по соседям: пояснения игра пишет отдельным блоком.
+    // У уникальных так выглядит и описание, их и без того судим осторожно.
+    if (item.mods.length > before && (rarity === "rare" || rarity === "magic")) item.unknown.push(...silent);
   }
   return item;
 }

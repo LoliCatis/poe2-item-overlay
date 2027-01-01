@@ -5,7 +5,7 @@ const { passive } = require("./passives");
 const { gain, weigh } = require("./exact");
 const { jewelBase } = require("./item");
 const { points } = require("./words");
-const { levelOf, WORDS } = require("./advice");
+const { levelOf, holes, risky } = require("./advice");
 
 const BETTER = ["better", "trade", "same", "worse", "breaks"];
 const near = (s) => `рядом с талантом «${passive(s.near)}»`;
@@ -45,7 +45,7 @@ function applyJewel(r, exact, item, focus) {
     const e = { ...p, socket: undefined }, s = p.socket, free = !s.points && !s.has;
     const resists = ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to);
     const kind = weigh(e, focus);
-    return { place: p.place, kind, points: s.points, free, name: s.has || "", resists, exact: e, text: "", verdict: { better: "better", worse: "worse", breaks: "worse" }[kind] || "same",
+    return { place: p.place, kind, points: s.points, free, name: s.has || "", resists, exact: e, ...holes(e), text: "", verdict: { better: "better", worse: "worse", breaks: "worse" }[kind] || "same",
       where: s.points ? `Гнездо ${near(s)}, до него ${points(s.points)} вместе с гнездом` : `${free ? "Пустое гнездо" : `Вместо «${s.has}»`} ${near(s)}` };
   }).sort((a, b) => BETTER.indexOf(a.kind) - BETTER.indexOf(b.kind) || Math.round((gain(b.exact, focus) - gain(a.exact, focus)) * 10) || a.points - b.points || b.free - a.free || a.place.localeCompare(b.place));
   const open = all.filter((v) => !v.points), best = open[0] || all.slice().sort((a, b) => gain(b.exact, focus) / b.points - gain(a.exact, focus) / a.points)[0];
@@ -53,16 +53,19 @@ function applyJewel(r, exact, item, focus) {
   // Обычному самоцвету всё равно, где лежать.
   const same = open.filter((v) => v.free && Math.abs(gain(v.exact, focus) - gain(best.exact, focus)) < TINY);
   if (best.free && same.length > 1) best.where = `Любое пустое гнездо, например ${best.where.slice("Пустое гнездо ".length)}`;
-  return { ...r, ...graded, stats, sure: levelOf(item, exact), compare: { ...best, other: null } };
+  return { ...r, ...graded, stats, sure: levelOf(item, exact, best.place), compare: { ...best, other: null } };
 }
 
-function adviseJewel(x, list, focus) {
+function adviseJewel(x, list, profile) {
+  const { focus } = profile;
   const { r } = x, v = r.compare;
   if (r.noSocket) return ["Придержи", "рядом с твоим деревом нет гнёзд"];
   if (!v?.exact) return ["Недостаточно данных", r.sure?.text || "самоцветы считает Path of Building, нужен импортированный персонаж"];
   const e = v.exact, g = gain(e, focus), total = (y) => gain(y.r.compare.exact, focus);
   if (v.points) return v.kind === "better" ? ["Придержи", `сначала открой гнездо: ${points(v.points)}`] : ["Не нужен", "билду почти ничего не даёт"];
   if (v.kind === "breaks") return ["Не вставляй", `не хватит ${e.broken.join(" и ")} для остального`];
+  if (v.kind !== "worse" && risky(v, profile)) return ["Рискованно", say(e)];
+  if (v.kind === "better" && v.falls.length) return ["Спорная замена", `${say(e)}, но станет ниже: ${v.falls.join(", ")}`];
   if (v.kind === "trade") return ["Спорная замена", say(e)];
   if (v.kind === "worse") return ["Не нужен", v.free ? say(e) : "хуже вставленного"];
   if (v.free && g < TINY) return ["Не нужен", "на урон и живучесть не влияет"];

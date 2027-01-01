@@ -48,7 +48,8 @@ main{flex:1}
 .orb svg{width:32px;height:32px;position:relative;filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #000)}
 #orbs b{display:block;font-size:22px;line-height:1.1}
 #orbs .low b{color:#f58370}
-#orbs small{font-size:16px;color:var(--dim)}
+#nums small{display:block;width:100%;font-size:16px;color:var(--dim);margin-top:6px}
+#orbs small{display:block;font-size:16px;color:var(--dim)}
 #orbs .over{font-weight:400;font-size:16px;color:var(--dim)}
 #nums{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:14px;color:var(--dim)}
 #nums b{color:var(--text);font-weight:600}

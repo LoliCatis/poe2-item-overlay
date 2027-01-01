@@ -40,7 +40,9 @@ test("точные числа меняют совет, а неточные че�
   // Не понял одно свойство вещи или надетого: без твёрдых слов.
   const good = at({ damage: 12, life: 0 }, { damage: -9, life: 0 });
   assert.deepEqual(advice({ ...good, missed: ["странная строка"] }), ["Вероятно лучше", "Ring 1", "medium"]);
-  assert.deepEqual(advice({ ...good, wornMissed: 1 }), ["Вероятно лучше", "Ring 1", "medium"]);
+  assert.deepEqual(advice({ ...good, wornMissed: { "Ring 1": ["Strange line"] } }), ["Вероятно лучше", "Ring 1", "medium"]);
+  // Непонятое на другой вещи этот совет не портит.
+  assert.deepEqual(advice({ ...good, wornMissed: { "Ring 2": ["Strange line"], "Weapon 1": ["Strange line"] } }), ["Надень", "Ring 1", "high"]);
   assert.deepEqual(advice({ ...good, missed: ["раз", "два"] }).slice(0, 1), ["Предварительно интересно"]);
   assert.deepEqual(advice({ ...good, exact: false }).slice(0, 1), ["Предварительно интересно"]);
   assert.equal(advice({ error: "x" })[2], "low");

@@ -89,7 +89,22 @@ local function load(name)
 	if not name:match("%.lua") then name = name .. ".lua" end
 	return assert(loadfile(name))
 end
-function LoadModule(name, ...) return load(name)(...) end
+-- Path of Building 0.28.1 считает пробивание, но не узнаёт строку «+100% Surpassing chance to Pierce a target».
+-- Более новый читает её так же, как здесь. Если он её уже понял, не вмешиваемся. Файлы PoB не меняем, только память.
+local function teachPierce()
+	local parseMod = modLib.parseMod
+	function modLib.parseMod(line, ...)
+		local mods, extra = parseMod(line, ...)
+		local chance = type(line) == "string" and line:lower():match("^%+?(%d+)%% surpassing chance to pierce a target$")
+		if chance and extra and extra:match("%S") then return { modLib.createMod("PierceChance", "BASE", tonumber(chance)) } end
+		return mods, extra
+	end
+end
+function LoadModule(name, ...)
+	if name ~= "Modules/ModTools" then return load(name)(...) end
+	load(name)(...)
+	teachPierce() -- сразу, иначе таланты дерева прочитаются без неё
+end
 function PCall(func, ...)
 	local ret = { pcall(func, ...) }
 	if ret[1] then return nil, unpack(ret, 2, table.maxn(ret)) end
@@ -244,7 +259,20 @@ function commands.load(q)
 		local item, missed = makeItem(source)
 		build.itemsTab:AddItem(item, true)
 		build.itemsTab.slots[slot]:SetSelItemId(item.id)
-		for _, line in ipairs(missed) do unknown[#unknown + 1] = line end
+		unknown[slot] = missed
+	end
+	-- Вещи из самого импорта: чего PoB не понял на каждом месте. Без этого снятая вещь кажется слабее, чем есть.
+	for name, slot in pairs(build.itemsTab.slots) do
+		local item = build.itemsTab.items[slot.selItemId]
+		if item and not unknown[name] then
+			local missed = {}
+			for _, list in ipairs({ "implicitModLines", "explicitModLines", "runeModLines", "enchantModLines" }) do
+				for _, m in ipairs(item[list] or {}) do
+					if item:CheckModLineVariant(m) and m.extra then missed[#missed + 1] = (itemLib.applyRange(m.line, m.range or 0.5, m.valueScalar or 1):gsub("{[^}]*}", "")) end
+				end
+			end
+			unknown[name] = missed
+		end
 	end
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }

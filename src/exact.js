@@ -103,7 +103,7 @@ function mana(o) {
   const net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) - o.ManaPerSecondCost;
   return { net: Math.round(net * 10) / 10, seconds: net < 0 ? Math.round((o.ManaUnreserved ?? o.Mana ?? 0) / -net) : null };
 }
-const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
 // О чём предупредить даже на короткой карточке.
 function warnings(was, now) {
   const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);
@@ -136,9 +136,21 @@ function talent(t, o, base, boss) {
     other: ["ManaRegenRecovery", "Mana", "SpiritUnreserved", "EffectiveMovementSpeedMod", "ManaPerSecondCost"].some((k) => Math.abs((o[k] || 0) - (base[k] || 0)) > Math.abs(base[k] || 0) * 0.01) };
 }
 
+// Чего движок не понял на надетом, по местам. Бонусы «Bonded» работают только у шамана, и движок это знает,
+// а требования, свет и редкость на урон и живучесть не влияют.
+const MINOR = /^Bonded:|Light Radius|Attribute Requirements|Rarity of Items|Experience/i;
+const GEAR = new Set(Object.values(PLACES).flat());
+const missedOn = (unknown) => Object.fromEntries(Object.entries(unknown || {}).filter(([place]) => GEAR.has(place) || place.startsWith("Jewel ")).map(([place, list]) => [place, (Array.isArray(list) ? list : []).filter((l) => !MINOR.test(l))]).filter((x) => x[1].length));
+const RETRY = 3000;
+
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = 0, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, pairs = null, pairsKey = "", pairsWanted = null;
+  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = {}, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, pairs = null, pairsKey = "", pairsWanted = null;
+  let again = null;
+  function forget() {
+    key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
+    room = null; roomWanted = null; roomKey = ""; pairs = null; pairsWanted = null; pairsKey = "";
+  }
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
     const w = wanted, from = base, done = () => { if (wanted === w) wanted = null; changed(w.item); };
@@ -213,10 +225,12 @@ function createExact({ spawn, log, changed }) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
             if (r.error) { problem = r.error; log({ engine: r.error }); c.stop(); changed(); continue; }
+            if (job || key !== q.key) continue;
           }
           const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills }, 60000);
-          if (job) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; skill = r.skill || ""; skills = r.skills || []; wornMissed = r.unknown?.length || 0; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: wornMissed }); }
+          // Пока грузили, персонаж сменился или расчёт выключили: этот ответ уже ничей.
+          if (job || key !== q.key) continue;
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; skill = r.skill || ""; skills = r.skills || []; wornMissed = missedOn(r.unknown); problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.values(wornMissed).flat().length }); }
           changed();
           continue;
         }
@@ -243,17 +257,27 @@ function createExact({ spawn, log, changed }) {
   return {
     // engine: где PoB; q: { file, time, read, penalty, worn, skills }; list: разобранные вещи
     update(engine, q, list) {
-      items = list;
+      items = list || [];
+      clearTimeout(again);
       const next = engine && q ? JSON.stringify([q.file, q.time, q.penalty, q.worn, q.skills]) : "";
       const nextEngine = engine ? engine.root : "";
-      if (!next) { key = ""; base = null; results = new Map(); return; }
+      if (!next) return forget();
       if (next !== key) {
-        const started = c && !c.dead && nextEngine === engineKey;
+        const started = !!c && !c.dead && nextEngine === engineKey;
         if (c && !started) c.stop();
         key = next; engineKey = nextEngine;
         let xml;
-        try { xml = q.read(); } catch (e) { problem = String(e.message); return; }
-        job = { engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, started };
+        // Path of Building как раз пишет файл: старым числам уже не верим и пробуем ещё раз.
+        try { xml = q.read(); } catch (e) {
+          forget();
+          problem = String(e.message);
+          log({ engine: "билд не прочитался", error: e.code || problem });
+          again = setTimeout(() => this.update(engine, q, items), RETRY);
+          again.unref?.();
+          return;
+        }
+        problem = "";
+        job = { key, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, started };
       }
       run();
     },

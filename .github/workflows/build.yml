@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: PathOfBuildingCommunity/PathOfBuilding-PoE2
-          ref: fcd1c1804309f949c2f6d117757f3b172666729e
+          ref: 60e8e7c4b761f12421c6b883e17cf6fa7a94ab65 # выпуск 0.28.1, он же стоит у игроков
           path: pob
           sparse-checkout: |
             src

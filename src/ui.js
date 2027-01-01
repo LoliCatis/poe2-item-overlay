@@ -70,6 +70,7 @@ function changes(v) {
     if (Math.abs(boss) >= 0.5) add("physical", "Урон по боссу", number(was.boss), number(now.boss), `${signed(boss, 1)}%`, boss);
     whole("life", "Здоровье", was.life, now.life);
     whole("mana", "Мана", was.pool, now.pool);
+    whole("spirit", "Дух", was.spirit, now.spirit);
     if (was.mana && now.mana && Math.abs(now.mana.net - was.mana.net) >= 0.5) add("mana", "Мана при стрельбе", exactly(was.mana.net), exactly(now.mana.net), `${signed(now.mana.net - was.mana.net, 1)}/с`, now.mana.net - was.mana.net);
     if (was.evade != null && now.evade != null && Math.round(was.evade) !== Math.round(now.evade)) add("evasion", "Шанс уклониться", `${Math.round(was.evade)}%`, `${Math.round(now.evade)}%`, signed(now.evade - was.evade), now.evade - was.evade);
   }
@@ -89,7 +90,8 @@ function changeTables(v) {
   const gone = [...(v.special || []).map((s) => `Пропадёт особое свойство: ${s}`), ...(!v.exact && v.lost ? v.lost.map((s) => `Потеряешь: ${s}`) : [])];
   return [group("Станет лучше", "up", rows.filter((r) => r.good > 0)), group("Станет хуже", "down", rows.filter((r) => r.good < 0), gone)];
 }
-const warnings = (v) => [v.weak, ...(v.exact?.warn || []).filter((w) => !/^По боссу/.test(w)), v.falls?.length && `Опасно низко станет: ${v.falls.join(", ")}`].filter(Boolean).map((w) => el("div", "warn", w));
+// В таблице потеря урона по боссу уже есть, а в коротком виде таблицы нет.
+const warnings = (v, brief = false) => [v.weak, ...(v.exact?.warn || []).filter((w) => brief || !/^По боссу/.test(w)), v.falls?.length && `Опасно низко станет: ${v.falls.join(", ")}`].filter(Boolean).map((w) => el("div", "warn", w));
 
 // --- Свойства ---
 // Слово справа отвечает, хорош ли стат. Под текстом видно почему: как выпал, нужен ли, что меняется.
