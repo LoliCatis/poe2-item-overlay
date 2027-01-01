@@ -2,21 +2,38 @@
 // Советы по дереву: куда вложить следующие очки и какие взятые таланты почти ничего не дают.
 const { gain } = require("./exact");
 const { matchLine, russian } = require("./item");
-const NAMES = require("./data/passives.json");
+const { passive: name } = require("./passives");
 
 const SHOW = 8, CHEAP = 4, WEAK = 0.5;
-const name = (t) => NAMES[t.id] || t.name;
+const QUEST_POINTS = 24, CAMPAIGN_LEVEL = 65; // столько очков дают задания кампании к её концу
 const text = (line) => { const m = matchLine(line); return m ? russian(m.ref, m.values) : line; };
-const view = (t) => ({ id: t.id, name: name(t), points: t.points, damage: t.damage, life: t.life, odd: !!t.odd, stats: (t.text || []).map(text) });
+// Работает не всегда: от состояния врага, фляги, недавнего действия. Движок такую пользу может не посчитать или завысить.
+const SOMETIMES = /\b(if|while|when|whenever|recently|against|during|for each|for every|per|chance|on (hit|kill)|shock|ignit|freez|chill|electrocut|pin|stun|bleed|poison|flask|charm|culling|mark|exposure|break|presence|duration|triggers?|grants skill)/i;
+const condition = (t) => {
+  const all = (t.text || []).join("\n");
+  return /enem(y|ies) you mark|marked enem/i.test(all) ? "только по помеченным врагам" : SOMETIMES.test(all) ? "работает по условию, прочитай описание" : "";
+};
+const view = (t) => ({ id: t.id, name: name(t), points: t.points, damage: t.damage, boss: t.boss, life: t.life, odd: !!t.odd, after: t.after || "", when: condition(t), stats: (t.text || []).map(text) });
 
-function adviseTree(tree, focus) {
+// Если по дороге уже лежит полезный талант, считаем только то, что даёт остаток пути.
+function rest(t, all, each) {
+  const via = (t.via || []).map((id) => all.find((x) => x.id === id)).filter((v) => v && v.points < t.points && each(v) > 0).sort((a, b) => b.points - a.points)[0];
+  if (!via) return t;
+  const left = (a, b) => (a == null || b == null ? a : ((1 + a / 100) / (1 + b / 100) - 1) * 100);
+  return { ...t, after: name(via), points: t.points - via.points, damage: left(t.damage, via.damage), boss: left(t.boss, via.boss), life: left(t.life, via.life) };
+}
+function adviseTree(tree, focus, level = 0) {
   if (!tree || tree.error) return tree;
-  const each = (t) => gain(t, focus) / t.points;
-  const take = tree.take.filter((t) => each(t) > 0 && !t.broken.length).sort((a, b) => each(b) - each(a) || a.id - b.id).slice(0, SHOW).map(view);
-  // Снимать советуем только короткие ветки, которые ничего не держат, и только если движок понял всё, что в них есть.
-  const weak = tree.taken.filter((t) => t.points <= CHEAP && !t.others.length && !t.odd && !t.other && !t.broken.length && Math.abs(t.damage) < WEAK && Math.abs(t.life) < WEAK)
-    .sort((a, b) => b.points - a.points || a.id - b.id).map(view);
-  const unknown = tree.taken.filter((t) => t.odd).map(name);
-  return { used: tree.used, take, weak, unknown };
+  // Добивание и прочее по условию на боссе не работает, поэтому берём меньшую из двух прибавок урона.
+  const each = (t) => gain({ damage: t.boss == null ? t.damage : Math.min(t.damage, t.boss), life: t.life }, focus) / t.points;
+  const usable = tree.take.filter((t) => !t.broken.length);
+  const take = usable.map((t) => rest(t, usable, each)).filter((t) => each(t) > 0.05).sort((a, b) => each(b) - each(a) || a.id - b.id).slice(0, SHOW).map(view);
+  const idle = (t) => t.points <= CHEAP && !t.others.length && !t.broken.length && [t.damage, t.boss || 0, t.life].every((n) => Math.abs(n) < WEAK);
+  // Снимать советуем, только если движок понял всё, польза не зависит от условий и её нет ни на враге, ни на боссе.
+  const unsure = (t) => t.odd || condition(t);
+  const weak = tree.taken.filter((t) => idle(t) && !t.other && !unsure(t)).sort((a, b) => b.points - a.points || a.id - b.id).map(view);
+  const unknown = tree.taken.filter((t) => t.odd || (idle(t) && unsure(t))).map(name);
+  const total = level >= CAMPAIGN_LEVEL ? level - 1 + QUEST_POINTS : null;
+  return { used: tree.used, total, free: total && Math.max(0, total - tree.used), take, weak, unknown };
 }
 module.exports = { adviseTree };

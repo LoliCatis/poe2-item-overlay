@@ -116,8 +116,8 @@ function readSwap(item, source, r) {
 }
 
 // Таланты из дерева: что даёт каждый вместе с путём до него и что потеряешь, если снять.
-function talent(t, o, base) {
-  return { ...t, damage: pct(o.CombinedDPS, base.CombinedDPS), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), speed: 0,
+function talent(t, o, base, boss) {
+  return { ...t, damage: pct(o.CombinedDPS, base.CombinedDPS), boss: pct(o.BossDPS, boss), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), speed: 0,
     other: ["ManaRegenRecovery", "Mana", "SpiritUnreserved", "EffectiveMovementSpeedMod", "ManaPerSecondCost"].some((k) => Math.abs((o[k] || 0) - (base[k] || 0)) > Math.abs(base[k] || 0) * 0.01) };
 }
 
@@ -145,7 +145,7 @@ function createExact({ spawn, log, changed }) {
       if (base !== from || job) return;
       if (r.error) { treeWanted = false; tree = { error: r.error }; log({ engine: r.error }); return changed(); }
       const list = (x) => (Array.isArray(x) ? x : []); // пустой список Lua приходит как {}
-      tree = { used: r.used, take: [], taken: [], rest: [...list(r.take).map((t) => ({ ...t, kind: "take" })), ...list(r.taken).map((t) => ({ ...t, kind: "taken", others: list(t.others) }))] };
+      tree = { used: r.used, boss: r.boss, take: [], taken: [], rest: [...list(r.take).map((t) => ({ ...t, kind: "take", via: list(t.via) })), ...list(r.taken).map((t) => ({ ...t, kind: "taken", others: list(t.others) }))] };
       tree.total = tree.rest.length;
     }
     const part = tree.rest.splice(0, 10);
@@ -153,7 +153,7 @@ function createExact({ spawn, log, changed }) {
       const r = await c.ask({ cmd: "talents", ids: part.map((t) => t.id) }, 20000);
       if (base !== from || job) return;
       if (r.error) { treeWanted = false; tree = { error: r.error }; log({ engine: r.error }); return changed(); }
-      part.forEach(({ kind, ...t }, i) => tree[kind].push(talent(t, r.list[i], base)));
+      part.forEach(({ kind, ...t }, i) => tree[kind].push(talent(t, r.list[i], base, tree.boss)));
     }
     if (!tree.rest.length) { treeWanted = false; changed(); }
   }

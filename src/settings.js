@@ -137,13 +137,14 @@ function drawTree(c) {
   if (!t) { window.api.tree(); return say("Считаю таланты рядом с твоими, это несколько секунд…"); }
   if (t.error) return say("Дерево посчитать не вышло. Причина записана в log.txt рядом с программой.");
   const row = (x, n) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "", points(x.points))),
-    ...(n ? [exactLine({ damage: x.damage, life: x.life }, true)] : []),
+    ...(n ? [exactLine({ damage: x.damage, boss: x.boss, life: x.life }, true)] : []), ...(x.after ? [el("small", "", `Дальше по пути за «${x.after}», посчитано сверх него`)] : []), ...(x.when ? [el("small", "warn", x.when[0].toUpperCase() + x.when.slice(1))] : []),
     el("small", "", x.stats.join("; ")), ...(x.odd ? [el("small", "warn", "Часть свойств движок не понял, польза может быть больше")] : []));
-  const weak = t.weak.length ? [el("h3", "", "Взято, но почти не помогает"), el("p", "", "Если снять, урон и живучесть изменятся меньше чем на полпроцента."), el("ul", "talents", null, ...t.weak.map((x) => row(x, false)))] : [el("p", "", "Бесполезных крупных талантов среди взятых не нашёл.")];
+  const weak = t.weak.length ? [el("h3", "", "Взято, но почти не помогает"), el("p", "", "Если снять, урон по обычному врагу, урон по боссу и живучесть изменятся меньше чем на полпроцента."), el("ul", "talents", null, ...t.weak.map((x) => row(x, false)))] : [el("p", "", "Бесполезных крупных талантов среди взятых не нашёл.")];
   $("tree").replaceChildren(el("h2", "", "Куда вложить очки"),
+    ...(t.total ? [el("p", "", `Занято ${t.used} из ${t.total} очков${t.free ? `, свободно ${t.free}` : ""}. Всего считаю по уровню и всем наградам за задания.`)] : []),
     el("p", "", "Сверху самое выгодное на одно очко. Очки и прибавка посчитаны вместе с путём. Название можно вбить в поиск на дереве в игре."),
     ...(t.take.length ? [el("ol", "talents", null, ...t.take.map((x) => row(x, true)))] : [el("p", "", "Рядом нет талантов, которые заметно прибавят урон или живучесть.")]), ...weak,
-    ...(t.unknown.length ? [el("p", "", `Не могу судить, движок понял не всё: ${t.unknown.join(", ")}.`)] : []),
+    ...(t.unknown.length ? [el("p", "", `Не могу судить, они работают по условию или движок понял не всё: ${t.unknown.join(", ")}.`)] : []),
     el("p", "", `Дерево из файла от ${new Date(c.build.time).toLocaleString("ru", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}. Взял новые очки после этого, импортируй персонажа в Path of Building ещё раз. Смену правил и таланты восхождения не советую, их решай сам.`));
 }
 function draw(c) {

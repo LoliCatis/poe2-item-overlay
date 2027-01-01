@@ -156,7 +156,7 @@ function character() {
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, named(worn()), !!build, exact.get), latest,
-    exact: (({ ready: on, busy, skill, skills, problem }) => ({ on, busy, skill, skills, problem }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus),
+    exact: (({ ready: on, busy, skill, skills, problem }) => ({ on, busy, skill, skills, problem }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level),
   };
 }
 const pushCharacter = () => {

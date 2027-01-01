@@ -281,21 +281,31 @@ function commands.tree()
 				taken[#taken + 1] = t
 			elseif node.path and node.pathDist and node.pathDist <= REACH then
 				local t = about(node)
-				t.points = node.pathDist
+				t.points, t.via = node.pathDist, {}
+				-- Крупные таланты по дороге: их польза уже сидит в пользе этого.
+				for _, n in pairs(node.path) do if n ~= node and n.type == "Notable" then t.via[#t.via + 1] = n.id end end
 				take[#take + 1] = t
 			end
 		end
 	end
-	return { take = take, taken = taken, used = (build.spec:CountAllocNodes()) }
+	return { take = take, taken = taken, used = (build.spec:CountAllocNodes()), boss = enemies.boss.base.CombinedDPS }
 end
 function commands.talents(q)
-	local out = {}
-	enter(enemies.usual)
+	local out, sets = {}, {}
 	for i, id in ipairs(q.ids) do
 		local node, set = build.spec.nodes[id], {}
 		for _, n in pairs(node.alloc and node.depends or node.path) do set[n] = true end
 		set[node] = true
-		out[i] = pick(enemies.usual.calc(node.alloc and { removeNodes = set } or { addNodes = set }))
+		sets[i] = node.alloc and { removeNodes = set } or { addNodes = set }
+	end
+	-- Пробивание сопротивлений видно только на боссе, у обычного врага их нет.
+	enter(enemies.boss)
+	local bosses = {}
+	for i, set in ipairs(sets) do bosses[i] = enemies.boss.calc(set, nil, nil, true).CombinedDPS end
+	enter(enemies.usual)
+	for i, set in ipairs(sets) do
+		out[i] = pick(enemies.usual.calc(set))
+		out[i].BossDPS = bosses[i]
 	end
 	return { list = out }
 end
@@ -314,5 +324,10 @@ end
 function HANDLE(text)
 	local q = json.decode(text)
 	local ok, r = pcall(commands[q.cmd], q)
+	-- Примерки оставляют много мусора, а сам Lua убирает его поздно и держит память.
+	if collectgarbage("count") > (TIDY or 0) * 1.25 then
+		collectgarbage("collect")
+		TIDY = collectgarbage("count")
+	end
 	return json.encode(ok and r or { error = tostring(r) })
 end

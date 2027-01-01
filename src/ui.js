@@ -72,7 +72,7 @@ const percent = (n) => { const v = Math.round(n || 0); return v ? `${v > 0 ? "+"
 const trend = (n) => (Math.round(n || 0) > 0 ? "up" : Math.round(n || 0) < 0 ? "down" : "");
 function exactLine(e, brief) {
   const part = (name, n) => el("span", trend(n), name, el("strong", "", percent(n)));
-  const box = el("div", "", null, el("div", "exact", null, part("Урон", e.damage), part("Выдержишь урона", e.life), ...(e.speed ? [part("Бег", e.speed)] : [])));
+  const box = el("div", "", null, el("div", "exact", null, part("Урон", e.damage), ...(brief && "boss" in e && e.boss != null ? [part("По боссу", e.boss)] : []), part("Выдержишь урона", e.life), ...(e.speed ? [part("Бег", e.speed)] : [])));
   if (!brief && e.was) {
     const row = (name, a, b, unit = "") => (a == null || b == null ? null : el("tr", trend(b - a) || "even", null, el("th", "", name), el("td", "", `${unit ? sign(a) : number(a)}${unit}`), el("td", "", "→"), el("td", "to", `${unit ? sign(b) : number(b)}${unit}`)));
     const sign = (n) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${String(Math.abs(n)).replace(".", ",")}`;

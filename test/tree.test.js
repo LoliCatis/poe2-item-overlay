@@ -18,3 +18,14 @@ test("дерево: почти бесполезным называем толь�
   assert.deepEqual(a.weak.map((x) => x.id), [1]);
   assert.deepEqual(a.unknown, ["T3"]);
 });
+test("дерево: пробивание видно на боссе, условное не называем лишним", () => {
+  const taken = [t(1, 1, 0, 0, { boss: -14.8, text: ["Damage Penetrates 15% Lightning Resistance"] }), t(2, 1, 0, 0, { boss: 0, text: ["25% increased Damage if you've used a Life Flask in the past 8 seconds"] }), t(3, 1, 0, 0, { boss: 0 })];
+  const a = adviseTree({ used: 87, take: [], taken }, "even", 66);
+  assert.deepEqual([a.weak.map((x) => x.id), a.unknown, a.total, a.free], [[3], ["T2"], 89, 2]);
+});
+test("дерево: путь и его конец не выдаём за две прибавки, добивание считаем по боссу", () => {
+  const take = [t(1, 2, 6.2, 0, { boss: 7.5 }), t(2, 4, 6.2, 5, { boss: 7.5, via: [1] }), t(4, 1, 53.8, 0, { boss: 5.3, text: ["Culling Strike against Enemies you Mark"] })];
+  const a = adviseTree({ used: 9, take, taken: [] }, "even").take, end = a.find((x) => x.id === 2);
+  assert.deepEqual([end.points, Math.round(end.damage), Math.round(end.life), end.after], [2, 0, 5, "T1"]);
+  assert.equal(a[0].when, "только по помеченным врагам");
+});
