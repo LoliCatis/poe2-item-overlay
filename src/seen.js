@@ -159,7 +159,8 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
   // Надетая вещь под тем именем и с тем текстом, что в игре, если её там уже видели.
   const known = { worn, full, game: (place) => { const w = worn.find((x) => x.place === place); return w && (seen.find((s) => sameItem(s.item, w))?.item || w); } };
   for (const { id, item, time } of seen) {
-    if (worn.some((w) => sameItem(w, item))) continue;
+    // Надетая вещь со вставленной руной сама себе не замена.
+    if (worn.some((w) => sameItem(w, item) || sameBody(w, item))) continue;
     const r = isFlask(item.slot) ? judge(item, profile, worn) : applyExact(judge(item, profile, worn), exactOf(item), item, profile, known);
     if (r.error) continue;
     const x = { id, time, item, r, value: (item.slot === "bow" && r.dpsValue) || r.score || 0 };
@@ -208,6 +209,6 @@ function rankFlasks(list, known, profile) {
 
 // Та же вещь, только руны в ней другие: игрок вставил их уже после отметки.
 const bare = (x) => ({ ...x, mods: x.mods.filter((m) => !m.rune) });
-const sameBody = (a, b) => a.mods.concat(b.mods).some((m) => m.rune) && sameItem(bare(a), bare(b));
+const sameBody = (a, b) => a.slot === b.slot && a.mods.concat(b.mods).some((m) => m.rune) && sameItem(bare(a), bare(b));
 
-module.exports = { sameBody, remember, clean, rank };
+module.exports = { GO, LOSES, sameBody, remember, clean, rank };

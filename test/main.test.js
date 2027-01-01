@@ -295,6 +295,38 @@ test("надетая вещь: карточка отвечает, что с не
   assert.match(card().advice.label, /Оставь|оставь|замен/i);
   assert.deepEqual(card().advice, ipc.character().worn.find((w) => w.name === "Solid Loop").advice);
 });
+// Вещь из импорта, а игра показывает её по-русски и уже с новым гнездом или руной.
+const shell = (sockets, rune = "") => ["Класс предмета: Нательные доспехи", "Редкость: Редкий", "Грозовой панцирь", "Клёпаный жилет", "--------", "Уклонение: 100", "--------", ...(sockets ? [`Гнезда: ${sockets} `, "--------"] : []),
+  "Уровень предмета: 66", "--------", ...(rune ? [rune, "--------"] : []), "+12% к сопротивлению огню", "+75 к максимуму здоровья", "45% увеличение уклонения", "+17% к сопротивлению холоду"].join("\n");
+test("F5 на вещи из импорта замечает новое гнездо и новую руну, F4 предупреждает до F5", async () => {
+  const was = ipc.character().build.file, file = path.join(root, "Builds", "Runes.xml");
+  fs.writeFileSync(file, fs.readFileSync(path.join(root, "Builds", "Sample.xml"), "utf8").replace("<Import ", '<Import lastCharacterHash="runes" ').replace("{rune}", ""));
+  ipc.save({ pobFile: file });
+  ipc.forget("all");
+  const holes = () => { const x = ipc.character().runes.list.find((w) => w.place === "Body Armour"); return [x.empty, x.altered]; }, on = () => ipc.character().worn.find((w) => w.place === "Body Armour");
+  const cold = () => JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8")).of["игрок:runes"]["Body Armour"].item.mods.filter((m) => m.ref === "#% to Cold Resistance").reduce((n, m) => n + m.value, 0);
+  assert.deepEqual(holes(), [1, false]);
+  await press("F5", shell("S S"));
+  assert.deepEqual([card().worn, card().holes, holes(), ipc.character().marked], ["already", 2, [2, false], []]);
+  assert.equal(on().name, "Грозовой панцирь", "русское имя узнаём и по F5");
+  const rune = "+14% к сопротивлению холоду (rune)";
+  await press("F4", shell("S S", rune));
+  assert.match(card().advice.label, /Это твоя вещь/);
+  assert.deepEqual(holes(), [1, true], "в занятое гнездо не советуем и до F5");
+  assert.equal(ipc.character().seen.some((s) => s.name === "Грозовой панцирь"), false, "сама себе не замена");
+  await press("F5", shell("S S", rune));
+  assert.deepEqual([card().worn, holes(), ipc.character().marked], ["new", [1, false], ["Body Armour"]]);
+  assert.equal(cold(), 31, "холод руны в записи есть");
+  // Дальше вещь отмечена вручную: те же два случая.
+  await press("F5", shell("S S S", rune));
+  assert.deepEqual([card().worn, card().holes, holes()], ["already", 2, [2, false]]);
+  await press("F5", shell("S S S", "+28% к сопротивлению холоду (rune)"));
+  assert.deepEqual([card().worn, holes()], ["new", [1, false]]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8")).of["игрок:runes"]["Body Armour"].item.sockets, 3);
+  await press("F5", shell("S-S-S", "+28% к сопротивлению холоду (rune)"));
+  assert.equal(holes()[0], null, "незнакомую запись гнёзд за пустоту не выдаём");
+  ipc.save({ pobFile: was });
+});
 test("повторное F4 на надетой вещи: карточка есть и с движком, и без него", async () => {
   const text = ring("Solid Loop", 60);
   assert.deepEqual(await visits(text), ["Solid Loop", "Solid Loop", "Solid Loop"]);

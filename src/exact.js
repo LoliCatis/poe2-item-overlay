@@ -393,6 +393,9 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
       quests = [...quests.filter((x) => !x.item), { item, later, search: start(against), source: () => sourceOf(item), ask: null, done: (value) => fits.set(item, { key: k, value }) }];
       run();
     },
+    // На какой вопрос про руны этой вещи уже есть ответ и свободна ли очередь для следующего.
+    fitKey: (item) => { const f = fits.get(item); return f && "value" in f ? f.key : undefined; },
+    quiet: () => !!base && !job && !quests.length && !wanted,
     fit: (item) => { const f = !job && fits.get(item)?.value; return f && !f.error ? f : null; },
     askRunes(k, later, start, itemOf) {
       if (!base || job || runesKey === k) return;

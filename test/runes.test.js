@@ -36,6 +36,40 @@ test("TC-14: запас сопротивления тратится, преду�
   assert.equal(drains({ was: { full: full(97) }, now: { full: full(82), cap: { fire: 75, cold: 75, lightning: 80 } } }, 0).length, 0);
   assert.equal(drains({ was: { full: full(97) }, now: { full: full(76), cap: { fire: 75, cold: 75, lightning: 80 } } }, 0)[0].key, "lightning");
 });
+test("мелкие потери от настоящих замен складываются, свой счёт начинает новый импорт", () => {
+  const at = (cold) => ({ fire: 75, cold, lightning: 75 }), cap = { fire: 75, cold: 75, lightning: 75 };
+  const say = (from, to, peak) => seal(["Надень", "живучесть +9%"], { view: { exact: { damage: 0, life: 9, broken: [], was: { ...at(from), chaos: 10, full: at(from) }, now: { ...at(to), chaos: 10, full: at(to), cap } } }, sure: { level: "high", text: "" }, profile: { ...P, stage: "farmer", peak } }).advice[0];
+  assert.deepEqual([[75, 73], [73, 69], [69, 65], [65, 61]].map(([a, b]) => say(a, b, at(75))), ["Надень", "Надень с оговоркой", "Надень с оговоркой", "Надень с оговоркой"]);
+  assert.equal(say(69, 72, at(75)), "Надень", "сопротивление растёт, возвращать нечего");
+  assert.equal(say(69, 65, null), "Надень", "потерь до этого не было");
+  // Пик помнит последняя действующая отметка.
+  const { mark, unmark, peakOf } = require("../src/wear"), one = parseItem("Item Class: Belts\nRarity: Rare\nOne\nLinen Belt\n--------\nItem Level: 70\n--------\n+40 to maximum Life");
+  const m = mark({}, one, [], P).marks;
+  m.Belt.peak = at(125);
+  assert.deepEqual(peakOf(m, []), at(125));
+  assert.equal(peakOf(unmark(m, "Belt").marks, []), null);
+  assert.equal(peakOf(m, [{ ...one, place: "Belt" }]), null, "вещь пришла с импортом");
+});
+test("окно само называет набор, который сильнее после кампании", () => {
+  // Сейчас до предела не хватает огня, а после кампании ещё и молнии с холодом.
+  const { value } = drive(runes.plan({ ...ask, rivals: [] }, compare)), first = value.variants[0], gain = (v) => v.e.later.life;
+  const top = value.variants.reduce((a, v) => (gain(v) > gain(a) ? v : a));
+  assert.equal(value.stronger, gain(top) - gain(first) >= 1 ? top.key : "");
+  const fake = (o, b) => { const r = compare(o, b); const storm = o.runs || 0; return { ...r, life: storm ? 3 : r.life, later: { ...r.later, life: storm ? 30 : r.later.life } }; };
+  const g = runes.plan({ ...ask, rivals: [] }, fake), answer = (s) => ({ ...engine(s), runs: Object.values(s.runes).flat().filter((x) => x === "Vision Rune").length === 3 ? 1 : Object.values(s.runes).flat().includes("Vision Rune") && Object.values(s.runes).flat().every((x) => x === "Vision Rune") ? 1 : 0 });
+  let r = g.next();
+  while (!r.done) r = g.next(r.value.list.map(answer));
+  assert.equal(r.value.stronger, "*:Vision Rune|*:Vision Rune|*:Vision Rune");
+  assert.ok(r.value.variants.some((v) => v.key === r.value.stronger));
+  assert.ok(r.value.variants.every((v) => v.modes.length === 1 || !v.modes.includes("После кампании")));
+});
+test("незнакомая запись гнёзд это «не знаю», руну сверяем без допуска", () => {
+  const { sameItem } = require("../src/judge");
+  for (const s of ["S-S", "2", "G S"]) assert.equal(runes.empty(body(s)), null, s);
+  const mine = parsePobItem("Rarity: RARE\nTest\nGladiator Armour\nArmour: 300\nSockets: S S\nRune: None\nImplicits: 0\n+28% to Cold Resistance\n+31 to Armour");
+  assert.equal(sameItem(mine, body("S S")), true);
+  assert.equal(sameItem(mine, body("S S", "+14% к сопротивлению огню (rune)")), false);
+});
 test("одинаковые руны кладём вместе, в занятое не кладём", () => {
   const g = { rune: "Glacial Rune" }, d = { rune: "Desert Rune" }, holes = { "Body Armour": 2, Helmet: 1 };
   assert.deepEqual(runes.assign([g, d, g], holes), { "Body Armour": ["Desert Rune", "Glacial Rune"], Helmet: ["Glacial Rune"] });

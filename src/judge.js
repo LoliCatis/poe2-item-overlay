@@ -110,9 +110,17 @@ const CYRILLIC = /[а-я]/i;
 // PoB называет похищение маны иначе, а бонус руны для других классов игра в тексте вещи не повторяет.
 const SAME_REF = { "Leeches #% of Physical Damage as Mana": "Leech #% of Physical Attack Damage as Mana", "Leeches #% of Physical Damage as Life": "Leech #% of Physical Attack Damage as Life" };
 const plain = (mods) => sumMods(mods.filter((m) => !m.ref.startsWith("Bonded:")).map((m) => (SAME_REF[m.ref] ? { ...m, ref: SAME_REF[m.ref] } : m)));
+// Отметку рун хранят записи с третьей версии и вещи из файла Path of Building. Где она есть у обеих, руны сверяем без допуска:
+// новая руна меняет вещь, и пропустить её значит советовать другую в занятое гнездо.
+const knowsRunes = (x) => (x.v >= 3 || Array.isArray(x.runes)) && !x.runeUnknown;
+function sameRunes(a, b) {
+  if (!knowsRunes(a) || !knowsRunes(b)) return true;
+  const x = plain(a.mods.filter((m) => m.rune)), y = plain(b.mods.filter((m) => m.rune));
+  return x.size === y.size && [...x].every(([ref, s]) => y.has(ref) && Math.abs(s.value - y.get(ref).value) <= 0.5);
+}
 // Та же вещь, только если совпали и статы, и их значения: её могли перековать после импорта.
 function sameItem(a, b) {
-  if (a.slot !== b.slot) return false;
+  if (a.slot !== b.slot || !sameRunes(a, b)) return false;
   const x = plain(a.mods), y = plain(b.mods);
   const nameA = a.pobName || a.name, nameB = b.pobName || b.name;
   if (nameA !== nameB) {

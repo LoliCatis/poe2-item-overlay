@@ -75,4 +75,13 @@ function cleanMarks(raw) {
     && (m.over === null || typeof m.over === "string")));
 }
 
-module.exports = { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active };
+// Лучшие суммы сопротивлений с последнего импорта, без штрафа этапа. Помнит их последняя действующая отметка,
+// поэтому новый импорт и отмена сами возвращают счёт назад.
+const STATS = ["fire", "cold", "lightning"];
+function peakOf(marks, build) {
+  const last = active(marks, build).map(([, m]) => m).filter((m) => STATS.every((k) => Number.isFinite(m.peak?.[k]))).sort((a, b) => b.time - a.time)[0];
+  return last ? last.peak : null;
+}
+const higher = (a, b) => (a && b ? Object.fromEntries(STATS.map((k) => [k, Math.max(a[k], b[k])])) : a || b);
+
+module.exports = { peakOf, higher, PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active };

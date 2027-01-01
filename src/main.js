@@ -4,8 +4,8 @@ const fs = require("fs");
 const path = require("path");
 const { parseItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
-const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active } = require("./wear");
-const { remember, clean, rank, sameBody } = require("./seen");
+const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active, peakOf, higher } = require("./wear");
+const { remember, clean, rank, sameBody, GO, LOSES } = require("./seen");
 const { createExact, findEngine, gain } = require("./exact");
 const { toEnglish, russianName } = require("./english");
 const { isFlask, charmHint } = require("./flasks");
@@ -216,7 +216,8 @@ function refreshBuild() {
   if (state !== lastState) { lastState = state; pushCharacter(); }
 }
 function current() {
-  const out = { ...profile, worth, mainSkill: exact.state().skill };
+  const top = peakOf(marks, build?.worn || []), off = STAGES[profile.stage].penalty;
+  const out = { ...profile, worth, mainSkill: exact.state().skill, peak: top && Object.fromEntries(Object.entries(top).map(([k, n]) => [k, n + off])) };
   if (build && !profile.manual) {
     // Движок уже посчитал персонажа со всеми отметками. Пока он считает, прикидываем сами.
     const e = exact.state().base;
@@ -252,7 +253,7 @@ const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
 // Имена в билде английские. Если вещь уже смотрели в игре, показываем её русское имя.
 // Русские названия уникальных вещей и камней известны заранее.
 const gem = (name) => GEMS[name] || name;
-const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, name: seen.find((s) => sameItem(s.item, w))?.item.name || (w.rarity === "unique" && UNIQUES[w.pobName || w.name]) || russianName(w) }));
+const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, name: (seen.find((s) => sameItem(s.item, w)) || seen.find((s) => sameBody(s.item, w)))?.item.name || (w.rarity === "unique" && UNIQUES[w.pobName || w.name]) || russianName(w) }));
 
 // Какой билд стоит за советом. Своих важностей у этапа может не быть, и об этом говорим прямо.
 function guide() {
@@ -264,7 +265,7 @@ const known = () => (build ? { unread: build.unread.filter((p) => !marks[p]), ch
 const pending = (item) => { if (isFlask(item.slot)) return false; const s = exact.state(); return s.busy || (s.ready && !exact.get(item)); };
 // Пока движок считает, вывода нет: иначе на миг показался бы один совет, а потом другой.
 function judged(list, p = current()) {
-  return rank(list, p, named(worn()), known(), exact.get, others.of, exact.fit).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
+  return rank(list, p, named(worn()), known(), exact.get, others.of, exact.fit).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : unfitted(list.find((s) => s.id === r.id).item, r) ? { ...r, unfitted: true, advice: { ...r.advice, why: `${r.advice.why}. С рунами ещё считаю` } } : r));
 }
 // Долгий вопрос движку: что даёт персонажу каждое свойство и где слабее всего. Две-три секунды один раз на персонажа.
 // Прошлые ответы держим, пока считаются новые: надел вещь, и польза свойств сильно не поменялась.
@@ -288,13 +289,21 @@ function askSets() {
 }
 // --- Руны ---
 // Пустые гнёзда надетого. Запись из игры новее файла: после импорта гнездо могли добавить или занять.
-const looked = (w) => seen.find((s) => s.item.v >= 3 && sameItem(s.item, w))?.item || w;
+const since = (place) => (active(marks, build?.worn || []).find(([p]) => p === place)?.[1].time ?? build?.time) || 0;
+// Прочитанная позже отметки и файла та же вещь, но с другими рунами: её вставили, а F5 ещё не нажали.
+const altered = (w) => seen.find((s) => s.time > since(w.place) && !sameItem(s.item, w) && sameBody(s.item, w))?.item;
+function looked(w) {
+  const it = altered(w) || seen.find((s) => s.item.v >= 3 && sameItem(s.item, w))?.item;
+  if (!it) return w;
+  // Гнёзд на вещи меньше не становится: верим той записи, где их больше.
+  return it.sockets == null || w.sockets == null ? it : { ...it, sockets: Math.max(it.sockets, w.sockets) };
+}
 const emptyIn = (w) => runes.empty(looked(w));
 // Следующий этап снимет ещё часть сопротивлений, а руну потом не вынуть. После кампании этап один.
 const laterPenalty = () => (STAGES[profile.stage].penalty > STAGES.farmer.penalty ? STAGES.farmer.penalty : null);
 let planned = { pick: "", chain: [] }, plannedFor = ""; // выбранный набор рун и замены поверх него
 function holesNow() {
-  const list = named(worn()).filter((w) => runes.SOCKETED[w.slot]).map((w) => ({ place: w.place, slot: w.slot, name: w.name, empty: emptyIn(w), sockets: looked(w).sockets ?? null }));
+  const list = named(worn()).filter((w) => runes.SOCKETED[w.slot]).map((w) => ({ place: w.place, slot: w.slot, name: w.name, empty: emptyIn(w), sockets: looked(w).sockets ?? null, unread: !!looked(w).socketsUnread, altered: !!altered(w) }));
   return { list, holes: Object.fromEntries(list.filter((x) => x.empty > 0).map((x) => [x.place, x.empty])) };
 }
 function askRunes() {
@@ -314,11 +323,26 @@ function runesShown() {
   return { list, count: Object.values(holes).reduce((n, x) => n + x, 0), tier: profile.runeTier, tiers: Object.entries(runes.TIERS).map(([id, t]) => ({ id, name: t.name })), twoStages: laterPenalty() != null, stage: STAGES[profile.stage].name, result: gone ? null : r };
 }
 // Новая вещь с рунами: спрашиваем про ту, что на карточке, и только если пустые гнёзда есть у неё или у надетой.
-function askFit(item, place) {
+function fitOrder(item, place) {
   const on = worn().find((w) => w.place === place), mine = runes.empty(item) || 0, theirs = (on && emptyIn(on)) || 0;
   const sure = exact.get(item), { runeTier: tier, focus } = profile;
-  if (!place || !(mine || theirs) || !sure?.exact) return;
-  exact.askFit(item, JSON.stringify([place, mine, theirs, tier, focus]), laterPenalty(), (compare) => runes.fit({ id: 1, place, mine, theirs, tier, focus }, compare));
+  if (!place || !(mine || theirs) || !sure?.exact) return null;
+  return { mine, theirs, key: JSON.stringify([place, mine, theirs, tier, focus]), start: (compare) => runes.fit({ id: 1, place, mine, theirs, tier, focus }, compare) };
+}
+function askFit(item, place) {
+  const o = fitOrder(item, place);
+  if (o) exact.askFit(item, o.key, laterPenalty(), o.start);
+}
+// Совет, который руны могут перевернуть, но ещё не посчитан: после запуска и после каждого F5 посчитанное пропадает.
+function unfitted(item, r) {
+  const o = r.compare?.exact && fitOrder(item, r.compare.place);
+  return !!o && exact.fitKey(item) !== o.key && ((o.mine && LOSES.has(r.advice.label) && !/есть лучше/.test(r.advice.why)) || (o.theirs && GO.has(r.advice.label)));
+}
+// Досчитываем такие советы сами, по одному и только когда движок свободен.
+function askRest(found) {
+  if (!exact.settled() || !exact.quiet()) return;
+  const r = found.find((x) => x.unfitted);
+  if (r) askFit(seen.find((s) => s.id === r.id).item, r.compare.place);
 }
 function setsShown() {
   const r = exact.sets();
@@ -338,6 +362,7 @@ const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { retu
 function character() {
   askMore();
   const p = current(), found = judged(seen, p);
+  askRest(found);
   const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   return {
@@ -455,9 +480,15 @@ function setMarks(next, numbers) {
   saveMarks();
   pushCharacter();
 }
+// Сопротивления персонажа сейчас, без предела и без штрафа этапа.
+function bareSums() {
+  const b = exact.state().base, off = STAGES[profile.stage].penalty;
+  return b?.FireResistTotal == null ? null : { fire: b.FireResistTotal - off, cold: b.ColdResistTotal - off, lightning: b.LightningResistTotal - off };
+}
 // Отмечаем вещь надетой. Цифры, вписанные руками, меняем только если знаем, какую вещь она сменила.
 // Место берём то же, что показала карточка: быстрая оценка и точный расчёт могут назвать разные кольца.
 function wear(item, place = null) {
+  const fresh = item;
   // Точный расчёт хранится у той записи, которую считали, а F5 читает вещь заново.
   item = seen.find((s) => sameItem(s.item, item))?.item || item;
   if (item.slot === "jewel" && !worn().some((w) => sameItem(w, item))) {
@@ -468,7 +499,10 @@ function wear(item, place = null) {
   }
   const now = worn(), busyBoth = (PLACES[item.slot] || []).every((p) => now.some((w) => w.place === p));
   const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, known(), exact.get)[0]?.compare?.place : null;
-  const r = mark(marks, item, build?.worn || [], current(), place || shown);
+  const peak = higher(peakOf(marks, build?.worn || []), bareSums());
+  // Место ищем по посчитанной записи, а запоминаем прочитанную только что: в ней новые гнёзда.
+  const r = mark(marks, fresh, build?.worn || [], current(), place || shown);
+  if (r && peak) r.marks[r.place].peak = peak;
   journal({ worn: r ? r.place : "уже отмечена", both: r?.both ? true : undefined });
   if (!r) return false;
   const byHand = !build || profile.manual;
@@ -676,11 +710,19 @@ function hintLoot(thing) {
 function wearItem(item) {
   const result = judge(item, current(), named(worn()));
   if (result.error) return show(result);
-  const before = named(worn()), done = wear(item);
+  const before = named(worn()), had = holesNow().list, done = wear(item);
   if (done?.why) return show({ error: done.why });
+  const was = !done && worn().find((w) => sameItem(w, item));
+  // Отмеченная раньше запись про гнёзда могла не знать: меняем её на прочитанную сейчас.
+  if (was && marks[was.place] && sameItem(marks[was.place].item, item)) setMarks({ ...marks, [was.place]: { ...marks[was.place], item } });
+  // Прочитанное по F5 помним так же, как по F4: по этой записи узнаём гнёзда и русское имя.
+  setSeen(remember(seen, item));
+  updateExact();
+  const old = was && had.find((x) => x.place === was.place), now = was && holesNow().list.find((x) => x.place === was.place);
+  const holes = now && now.empty != null && now.empty !== old?.empty ? now.empty : null;
   // Имя снятой вещи русское, если её уже видели в игре.
   const gone = done && !done.both && before.find((w) => w.place === done.place);
-  show({ ...judge(item, current(), named(worn())), wearKey: profile.wearKey, worn: done ? "new" : "already", both: done?.both?.name, instead: gone?.name,
+  show({ ...judge(item, current(), named(worn())), wearKey: profile.wearKey, worn: done ? "new" : "already", holes: holes ?? undefined, both: done?.both?.name, instead: gone?.name,
     left: done && PAIR[done.place] && named(worn()).find((w) => w.place === PAIR[done.place])?.name });
 }
 

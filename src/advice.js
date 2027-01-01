@@ -122,19 +122,21 @@ const risky = (v, profile) => v.exact.life <= -profile.risk;
 // После кампании игра снимет ещё часть, поэтому говорим, сколько останется тогда.
 // Запас сверх предела: «97%» молнии это 75 и ещё 22 про запас. Пока замена тратит его, терять нечего, а больше запаса отнимать нельзя.
 // Считаем по сумме без предела на обоих этапах. later: сколько игра снимет после кампании.
-function drains(e, later = 0) {
+// peak: лучшая сумма с последнего импорта. От неё мелкие потери складываются: 75 → 73 → 69 это уже шесть, а не два и четыре.
+function drains(e, later = 0, peak = null) {
   const was = e.was.full || e.was, now = e.now.full || e.now;
   return Object.keys(ELEMENTS).map((key) => {
     const cap = e.now.cap?.[key] ?? CAP, short = (n) => Math.max(0, cap - n);
     // Упавшее с полного предела заметно сразу, а там, где его и не было, мелочь пропускаем.
-    const felt = (at) => was[key] > now[key] && short(now[key] - at) - short(was[key] - at) >= (was[key] - at >= cap ? 3 : 5);
+    const from = Math.max(was[key], peak?.[key] ?? -Infinity);
+    const felt = (at) => was[key] > now[key] && short(now[key] - at) > short(was[key] - at) && short(now[key] - at) - short(from - at) >= (from - at >= cap ? 3 : 5);
     return felt(0) || (later && felt(later)) ? { key, cap, now: now[key], later: now[key] - later } : null;
   }).filter(Boolean);
 }
 function owes(e, profile) {
   if (e?.was?.fire == null) return "";
   const later = STAGES[profile.stage]?.penalty - STAGES.farmer.penalty || 0;
-  const list = drains(e, later);
+  const list = drains(e, later, profile.peak);
   // Хаос игра после кампании не снимает, предела для него не ждём: важно, что от него почти ничего не осталось.
   const chaos = e.was.chaos - e.now.chaos >= 10 && e.now.chaos < CHAOS ? `просядет хаос: ${Math.round(e.was.chaos)} → ${Math.round(e.now.chaos)}%` : "";
   const back = list.length ? `придётся вернуть ${list.map((x) => `${RETURN[x.key]}: ${[x.now < x.cap && `${Math.round(e.was[x.key])} → ${Math.round(x.now)}%`, later && x.later < x.cap && `после кампании ${Math.round(x.later)}%`].filter(Boolean).join(", ")}`).join("; ")}` : "";

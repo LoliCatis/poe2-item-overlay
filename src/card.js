@@ -18,7 +18,7 @@ const NUMBERS = /^(урон [+−]\d+%(, )?)?(живучесть [+−]\d+%)?$/;
 function answer(r, c) {
   if (r.worn) {
     const what = r.slot === "jewel" ? "он вставлен" : "она на тебе";
-    const why = r.worn !== "new" ? "Она уже отмечена надетой" : r.both ? `Надеты оба: и «${r.both}»` : `Теперь ${what}${r.instead ? ` вместо «${r.instead}»` : ""}`;
+    const why = r.worn !== "new" ? (r.holes == null ? "Она уже отмечена надетой" : r.holes ? `Она уже отмечена надетой. Пустых гнёзд теперь: ${r.holes}` : "Она уже отмечена надетой. Пустых гнёзд нет") : r.instead === r.name ? "Запомнил её заново, с новыми рунами и свойствами" : r.both ? `Надеты оба: и «${r.both}»` : `Теперь ${what}${r.instead ? ` вместо «${r.instead}»` : ""}`;
     return { label: r.worn === "new" ? "Запомнил" : "Уже знаю", tone: "good", why };
   }
   if (!r.advice) return { label: r.label, tone: r.grade, why: "" };
@@ -88,7 +88,7 @@ function runesBlock(r) {
   return el("div", "block other runes", null, el("h3", "", f.runes.length ? `С рунами: ${say(f.runes)}` : "Если вставить руны в надетую"), part("урон", f.e.damage), part("живучесть", f.e.life),
     f.e.later && Math.abs(f.e.later.life - f.e.life) >= 1 ? el("span", trend(f.e.later.life), null, "после кампании живучесть ", el("b", "", percent(f.e.later.life))) : null,
     f.worn.length ? el("small", "", `В надетой тоже есть пустые гнёзда, сравниваю её с рунами: ${say(f.worn)}`) : null,
-    f.runes.length ? el("small", "", "Вынуть руну нельзя, можно только заменить другой") : null);
+    f.runes.length ? el("small", "", "Вынуть руну нельзя. Новая на её месте уничтожит старую") : null);
 }
 const nextBlock = (x) => el("div", "block hope", null, el("b", "good", "Следующее улучшение"), el("span", "", x.next.text));
 // У путевого камня в коротком виде остаётся то, чего стоит бояться.

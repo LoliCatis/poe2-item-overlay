@@ -172,6 +172,8 @@ function parseItem(text) {
       }
       const holes = !inMod && line.match(/^(?:Sockets|Гн[её]зда): ([S ]+)$/);
       if (holes) { item.sockets = holes[1].replace(/ /g, "").length; continue; }
+      // Строка про гнёзда есть, но записана незнакомо: это «не знаю», а не «пустых нет».
+      if (!inMod && /^(?:Rune Sockets|Sockets|Гн[её]зд[а-яё]*)[^:]*:/i.test(line)) { item.sockets = null; item.socketsUnread = true; continue; }
       const prop = !inMod && line.match(/^([^:{]+): (.+)$/);
       if (prop && PROPS[prop[1]]) {
         const key = PROPS[prop[1]];
