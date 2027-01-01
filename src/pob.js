@@ -1,0 +1,113 @@
+"use strict";
+// Читает персонажа из файла, который сохраняет Path of Building (PoE2).
+// Формат сверен с настоящим файлом PoB, см. test/pob-sample.xml.
+const fs = require("fs");
+const path = require("path");
+const { matchLine, slotOf, RARITY } = require("./item");
+
+const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const decode = (s) => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, d, h, n) =>
+  d || h ? String.fromCodePoint(d ? +d : parseInt(h, 16)) : ENT[n] ?? all);
+const attrs = (s) => Object.fromEntries([...s.matchAll(/([\w:]+)="([^"]*)"/g)].map((m) => [m[1], decode(m[2])]));
+const tags = (xml, name) => [...xml.matchAll(new RegExp(`<${name}\\b([^>]*?)/?>`, "g"))].map((m) => attrs(m[1]));
+
+// «{range:0.25}+(16-20)% to Cold Resistance» -> «+17% to Cold Resistance»
+function plainLine(raw) {
+  const range = parseFloat((raw.match(/\{range:([\d.]+)/) || [])[1] ?? "0.5");
+  return raw.replace(/\{[^}]*\}/g, "").replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, (_, a, b) => {
+    const v = +a + range * (+b - +a);
+    return String(/\./.test(a + b) ? Math.round(v * 100) / 100 : Math.round(v));
+  }).trim();
+}
+
+function parsePobItem(text) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const start = lines.findIndex((l) => l.startsWith("Rarity: "));
+  if (start < 0) return null;
+  const word = lines[start].slice(8).toLowerCase();
+  const names = [];
+  let i = start + 1;
+  while (i < lines.length && !/^[A-Z][\w ]*: /.test(lines[i])) names.push(lines[i++]);
+  const base = names[names.length - 1] || "";
+  const item = {
+    itemClass: "", rarity: RARITY[word[0]?.toUpperCase() + word.slice(1)] || "other",
+    slot: slotOf("", base), name: names[0] || "", base: names.length > 1 ? base : "",
+    props: {}, requires: {}, mods: [], unknown: [], unidentified: false,
+  };
+  const KEYS = { Armour: "armour", Evasion: "evasion", "Energy Shield": "es", "Item Level": "ilvl" };
+  let inMods = false;
+  for (; i < lines.length; i++) {
+    if (!inMods) {
+      const m = lines[i].match(/^([\w ]+): (.*)$/);
+      if (m && KEYS[m[1]]) item.props[KEYS[m[1]]] = parseFloat(m[2]);
+      if (/^Implicits: \d/.test(lines[i])) inMods = true;
+      continue;
+    }
+    if (lines[i].includes("{disabled}")) continue;
+    const line = plainLine(lines[i]);
+    const hit = matchLine(line);
+    if (hit) item.mods.push(hit);
+    else if (/\d/.test(line)) item.unknown.push(line);
+  }
+  return item;
+}
+
+function parseBuild(xml) {
+  // PoB пишет файл не за один раз: недописанный не трогаем.
+  if (!/<PathOfBuilding2[\s>]/.test(xml) || !/<\/PathOfBuilding2>\s*$/.test(xml)) return null;
+  const build = tags(xml, "Build")[0] || {};
+  const stat = {};
+  for (const s of tags(xml, "PlayerStat")) stat[s.stat] = parseFloat(s.value);
+  const int = (k) => (Number.isFinite(stat[k]) ? Math.round(stat[k]) : null);
+  const resist = (k) => (int(`${k}Resist`) === null ? null : int(`${k}Resist`) + (int(`${k}ResistOverCap`) || 0));
+
+  const items = {};
+  for (const m of xml.matchAll(/<Item\b([^>]*)>([\s\S]*?)<\/Item>/g)) {
+    items[attrs(m[1]).id] = parsePobItem(decode(m[2].replace(/<ModRange[^>]*>/g, "")));
+  }
+  const active = (tags(xml, "Items")[0] || {}).activeItemSet;
+  const sets = [...xml.matchAll(/<ItemSet\b([^>]*)>([\s\S]*?)<\/ItemSet>/g)].map((m) => ({ ...attrs(m[1]), body: m[2] }));
+  const set = sets.find((s) => s.id === active) || sets[0];
+  const worn = [];
+  if (set) {
+    const suffix = { 2: " Swap", 3: " Set 3" }[set.weaponSet] || "";
+    for (const s of tags(set.body, "Slot")) {
+      const weapon = s.name.match(/^Weapon \d(.*)$/);
+      if (weapon && weapon[1] !== suffix) continue;
+      const item = items[s.itemId];
+      if (item && item.slot) worn.push({ ...item, place: s.name });
+    }
+  }
+  return {
+    level: parseInt(build.level, 10) || null,
+    className: build.ascendClassName && build.ascendClassName !== "None" ? build.ascendClassName : build.className || "",
+    str: int("Str"), dex: int("Dex"), int: int("Int"),
+    fire: resist("Fire"), cold: resist("Cold"), lightning: resist("Lightning"), chaos: resist("Chaos"),
+    life: int("Life"), mana: int("Mana"), spirit: int("Spirit"), evade: int("EvadeChance"),
+    imported: !!(tags(xml, "Import")[0] || {}).lastCharacterHash,
+    worn,
+  };
+}
+
+// Все сохранённые билды: сначала импортированные персонажи, потом свежие.
+function listBuilds(folders) {
+  const found = new Map();
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory() && depth < 3) walk(full, depth + 1);
+      else if (e.isFile() && /\.xml$/i.test(e.name)) {
+        try {
+          const time = fs.statSync(full).mtimeMs;
+          found.set(full, { file: full, name: e.name.replace(/\.xml$/i, ""), time });
+        } catch { /* файл исчез, пока смотрели */ }
+      }
+    }
+  };
+  folders.forEach((f) => walk(f, 0));
+  return [...found.values()].sort((a, b) => b.time - a.time);
+}
+
+module.exports = { parseBuild, parsePobItem, listBuilds };

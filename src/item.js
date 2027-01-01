@@ -35,6 +35,21 @@ const UNSCALABLE = /\s+—\s+(Unscalable Value|Неизменяемое знач
 const NUMBER = /[+-]?\d+(?:[.,]\d+)?(?:\(-?\d[^)]*\))?/g;
 const BASE_NAMES = Object.keys(BASES).sort((a, b) => b.length - a.length);
 
+// Русский текст стата по его английскому имени, числа подставляем свои.
+const RU = {};
+for (const [text, [ref, sign]] of Object.entries(LINES.ru)) if (!sign && !RU[ref]) RU[ref] = text;
+function russian(ref, values) {
+  let i = 0;
+  const t = (RU[ref] || ref).replace(/#/g, () => String(Math.round((values[i++] ?? 0) * 100) / 100).replace(".", ","));
+  const plus = /^# (к|to) |^#% (к|to) /.test(RU[ref] || ref) && values[0] > 0 ? "+" : "";
+  return plus + t[0].toUpperCase() + t.slice(1);
+}
+
+function slotOf(itemClass, base) {
+  const key = BASES[base] ? base : BASE_NAMES.find((b) => base.includes(b));
+  return CLASSES[itemClass] || (key && BASES[key]) || null;
+}
+
 const isItem = (text) => /^(Item Class|Класс предмета): /.test(text);
 const num = (s) => parseFloat(s.replace(",", "."));
 const ranges = (s) =>
@@ -59,7 +74,7 @@ function matchLine(raw) {
     const hit = LINES.ru[out] || LINES.en[out];
     if (hit) {
       const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 1;
-      return { ref: hit[0], value: avg * (hit[1] || 1), text: line.replace(/(\d)\(-?\d[^)]*\)/g, "$1") };
+      return { ref: hit[0], value: avg * (hit[1] || 1), values, text: line.replace(/(\d)\(-?\d[^)]*\)/g, "$1") };
     }
   }
   return null;
@@ -79,8 +94,7 @@ function parseItem(text) {
     if (!names.length && sections.length) names = sections.shift();
   }
   const base = names[names.length - 1] || "";
-  const baseKey = BASES[base] ? base : BASE_NAMES.find((b) => base.includes(b));
-  const slot = CLASSES[itemClass] || (baseKey && BASES[baseKey]) || null;
+  const slot = slotOf(itemClass, base);
 
   const item = {
     itemClass, rarity, slot,
@@ -125,4 +139,4 @@ function parseItem(text) {
   return item;
 }
 
-module.exports = { isItem, parseItem, matchLine };
+module.exports = { isItem, parseItem, matchLine, slotOf, russian, RARITY };

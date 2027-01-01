@@ -23,6 +23,7 @@ jobs:
         shell: pwsh
         run: |
           $env:SELF_TEST_PNG = "$pwd\dist\self-test.png"
+          $env:SELF_TEST_POB = "$pwd\test\pob-sample.xml"
           $p = Start-Process "dist\win-unpacked\PoE2 Item Overlay.exe" -ArgumentList "--self-test" -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Самопроверка зависла" }
           if ($p.ExitCode -ne 0) { throw "Самопроверка не прошла: $($p.ExitCode)" }

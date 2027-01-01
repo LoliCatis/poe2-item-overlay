@@ -22,9 +22,18 @@ function draw(r) {
     const fill = el("div");
     fill.style.width = `${s.fill}%`;
     li.append(el("div", s.fill ? "bar" : "", null, ...(s.fill ? [fill] : [])), el("i", "", s.why));
+    if (s.diff) li.lastChild.append(", ", el("b", "", s.diff));
     list.append(li);
   }
-  card.append(head, about, list);
+  card.append(head);
+  if (r.compare) {
+    const c = el("div", `cmp ${r.compare.verdict}`, r.compare.text);
+    const res = r.compare.resists || [];
+    if (res.length) c.append(el("div", "", `Станет: ${res.map((x) => `${x.name} ${x.from}% → ${x.to}%`).join(", ")}`));
+    if (r.compare.lost?.length) c.append(el("div", "", `Потеряешь: ${r.compare.lost.join("; ")}`));
+    card.append(c);
+  }
+  card.append(about, list);
   if (r.notes.length) card.append(el("div", "notes", null, ...r.notes.map((n) => el("div", "", n))));
 }
 window.api.onResult((r) => {

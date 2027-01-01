@@ -1,9 +1,10 @@
 "use strict";
-const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, ipcMain, nativeImage, screen } = require("electron");
+const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, dialog, ipcMain, nativeImage, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const { isItem, parseItem } = require("./item");
-const { judge } = require("./judge");
+const { judge, inspect } = require("./judge");
+const { parseBuild, listBuilds } = require("./pob");
 const { DEFAULT_PROFILE } = require("./build");
 
 const GAME = "Path of Exile 2";
@@ -25,16 +26,75 @@ function cleanProfile(raw) {
     if (Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, Math.round(v)));
   }
   if (raw && HOTKEYS.includes(raw.hotkey)) out.hotkey = raw.hotkey;
+  out.manual = raw?.manual === true;
+  for (const key of ["pobFile", "pobFolder"]) out[key] = typeof raw?.[key] === "string" ? raw[key] : "";
+  const bow = raw?.bow;
+  out.bow = bow && typeof bow.name === "string" && [bow.phys, bow.ele, bow.aps].every(Number.isFinite) ? bow : null;
   return out;
 }
 function loadProfile() {
   try { return cleanProfile(JSON.parse(fs.readFileSync(profilePath, "utf8"))); }
-  catch { return { ...DEFAULT_PROFILE }; }
+  catch { return cleanProfile(null); }
 }
 
 let profile = loadProfile();
 let overlay, settings, tray;
 let armed = false, busy = false, shownAt = null, hotkeyFailed = false;
+
+// --- Персонаж из Path of Building ---
+const folders = () => [
+  profile.pobFolder, path.join(home, "..", "Builds"),
+  path.join(app.getPath("documents"), "Path of Building (PoE2)", "Builds"),
+].filter(Boolean);
+const parsed = new Map();
+let build = null, builds = [], lastState = "";
+
+function readBuild(entry) {
+  const key = `${entry.file}|${entry.time}`;
+  if (!parsed.has(key)) {
+    let b = null;
+    try { b = parseBuild(fs.readFileSync(entry.file, "utf8")); } catch (e) { console.error(e); }
+    if (!b) return null; // возможно, PoB ещё пишет файл: попробуем в следующий раз
+    if (parsed.size > 50) parsed.clear();
+    parsed.set(key, { ...b, file: entry.file, name: entry.name, time: entry.time });
+  }
+  return parsed.get(key);
+}
+function refreshBuild() {
+  builds = listBuilds(folders()).slice(0, 30);
+  const chosen = builds.find((b) => b.file === profile.pobFile);
+  // Без выбора берём свежего импортированного персонажа, а не чужой гайд.
+  const all = chosen ? [] : builds.map(readBuild).filter(Boolean);
+  const next = chosen ? readBuild(chosen) : all.find((b) => b.imported) || all[0] || null;
+  if (next || !chosen) build = next;
+  const state = JSON.stringify([build?.file, build?.time, builds.map((b) => b.file)]);
+  if (state !== lastState) { lastState = state; pushCharacter(); }
+}
+function current() {
+  const out = { ...profile };
+  if (build && !profile.manual) {
+    for (const key of Object.keys(LIMITS)) if (build[key] !== null) out[key] = build[key];
+  }
+  return out;
+}
+// Урон своего лука в файле PoB не записан: помним его с последней проверки в игре.
+const worn = () => (build?.worn || []).map((w) =>
+  w.slot === "bow" && profile.bow?.name === w.name ? { ...w, props: { ...w.props, ...profile.bow } } : w);
+
+function character() {
+  const p = current();
+  return {
+    profile, now: p, hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
+    builds: builds.map(({ file, name }) => ({ file, name })),
+    build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, life: build.life, mana: build.mana, spirit: build.spirit, evade: build.evade },
+    worn: inspect(build?.worn || [], p),
+  };
+}
+const pushCharacter = () => { if (settings) settings.webContents.send("character", character()); };
+function store() {
+  try { fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2)); return { ok: true }; }
+  catch (e) { return { ok: false, error: e.code || "ошибка записи" }; }
+}
 
 const webPreferences = { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true };
 
@@ -50,7 +110,7 @@ function createOverlay() {
 
 function openSettings() {
   if (settings) return settings.focus();
-  settings = new BrowserWindow({ width: 460, height: 720, title: "Мой персонаж", autoHideMenuBar: true, backgroundColor: "#14171c", webPreferences });
+  settings = new BrowserWindow({ width: 560, height: 860, title: "Мой персонаж", autoHideMenuBar: true, backgroundColor: "#14171c", webPreferences });
   settings.loadFile(path.join(__dirname, "settings.html"));
   settings.on("closed", () => { settings = null; });
 }
@@ -97,7 +157,16 @@ async function onHotkey() {
 function judgeClipboard() {
   const text = clipboard.readText();
   if (!isItem(text)) return show({ error: "В буфере не вещь из игры" });
-  try { show(judge(parseItem(text), profile)); }
+  try {
+    const item = parseItem(text);
+    const result = judge(item, current(), worn());
+    if (item?.slot === "bow" && item.props.aps && result.compare?.text === "Это сейчас на тебе") {
+      const { phys = 0, ele = 0, aps } = item.props;
+      profile.bow = { name: item.name, phys, ele, aps };
+      store();
+    }
+    show(result);
+  }
   catch (e) { console.error(e); show({ error: "Не смог разобрать эту вещь" }); }
 }
 
@@ -133,18 +202,33 @@ function createTray() {
 }
 
 ipcMain.on("size", (_, h) => { if (Number.isFinite(h)) place(Math.ceil(h)); });
-ipcMain.handle("profile", () => ({ profile, hotkeys: HOTKEYS }));
+ipcMain.handle("character", () => character());
 ipcMain.handle("save", (_, raw) => {
   disarm();
   hotkeyFailed = false;
-  profile = cleanProfile(raw);
-  try { fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2)); return { ok: true, profile }; }
-  catch (e) { return { ok: false, error: e.code || "ошибка записи" }; }
+  profile = cleanProfile({ ...profile, ...raw });
+  const r = store();
+  refreshBuild();
+  pushCharacter();
+  return r;
+});
+ipcMain.handle("folder", async () => {
+  const r = await dialog.showOpenDialog(settings, { title: "Папка с билдами Path of Building", properties: ["openDirectory"] });
+  if (r.canceled) return;
+  profile.pobFolder = r.filePaths[0];
+  profile.pobFile = "";
+  store();
+  refreshBuild();
+  pushCharacter();
 });
 
 async function selfTest() {
   const { chestRu } = require("./sample");
-  const result = judge(parseItem(chestRu), profile);
+  // С настоящим файлом PoB проверяем весь путь: поиск, чтение, сравнение.
+  const sample = process.env.SELF_TEST_POB;
+  if (sample) { profile = cleanProfile({ pobFolder: path.dirname(sample), pobFile: sample }); refreshBuild(); }
+  const result = judge(parseItem(chestRu), current(), worn());
+  if (sample && result.compare?.verdict !== "better") throw new Error("Сравнение с PoB не сработало");
   if (win) { win.activeTitle(); win.clipboardStamp(); }
   await new Promise((r) => (overlay.webContents.isLoading() ? overlay.webContents.once("did-finish-load", r) : r()));
   show(result);
@@ -165,7 +249,9 @@ else {
     createOverlay();
     if (SELF_TEST) return selfTest().catch((e) => { console.error(e); app.exit(1); });
     createTray();
+    refreshBuild();
     openSettings();
+    setInterval(refreshBuild, 3000);
     if (win) setInterval(watchGame, 150);
   });
 }
