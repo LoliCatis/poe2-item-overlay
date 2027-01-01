@@ -63,6 +63,7 @@ summary{cursor:pointer;color:var(--dim)}details p{margin-top:6px}
 label{display:grid;gap:4px;color:var(--dim)}
 input,select{min-height:42px;padding:6px 10px;background:var(--ink);color:var(--bone);border:1px solid #6b563b;width:100%}
 .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+.over{font-weight:500;color:var(--dim);font-size:.75em}.hands{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--raised)}.hands span{flex-basis:100%;font-weight:700;color:#e6b94e}.hands .btn{min-height:36px;padding:0 14px}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.instead{margin-top:10px;font-weight:700}.trust{display:block;margin-top:8px;color:var(--dim);font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .check{display:flex;align-items:center;gap:10px;color:var(--bone)}
 .check input{width:20px;min-height:20px;accent-color:#e6b94e}
@@ -99,6 +100,8 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 <div class="row"><label>Оценить вещь<select id="hotkey"></select></label>
 <label>Она на мне<select id="wearKey"></select></label>
 <label>Короче, подробнее<select id="viewKey"></select></label></div>
+<div class="row two"><label>Чем наносишь урон<select id="skill"></select></label>
+<label>Что важнее при размене<select id="focus"></select></label></div>
 <label class="check"><input id="brief" type="checkbox">Короткая карточка в игре</label>
 <div class="buttons"><button class="btn" id="pick" type="button">Выбрать папку с билдами</button> <button class="btn" id="clear" type="button"></button></div>
 <label class="check"><input id="manual" type="checkbox">Вписать цифры вручную</label>
@@ -108,7 +111,7 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 </div>
 </div>
 </main>
-<footer>Это быстрая оценка по статам, а не расчёт урона персонажа. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
+<footer>Урон считает Path of Building, а если его нет, работает быстрая оценка по статам. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
 <script src="icons.js"></script><script src="ui.js"></script><script src="settings.js"></script>
 </body>
 </html>

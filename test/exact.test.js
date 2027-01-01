@@ -57,3 +57,19 @@ test("движок упал: окно продолжает работать, в�
   assert.match(x.state().problem, /закрылся/);
   assert.equal(x.get(ring), null);
 });
+test("числа до и после, мана и босс: сверка с отдельным расчётом PoB Verdict на настоящем персонаже", () => {
+  const o = (CombinedDPS, BossDPS, TotalEHP, Life, ManaPerSecondCost, ManaRegenRecovery, ManaLeechGainRate) => ({ CombinedDPS, BossDPS, TotalEHP, Life, ManaPerSecondCost, ManaRegenRecovery, ManaLeechGainRate, ManaUnreserved: 656 });
+  const r = { base: o(18985, 24392, 3518, 1415, 61.8, 44.9, 1.9), slots: { "Ring 1": o(19310, 23204, 4435, 1544, 58.3, 37.5, 2.1) }, unknown: [] };
+  const p = readSwap(ring, toEnglish(ring), r).places[0];
+  assert.deepEqual([p.was.mana, p.now.mana], [{ net: -15, seconds: 44 }, { net: -18.7, seconds: 35 }]);
+  assert.deepEqual(p.warn, ["По боссу урон меньше на 5%", "При стрельбе без фляг мана кончится за 35 с, сейчас за 44 с"]);
+  assert.equal(p.now.life, 1544);
+  // Умение без затрат маны не даёт ни строки, ни предупреждения.
+  const free = readSwap(ring, toEnglish(ring), { ...r, base: { ...r.base, ManaPerSecondCost: 0 }, slots: { "Ring 1": { ...r.slots["Ring 1"], ManaPerSecondCost: 0 } } }).places[0];
+  assert.equal(free.now.mana, null);
+});
+test("что важнее при размене, решает игрок", () => {
+  const e = { damage: 10, life: -5, speed: 0 };
+  assert.deepEqual(["even", "damage", "life"].map((f) => weigh(e, f)), ["trade", "better", "trade"]);
+  assert.equal(weigh({ damage: 0, life: 0, broken: ["3 силы"] }, "damage"), "breaks");
+});

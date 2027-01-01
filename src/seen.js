@@ -2,7 +2,7 @@
 // Вещи, на которых игрок нажал клавишу: какую надеть, какую оставить, какая не нужна.
 const { judge, sameItem } = require("./judge");
 
-const { weigh } = require("./exact");
+const { weigh, gain } = require("./exact");
 const { STAGES, ready } = require("./build");
 
 const LIMIT = 200;
@@ -23,10 +23,10 @@ function clean(raw) {
 }
 
 const signed = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
-const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${signed(e.life)}`, e.speed && `скорость бега ${signed(e.speed)}`].filter(Boolean).join(", ");
+const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, Math.abs(e.life) >= 1 && `выдержишь урона ${signed(e.life)}`, e.speed && `скорость бега ${signed(e.speed)}`].filter(Boolean).join(", ");
 
 // Ставит рядом со сравнением точные числа. Выгоднее то место, где замена даёт больше.
-function applyExact(r, exact, item) {
+function applyExact(r, exact, item, focus) {
   if (!r.compare || !exact) return r;
   const bad = exact.error || exact.missed.length || !exact.exact;
   const note = bad && !item.v ? "Запись старая: нажми на вещь ещё раз, и посчитаю точно" : exact.error ? "Точно посчитать не вышло" : exact.missed.length ? `Точно не посчитать, не понял свойство: ${exact.missed[0]}`
@@ -34,18 +34,25 @@ function applyExact(r, exact, item) {
   if (note) return { ...r, exactNote: note };
   const views = [r.compare, r.compare.other].filter(Boolean).map((v) => {
     const e = exact.places.find((p) => p.place === v.place);
-    return e && { ...v, other: undefined, unsure: undefined, exact: e, verdict: EXACT_VERDICT[weigh(e)] };
+    // Сопротивления движок знает точнее: с деревом, пределом и всем надетым.
+    const resists = e?.was?.fire == null ? v.resists : ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to);
+    return e && { ...v, resists, other: undefined, unsure: undefined, exact: e, verdict: EXACT_VERDICT[weigh(e, focus)] };
   });
   if (!views.length || views.some((v) => !v)) return r;
-  views.sort((a, b) => EXACT_ORDER.indexOf(weigh(a.exact)) - EXACT_ORDER.indexOf(weigh(b.exact)) || gain(b.exact) - gain(a.exact));
-  return { ...r, compare: { ...views[0], other: views[1] || null } };
+  views.sort((a, b) => EXACT_ORDER.indexOf(weigh(a.exact, focus)) - EXACT_ORDER.indexOf(weigh(b.exact, focus)) || gain(b.exact, focus) - gain(a.exact, focus));
+  return { ...r, trust: trust(item, exact), compare: { ...views[0], other: views[1] || null } };
+}
+// Насколько верить числам и почему.
+function trust(item, exact) {
+  if (exact.wornMissed) return `Точность средняя: на надетых вещах не понято свойств: ${exact.wornMissed}`;
+  const checked = ["phys", "ele", "evasion", "armour", "es"].some((k) => item.props[k]);
+  return checked ? "Точность высокая: все свойства поняты, числа вещи сошлись с игрой" : "Точность хорошая: все свойства поняты, сверить числа вещи не с чем";
 }
 const EXACT_VERDICT = { better: "better", same: "same", worse: "worse", trade: "same", breaks: "worse" };
 const EXACT_ORDER = ["better", "trade", "same", "worse", "breaks"];
-const gain = (e) => (e.damage || 0) + (e.life || 0);
 
-function adviseExact(x, best) {
-  const e = x.r.compare.exact, kind = weigh(e);
+function adviseExact(x, best, focus) {
+  const e = x.r.compare.exact, kind = weigh(e, focus);
   const behind = best && best !== x ? `есть лучше: ${best.item.name}` : "";
   if (kind === "breaks") return ["Не надевай", `не хватит ${e.broken.join(" и ")} для остального`];
   if (kind === "worse") return ["Не нужна", say(e)];
@@ -91,7 +98,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null) {
   const slots = new Map();
   for (const { id, item } of seen) {
     if (worn.some((w) => sameItem(w, item))) continue;
-    const r = applyExact(judge(item, profile, worn), exactOf(item), item);
+    const r = applyExact(judge(item, profile, worn), exactOf(item), item, profile.focus);
     if (r.error) continue;
     const x = { id, item, r, value: (item.slot === "bow" && r.dpsValue) || r.score || 0 };
     slots.set(item.slot, [...(slots.get(item.slot) || []), x]);
@@ -101,10 +108,10 @@ function rank(seen, profile, worn, full = false, exactOf = () => null) {
     const best = list.find((x) => x.r.score != null && !x.r.need);
     // Точно посчитанные сравниваем только между собой: баллы и проценты урона не складываются.
     const sure = list.filter((x) => x.r.compare?.exact);
-    const bestSure = sure.filter((x) => !x.r.need && weigh(x.r.compare.exact) === "better").sort((a, b) => gain(b.r.compare.exact) - gain(a.r.compare.exact))[0];
+    const bestSure = sure.filter((x) => !x.r.need && weigh(x.r.compare.exact, profile.focus) === "better").sort((a, b) => gain(b.r.compare.exact, profile.focus) - gain(a.r.compare.exact, profile.focus))[0];
     const keep = keepForLater(list, profile, worn);
     return list.map((x) => {
-      let [advice, why] = x.r.compare?.exact ? adviseExact(x, bestSure) : advise(x, bestSure || best, full);
+      let [advice, why] = x.r.compare?.exact ? adviseExact(x, bestSure, profile.focus) : advise(x, bestSure || best, full);
       if (x.id === keep && ["Не нужна", "Норм"].includes(advice)) [advice, why] = ["На потом", `пригодится: ${STAGES.farmer.name.toLowerCase()}`];
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Реши сам", "Пока не сравнить"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;

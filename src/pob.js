@@ -4,7 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const BOWS = require("./data/bows.json");
-const { matchLine, slotOf, RARITY } = require("./item");
+const { takeMod, slotOf, RARITY } = require("./item");
 
 const BOW_NAMES = Object.keys(BOWS).sort((a, b) => b.length - a.length);
 
@@ -53,6 +53,7 @@ function parsePobItem(text) {
   const KEYS = { Armour: "armour", Evasion: "evasion", "Energy Shield": "es", "Item Level": "ilvl" };
   let quality = 0;
   let inMods = false;
+  const rows = [];
   for (; i < lines.length; i++) {
     if (!inMods) {
       const m = lines[i].match(/^([\w ]+): (.*)$/);
@@ -61,11 +62,13 @@ function parsePobItem(text) {
       if (/^Implicits: \d/.test(lines[i])) inMods = true;
       continue;
     }
-    if (lines[i].includes("{disabled}")) continue;
-    const line = plainLine(lines[i]);
-    const hit = matchLine(line);
+    if (!lines[i].includes("{disabled}")) rows.push(plainLine(lines[i]));
+  }
+  for (let k = 0; k < rows.length; k++) {
+    const { hit, used } = takeMod(rows, k);
     if (hit) item.mods.push(hit);
-    else if (/\d/.test(line)) item.unknown.push(line);
+    else if (/\d/.test(rows[k])) item.unknown.push(rows[k]);
+    k += used - 1;
   }
   // Основу ищем и внутри имени: у волшебных вещей она там.
   if (item.slot === "bow") Object.assign(item.props, bowProps(BOW_NAMES.find((b) => base.includes(b)), item.mods, quality));

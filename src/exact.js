@@ -4,7 +4,8 @@ const fs = require("fs");
 const path = require("path");
 const { toEnglish } = require("./english");
 
-const SKILL = "Lightning Arrow";
+const { FOCUS } = require("./build");
+
 const PLACES = {
   bow: ["Weapon 1"], quiver: ["Weapon 2"], helmet: ["Helmet"], body_armour: ["Body Armour"], gloves: ["Gloves"],
   boots: ["Boots"], amulet: ["Amulet"], belt: ["Belt"], ring: ["Ring 1", "Ring 2"],
@@ -73,14 +74,33 @@ function broken(o, base) {
   return out;
 }
 // Один вывод из двух чисел. Размен считаем выгодным, если выигрыш втрое больше потери.
-function weigh({ damage, life, speed, broken: lost = [] }) {
-  const d = damage ?? 0, l = life ?? 0;
+// Что важнее игроку, стоит вдвое дороже. Сам порог не трогаем: он решает, когда спросить человека.
+const gain = (e, focus = "even") => (e.damage || 0) * FOCUS[focus].damage + (e.life || 0) * FOCUS[focus].life;
+function weigh(e, focus = "even") {
+  const { speed, broken: lost = [] } = e;
+  const d = (e.damage ?? 0) * FOCUS[focus].damage, l = (e.life ?? 0) * FOCUS[focus].life;
   const up = Math.max(d, 0) + Math.max(l, 0), down = Math.max(-d, 0) + Math.max(-l, 0);
   if (lost.length) return "breaks";
   if (up < 1 && down < 1) return speed > 0 ? "better" : speed < 0 ? "worse" : "same";
   if (up >= down * 3) return speed < 0 ? "trade" : "better";
   if (down >= up * 3) return speed > 0 ? "trade" : "worse";
   return "trade";
+}
+// Мана при непрерывной стрельбе. Фляги и мана с убийств не считаются, время до нуля выходит с запасом.
+function mana(o) {
+  if (!(o.ManaPerSecondCost > 0)) return null;
+  const net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) - o.ManaPerSecondCost;
+  return { net: Math.round(net * 10) / 10, seconds: net < 0 ? Math.round((o.ManaUnreserved ?? o.Mana ?? 0) / -net) : null };
+}
+const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, endure: o.TotalEHP, life: o.Life, mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+// О чём предупредить даже на короткой карточке.
+function warnings(was, now) {
+  const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);
+  if (boss != null && boss <= -1 && usual > -1) out.push(`По боссу урон меньше на ${Math.round(-boss)}%`);
+  if (now.mana?.seconds != null && now.mana.seconds < 60 && (was.mana?.seconds == null || now.mana.seconds < was.mana.seconds * 0.9)) {
+    out.push(`При стрельбе без фляг мана кончится за ${now.mana.seconds} с${was.mana?.seconds ? `, сейчас за ${was.mana.seconds} с` : ""}`);
+  }
+  return out;
 }
 function readSwap(item, source, r) {
   if (r.error) return { error: r.error };
@@ -89,6 +109,7 @@ function readSwap(item, source, r) {
     place, broken: broken(o, r.base),
     damage: pct(o.CombinedDPS, r.base.CombinedDPS),
     life: pct(o.TotalEHP, r.base.TotalEHP),
+    was: numbers(r.base), now: numbers(o), warn: warnings(numbers(r.base), numbers(o)),
     speed: Math.round(((o.EffectiveMovementSpeedMod || 0) - (r.base.EffectiveMovementSpeedMod || 0)) * 100),
   }));
   return { places, missed, exact: matches(item, r.own) };
@@ -96,7 +117,7 @@ function readSwap(item, source, r) {
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, skill = "", problem = "", results = new Map(), running = false, job = null, items = [];
+  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = 0, problem = "", results = new Map(), running = false, job = null, items = [];
   async function run() {
     if (running) return;
     running = true;
@@ -110,16 +131,16 @@ function createExact({ spawn, log, changed }) {
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
             if (r.error) { problem = r.error; log({ engine: r.error }); c.stop(); changed(); continue; }
           }
-          const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skill: SKILL }, 60000);
+          const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills }, 60000);
           if (job) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; skill = r.skill || ""; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, missed: r.unknown?.length || 0 }); }
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; skill = r.skill || ""; skills = r.skills || []; wornMissed = r.unknown?.length || 0; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: wornMissed }); }
           changed();
           continue;
         }
         const item = items.findLast((s) => !results.has(s));
         const source = toEnglish(item), now = results;
         const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };
-        const got = readSwap(item, source, r);
+        const got = { ...readSwap(item, source, r), wornMissed };
         now.set(item, got);
         // По этим числам видно, почему вещь не сошлась. Текста вещи в журнале нет.
         if (got.error || !got.exact) log({ engine: "вещь не посчитана", slot: item.slot, error: got.error, game: item.props, pob: r.own });
@@ -129,10 +150,10 @@ function createExact({ spawn, log, changed }) {
     } finally { running = false; }
   }
   return {
-    // engine: где PoB; q: { file, time, read, penalty, worn }; list: разобранные вещи
+    // engine: где PoB; q: { file, time, read, penalty, worn, skills }; list: разобранные вещи
     update(engine, q, list) {
       items = list;
-      const next = engine && q ? JSON.stringify([q.file, q.time, q.penalty, q.worn]) : "";
+      const next = engine && q ? JSON.stringify([q.file, q.time, q.penalty, q.worn, q.skills]) : "";
       const nextEngine = engine ? engine.root : "";
       if (!next) { key = ""; base = null; results = new Map(); return; }
       if (next !== key) {
@@ -141,14 +162,14 @@ function createExact({ spawn, log, changed }) {
         key = next; engineKey = nextEngine;
         let xml;
         try { xml = q.read(); } catch (e) { problem = String(e.message); return; }
-        job = { engine, xml, penalty: q.penalty, worn: q.worn, started };
+        job = { engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, started };
       }
       run();
     },
     get: (item) => results.get(item) || null,
-    state: () => ({ ready: !!base, base, skill, problem, busy: !base && !problem && !!key }),
+    state: () => ({ ready: !!base, base, skill, skills, problem, busy: !base && !problem && !!key }),
     stop: () => c?.stop(),
   };
 }
 
-module.exports = { createExact, weigh, findEngine, client, readSwap, matches, toEnglish, PLACES, SKILL };
+module.exports = { createExact, weigh, gain, findEngine, client, readSwap, matches, toEnglish, PLACES };

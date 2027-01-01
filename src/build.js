@@ -115,13 +115,18 @@ function resistWeights({ fire, cold, lightning, chaos }) {
 // Два этапа. penalty: сколько сопротивлений стихиям снимает игра, −50% в шестой главе и −60% после неё.
 // Пока у этапа нет своих важностей, работают важности прокачки.
 const STAGES = {
-  leveling: { name: "Прокачка", penalty: -50, guide: GUIDE, weights: WEIGHTS },
-  farmer: { name: "После кампании", penalty: -60, guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null },
+  leveling: { name: "Прокачка", skill: "Lightning Arrow", penalty: -50, guide: GUIDE, weights: WEIGHTS },
+  farmer: { name: "После кампании", skill: "Lightning Arrow", penalty: -60, guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null },
 };
 const ready = (stage) => !!STAGES[stage]?.weights;
 const weightsFor = (slot, profile) => ({ ...resistWeights(profile), ...(STAGES[ready(profile.stage) ? profile.stage : "leveling"].weights[slot]) });
 
+// Что важнее при размене. Числа: во сколько раз процент урона дороже процента живучести.
+const FOCUS = { even: { name: "Поровну", damage: 1, life: 1 }, damage: { name: "Урон", damage: 2, life: 1 }, life: { name: "Живучесть", damage: 1, life: 2 } };
+
 const DEFAULT_PROFILE = {
+  focus: "even",
+  skill: "", // пусто: берём из гайда, а если его в билде нет, то самое развитое умение
   stage: "leveling",
   level: 66, str: 83, dex: 122, int: 58,
   fire: 59, cold: 24, lightning: 41, chaos: 10,
@@ -129,4 +134,4 @@ const DEFAULT_PROFILE = {
   hotkey: "F4", wearKey: "F5", viewKey: "F7", brief: false,
 };
 
-module.exports = { GUIDE, WEIGHTS, STAGES, ready, weightsFor, DEFAULT_PROFILE };
+module.exports = { FOCUS, GUIDE, WEIGHTS, STAGES, ready, weightsFor, DEFAULT_PROFILE };

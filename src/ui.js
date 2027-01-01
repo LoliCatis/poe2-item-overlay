@@ -66,11 +66,26 @@ function statStrip(stats) {
     return i;
   }));
 }
-// Итог замены по расчёту Path of Building: два крупных числа.
-function exactLine(e) {
-  const part = (name, n) => {
-    const v = Math.round(n || 0);
-    return el("span", v > 0 ? "up" : v < 0 ? "down" : "", name, el("strong", "", v ? `${v > 0 ? "+" : "−"}${Math.abs(v)}%` : "так же"));
-  };
-  return el("div", "exact", null, part("Урон", e.damage), part("Живучесть", e.life), ...(e.speed ? [part("Бег", e.speed)] : []));
+// Итог замены по расчёту Path of Building. Коротко: проценты. Подробно: было, стало и разница.
+const number = (n) => Math.round(n).toLocaleString("ru").replace(/\s/g, "\u00a0");
+const percent = (n) => { const v = Math.round(n || 0); return v ? `${v > 0 ? "+" : "−"}${Math.abs(v)}%` : "так же"; };
+const trend = (n) => (Math.round(n || 0) > 0 ? "up" : Math.round(n || 0) < 0 ? "down" : "");
+function exactLine(e, brief) {
+  const part = (name, n) => el("span", trend(n), name, el("strong", "", percent(n)));
+  const box = el("div", "", null, el("div", "exact", null, part("Урон", e.damage), part("Выдержишь урона", e.life), ...(e.speed ? [part("Бег", e.speed)] : [])));
+  if (!brief && e.was) {
+    const row = (name, a, b, unit = "") => (a == null || b == null ? null : el("tr", trend(b - a) || "even", null, el("th", "", name), el("td", "", `${unit ? sign(a) : number(a)}${unit}`), el("td", "", "→"), el("td", "to", `${unit ? sign(b) : number(b)}${unit}`)));
+    const sign = (n) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${String(Math.abs(n)).replace(".", ",")}`;
+    box.append(el("table", "", null, ...[
+      row("Урон в секунду", e.was.damage, e.now.damage), row("То же по боссу", e.was.boss, e.now.boss),
+      row("Выдержишь урона", e.was.endure, e.now.endure), row("Здоровье", e.was.life, e.now.life),
+      row("Мана при стрельбе", e.was.mana?.net, e.now.mana?.net, " в с"),
+    ].filter(Boolean)));
+  }
+  for (const w of e.warn || []) box.append(el("div", "warn", w));
+  return box;
+}
+// Особые свойства надетой вещи пропадут вместе с ней. В точном расчёте это уже учтено.
+function specialLine(c) {
+  return c.special?.length ? [el("div", "warn", `Особое свойство пропадёт: ${c.special.join("; ")}${c.exact ? " (в числах учтено)" : ""}`)] : [];
 }

@@ -53,3 +53,29 @@ test("отметку можно отменить: возвращаются пр�
   assert.deepEqual(swap(after, u.item, u.old), numbers);
   assert.equal(unmark(u.marks, "Helmet"), null);
 });
+test("F5 на «Зубце», «Хвате» и снова «Зубце»: надеты оба, советовать нечего", () => {
+  const named = (name, place, life, cold) => ({ ...ring(name, life, cold), place });
+  const build = [named("Shepot", "Ring 1", 1, 26), named("Hvat", "Ring 2", 20, 12)];
+  const tooth = ring("Зубец", 122, 17), grasp = ring("Hvat", 20, 12);
+  const places = (m) => Object.fromEntries(mergeWorn(build, m).map((w) => [w.place, w.name]));
+  const one = mark({}, tooth, build, P, "Ring 2", 1000);
+  assert.deepEqual(places(one.marks), { "Ring 1": "Shepot", "Ring 2": "Зубец" });
+  const two = mark(one.marks, grasp, build, P, null, 11000);
+  assert.deepEqual([places(two.marks), two.place, two.both.name, two.old.name], [{ "Ring 1": "Зубец", "Ring 2": "Hvat" }, "Ring 1", "Зубец", "Shepot"]);
+  assert.equal(mark(two.marks, tooth, build, P, null, 17000), null);
+  // Позже то же нажатие значит, что старое кольцо вернули.
+  assert.equal(mark(one.marks, grasp, build, P, "Ring 2", 999000).both, undefined);
+  // Карточка назвала место, туда и пишем.
+  assert.equal(mark({}, tooth, build, P, "Ring 1").place, "Ring 1");
+});
+test("после нового импорта кольцо не надето на обе руки", () => {
+  const named = (name, place, life, cold) => ({ ...ring(name, life, cold), place });
+  const build = [named("Shepot", "Ring 1", 1, 26), named("Hvat", "Ring 2", 20, 12)], tooth = ring("Tooth", 122, 17);
+  const { marks } = mark({}, tooth, build, P, "Ring 2");
+  const again = [{ ...tooth, place: "Ring 1" }, build[1]];
+  assert.deepEqual(mergeWorn(again, marks).map((w) => w.name).sort(), ["Hvat", "Tooth"]);
+  // Отметка из прошлой версии программы, где та же вещь прочитана менее подробно, остаётся.
+  const old = JSON.parse(JSON.stringify(marks));
+  old["Ring 2"].over = JSON.stringify(["Hvat", [["# to maximum Life", 20], ["#% to Cold Resistance", 12], ["странное свойство", 1]]]);
+  assert.ok(mergeWorn(build, old).some((w) => w.name === "Tooth" && w.place === "Ring 2"));
+});

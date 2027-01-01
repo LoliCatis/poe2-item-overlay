@@ -99,3 +99,17 @@ test("свойство в несколько строк остаётся одн�
   assert.deepEqual(item.mods.map((m) => m.ref), ["#% increased Armour and Evasion", "Alternating every 5 seconds:\n#% increased Armour\n#% increased Evasion Rating", "# to Stun Threshold"]);
   assert.deepEqual(item.unknown, []);
 });
+test("предупреждает о потере особого свойства уникальной вещи", () => {
+  const { parsePobItem } = require("../src/pob");
+  const w = { ...parsePobItem("Rarity: UNIQUE\nWhisper of the Brotherhood\nSapphire Ring\nItem Level: 60\nImplicits: 1\n+26% to Cold Resistance\n10% increased Skill Speed\n+14 to Dexterity\n100% of Cold Damage Converted to Lightning Damage"), place: "Ring 1" };
+  const ring = parseItem(require("fs").readFileSync(require("path").join(__dirname, "ring-ru.txt"), "utf8"));
+  const { DEFAULT_PROFILE } = require("../src/build");
+  assert.deepEqual(judge(ring, DEFAULT_PROFILE, [w]).compare.special, ["10% повышение скорости умений", "100% урона от холода становится уроном от молнии"]);
+});
+test("надетые сапоги со свойством в несколько строк узнаются в игре", () => {
+  const { parsePobItem } = require("../src/pob"), { sameItem } = require("../src/judge");
+  const en = parsePobItem("Rarity: UNIQUE\nThe Knight-errant\nMail Sabatons\nItem Level: 12\nImplicits: 0\n10% increased Movement Speed\n61% increased Armour and Evasion\nAlternating every 5 seconds:\n100% increased Armour\n100% increased Evasion Rating");
+  const ru = parseItem("Класс предмета: Обувь\nРедкость: Уникальный\nСтранствующий рыцарь\nКольчужные сабатоны\n--------\nУровень предмета: 12\n--------\n10% повышение скорости передвижения\n61% повышение брони и уклонения\nМеняется каждые 5 секунд:\n100% увеличение брони\n100% увеличение уклонения");
+  assert.equal(en.mods.length, 3);
+  assert.ok(sameItem(en, ru));
+});

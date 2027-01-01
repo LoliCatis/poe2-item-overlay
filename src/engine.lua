@@ -153,7 +153,9 @@ local function own(item)
 	return out
 end
 local FIELDS = { "CombinedDPS", "TotalDPS", "FullDPS", "TotalEHP", "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Evasion", "EvadeChance",
-	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "EffectiveMovementSpeedMod", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
+	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "EffectiveMovementSpeedMod",
+	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
+	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
 local function pick(output)
 	local out = {}
 	for _, key in ipairs(FIELDS) do
@@ -161,6 +163,49 @@ local function pick(output)
 		if type(v) == "number" and v == v and v < 1e300 and v > -1e300 then out[key] = v end
 	end
 	return out
+end
+
+-- Два врага: обычный и главный босс. У каждого свои настройки и готовый расчёт, при замене их не пересобираем.
+local enemies
+local function enter(e)
+	local config = build.configTab
+	local set = config.configSets and config.configSets[config.activeConfigSetId]
+	if set then set.input, set.placeholder = e.input, e.placeholder end
+	config.input, config.placeholder = e.input, e.placeholder
+	config.modList, config.enemyModList, config.enemyLevel = e.modList, e.enemyModList, e.level
+end
+local function against(kind)
+	local config = build.configTab
+	local set = config.configSets and config.configSets[config.activeConfigSetId] or config
+	local e = { input = copyTable(set.input), placeholder = copyTable(set.placeholder) }
+	e.input.enemyIsBoss = kind
+	set.input, set.placeholder, config.input, config.placeholder = e.input, e.placeholder, e.input, e.placeholder
+	-- Уровень врага ставит первая сборка, остальное по нему считает вторая.
+	config:BuildModList()
+	config:BuildModList()
+	e.modList, e.enemyModList, e.level = config.modList, config.enemyModList, config.enemyLevel
+	build.buildFlag = true
+	callback("OnFrame")
+	callback("OnFrame")
+	check()
+	e.calc, e.base = build.calcsTab:GetMiscCalculator()
+	return e
+end
+-- Активные умения билда. links: сколько поддержек с ним связано, по ним видно главное.
+local function activeSkills()
+	local list, seen = {}, {}
+	for i, group in ipairs(build.skillsTab.socketGroupList) do
+		local links, names = 0, {}
+		for _, gem in ipairs(group.enabled and group.gemList or {}) do
+			if gem.enabled and gem.gemData then
+				if gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then links = links + 1 else names[#names + 1] = gem.nameSpec end
+			end
+		end
+		for _, name in ipairs(names) do
+			if not seen[name] then seen[name] = true list[#list + 1] = { name = name, group = i, links = links } end
+		end
+	end
+	return list
 end
 
 local commands = {}
@@ -173,21 +218,18 @@ function commands.load(q)
 	local config = build.configTab
 	local input = config.configSets and config.configSets[config.activeConfigSetId].input or config.input
 	input.resistancePenalty = q.penalty
-	input.enemyIsBoss = "None"
 	config:BuildModList()
 	-- Основное умение ищем по имени: после импорта PoB часто выбирает первое попавшееся.
-	local skill
-	for i, group in ipairs(build.skillsTab.socketGroupList) do
-		for _, gem in ipairs(group.gemList) do
-			if group.enabled and gem.enabled and gem.nameSpec == q.skill then build.mainSocketGroup, skill = i, q.skill end
-		end
+	-- Сначала выбранное игроком, потом из гайда, потом то, где больше всего поддержек.
+	local skills, pick_ = activeSkills()
+	for _, name in ipairs(q.skills or {}) do
+		for _, s in ipairs(skills) do if not pick_ and s.name == name then pick_ = s end end
 	end
-	if not skill then
-		local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
-		for _, gem in ipairs(group and group.gemList or {}) do
-			if gem.enabled and gem.gemData and not (gem.grantedEffect and gem.grantedEffect.support) then skill = gem.nameSpec break end
-		end
-	end
+	for _, s in ipairs(pick_ and {} or skills) do if not pick_ or s.links > pick_.links then pick_ = s end end
+	local names = {}
+	for i, s in ipairs(skills) do names[i] = s.name end
+	local skill = pick_ and pick_.name
+	if pick_ then build.mainSocketGroup = pick_.group end
 	local unknown = {}
 	for slot, source in pairs(q.worn or {}) do
 		local item, missed = makeItem(source)
@@ -195,19 +237,24 @@ function commands.load(q)
 		build.itemsTab.slots[slot]:SetSelItemId(item.id)
 		for _, line in ipairs(missed) do unknown[#unknown + 1] = line end
 	end
-	build.buildFlag = true
-	callback("OnFrame")
-	callback("OnFrame")
-	check()
-	local _, base = build.calcsTab:GetMiscCalculator()
-	return { base = pick(base), skill = skill, unknown = unknown }
+	local boss = against("Pinnacle")
+	enemies = { usual = against("None"), boss = boss }
+	return { base = pick(enemies.usual.base), boss = enemies.boss.base.CombinedDPS, skill = skill, skills = names, unknown = unknown }
 end
 function commands.swap(q)
 	local item, unknown = makeItem(q.item)
-	local calc, base = build.calcsTab:GetMiscCalculator()
 	local out = {}
-	for _, slot in ipairs(q.slots) do out[slot] = pick(calc({ repSlotName = slot, repItem = item })) end
-	return { base = pick(base), slots = out, own = own(item), unknown = unknown }
+	enter(enemies.boss)
+	local bosses = {}
+	for _, slot in ipairs(q.slots) do bosses[slot] = enemies.boss.calc({ repSlotName = slot, repItem = item }, nil, nil, true).CombinedDPS end
+	enter(enemies.usual)
+	for _, slot in ipairs(q.slots) do
+		out[slot] = pick(enemies.usual.calc({ repSlotName = slot, repItem = item }))
+		out[slot].BossDPS = bosses[slot]
+	end
+	local base = pick(enemies.usual.base)
+	base.BossDPS = enemies.boss.base.CombinedDPS
+	return { base = base, slots = out, own = own(item), unknown = unknown }
 end
 
 function HANDLE(text)

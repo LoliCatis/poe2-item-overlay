@@ -86,6 +86,17 @@ function matchLine(raw) {
   return null;
 }
 
+// Одно свойство бывает в несколько строк: «Меняется каждые 5 секунд: …». По частям смысл другой.
+function takeMod(lines, i) {
+  for (const n of [4, 3, 2, 1]) {
+    const part = lines.slice(i, i + n);
+    if (part.length < n || (n > 1 && part.some((l) => /^[{(]/.test(l)))) continue;
+    const hit = matchLine(part.join(" "));
+    if (hit) return { hit, used: n };
+  }
+  return { hit: null, used: 1 };
+}
+
 function parseItem(text) {
   if (!isItem(text)) return null;
   const sections = text.replace(/\u200b/g, "").trim().split(/\r?\n-{8}\r?\n/).map((s) => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
@@ -144,14 +155,7 @@ function parseItem(text) {
       if (line.startsWith("(")) continue;
       const marked = MARK.test(line);
       if (!(inMod || marked || (!advanced && seenLevel))) continue;
-      // Одно свойство бывает в несколько строк: «Меняется каждые 5 секунд: …». По частям смысл другой.
-      let hit = null, used = 1;
-      for (const n of [4, 3, 2, 1]) {
-        const part = section.slice(i, i + n);
-        if (part.length < n || (n > 1 && part.some((l) => /^[{(]/.test(l)))) continue;
-        hit = matchLine(part.join(" "));
-        if (hit) { used = n; break; }
-      }
+      const { hit, used } = takeMod(section, i);
       i += used - 1;
       if (hit) item.mods.push(tier ? { ...hit, tier } : hit);
       else if (inMod || marked || /\d/.test(line)) item.unknown.push(line.replace(/(\d)\(-?\d[^)]*\)/g, "$1"));
@@ -160,4 +164,4 @@ function parseItem(text) {
   return item;
 }
 
-module.exports = { isItem, looksLikeItem, parseItem, matchLine, slotOf, russian, RARITY };
+module.exports = { isItem, looksLikeItem, parseItem, matchLine, takeMod, slotOf, russian, RARITY };

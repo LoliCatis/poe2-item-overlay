@@ -76,17 +76,32 @@ function drawItem(c) {
 
   const extra = [];
   if (!cand && w && w === c.worn[0] && w.score != null && c.worn.length > 2) extra.push(el("span", "first", "Слабее всего, меняй в первую очередь"));
-  if (open.compare?.exact) extra.push(exactLine(open.compare.exact));
+  // Оба кольца рядом: что будет, если снять каждое из них.
+  for (const v of [open.compare, open.compare?.other]) {
+    if (!v || !(v.exact || v.special?.length)) continue;
+    if (open.compare.other) extra.push(el("div", "instead", `Вместо «${v.name}»`));
+    if (v.exact) extra.push(exactLine(v.exact));
+    extra.push(...specialLine(v));
+  }
+  if (open.trust || open.exactNote) extra.push(el("small", "trust", open.trust || open.exactNote));
   const parts = [];
   if (seen.length) {
     const title = el("div", "title", null, el("h2", "", PLACES[slot]));
-    if (open.id) title.append(button("Это на мне", () => { pickedId = null; window.api.wear(open.id); }), button("Убрать", () => { pickedId = null; window.api.forget(open.id); }));
-    parts.push(title, el("div", "list", null, ...rows.map((r) => r[1])), verdict(open, ...extra), statList(open.stats));
+    // Для колец кнопка на каждую руку: сразу видно, какое ты снял.
+    const hands = ["Ring 1", "Ring 2"].map((p) => c.worn.find((x) => x.place === p));
+    const put = (place) => () => { pickedId = null; window.api.wear(open.id, place); };
+    const two = slot === "ring" && hands.every(Boolean);
+    if (open.id) title.append(...(two ? [] : [button("Надел, это на мне", put())]), button("Убрать", () => { pickedId = null; window.api.forget(open.id); }));
+    parts.push(title, el("div", "list", null, ...rows.map((r) => r[1])), ...(open.id && two ? [el("div", "hands", null, el("span", "", "Надел? Какое кольцо снял:"), ...hands.map((h) => button(h.name, put(h.place))))] : []), verdict(open, ...extra), statList(open.stats));
   } else {
     parts.push(verdict(open, ...extra), el("div", "name", `${PLACES[slot]}, ${open.name}`), statList(open.stats),
       el("div", "foot", `Нажми ${c.profile.hotkey} на другой вещи в игре, и она появится здесь для сравнения.`));
   }
-  if (!open.id && c.marked.includes(open.place)) parts.push(el("div", "foot", null, button("Отменить отметку", () => window.api.unwear(open.place))));
+  if (!open.id && c.marked.includes(open.place)) {
+    const other = { "Ring 1": "Ring 2", "Ring 2": "Ring 1" }[open.place];
+    parts.push(el("div", "foot", null, button("Отменить отметку", () => window.api.unwear(open.place)),
+      ...(other && c.worn.some((x) => x.place === other) ? [" ", button("Снял не это кольцо, а другое", () => window.api.switchRing(open.place))] : [])));
+  }
   $("item").replaceChildren(...parts);
   const list = $("item").querySelector(".list");
   if (list) list.scrollTop = scroll;
@@ -124,9 +139,9 @@ function draw(c) {
   drawDoll(c);
   drawItem(c);
   $("orbs").replaceChildren(...[["Огонь", "fire"], ["Холод", "cold"], ["Молния", "lightning"], ["Хаос", "chaos"]].map(([name, key]) => {
-    const v = c.now[key], fill = el("i");
+    const all = Math.round(c.now[key]), v = Math.min(75, all), fill = el("i");
     fill.style.height = `${Math.max(0, Math.min(100, (v / 75) * 100))}%`;
-    return el("div", key, null, el("div", "orb", null, fill, icon(key)), el("b", "", `${v}%`), el("small", "", v < 75 ? `${name}, ещё ${75 - v}` : `${name}, хватает`));
+    return el("div", key, null, el("div", "orb", null, fill, icon(key)), el("b", "", `${v}%`, ...(all > v ? [el("span", "over", ` (${all}%)`)] : [])), el("small", "", v < 75 ? `${name}, ещё ${75 - v}` : `${name}, хватает`));
   }));
   const nums = [["Сила", c.now.str], ["Ловкость", c.now.dex], ["Интеллект", c.now.int]];
   if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit], ["Уклонение", c.evade == null ? null : `${Math.round(c.evade)}%`]);
@@ -149,6 +164,12 @@ function draw(c) {
     $(id).value = c.profile[id];
   }
   $("brief").checked = c.profile.brief;
+  $("focus").replaceChildren(...c.focuses.map((f) => new Option(f.name, f.id)));
+  $("focus").value = c.profile.focus;
+  // Выбранное умение оставляем в списке, даже если в этом билде его нет.
+  const skills = [...new Set([...(c.exact.skills || []), c.profile.skill].filter(Boolean))];
+  $("skill").replaceChildren(new Option(c.exact.skill && !c.profile.skill ? `Из билда: ${c.exact.skill}` : "Из билда", ""), ...skills.map((s) => new Option(s, s)));
+  $("skill").value = c.profile.skill;
   $("saveUnknown").checked = c.profile.saveUnknown;
   $("pobFile").replaceChildren(new Option(c.builds.length ? "Свежий персонаж" : "Билдов пока нет", ""), ...c.builds.map((x) => new Option(x.name, x.file)));
   $("pobFile").value = c.builds.some((x) => x.file === c.profile.pobFile) ? c.profile.pobFile : "";
@@ -159,7 +180,7 @@ async function save(change) {
   $("state").textContent = r.ok ? "Сохранено" : `Не сохранилось: ${r.error}. Перенеси папку туда, где есть право записи`;
 }
 $("toggle").addEventListener("click", () => { settingsOpen = !settingsOpen; $("state").textContent = ""; draw(last); });
-for (const id of ["hotkey", "wearKey", "viewKey"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+for (const id of ["hotkey", "wearKey", "viewKey", "focus", "skill"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
 $("brief").addEventListener("change", (e) => save({ brief: e.target.checked }));
 $("saveUnknown").addEventListener("change", (e) => save({ saveUnknown: e.target.checked }));
 $("pobFile").addEventListener("change", (e) => save({ pobFile: e.target.value }));

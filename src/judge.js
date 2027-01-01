@@ -34,6 +34,11 @@ function gradeStat(weight, quality) {
   return GRADES[Math.min(raw, weight < 3 ? 1 : weight < 6 ? 2 : 3)];
 }
 
+// Особое свойство не выпадает на обычных вещах: его не вернуть другой находкой.
+const COMMON_REFS = new Set(Object.values(TIERS.slots).flatMap((t) => Object.keys(t).flatMap((k) => k.split(" + "))));
+const special = (w, sums) => (w.rarity !== "unique" ? [] : [...sumMods(w.mods).values()].filter((s) => !COMMON_REFS.has(s.ref) && !sums.has(s.ref)))
+  .map((s) => russian(s.ref, s.values));
+
 const show = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
 
 // Одинаковые статы складываем: важно, сколько вещь даёт всего.
@@ -49,6 +54,7 @@ function sumMods(mods) {
   return sums;
 }
 
+const RESIST_CAP = 75;
 const RESISTS = {
   fire: ["огонь", "#% to Fire Resistance", "#% to Fire and Cold Resistances", "#% to Fire and Lightning Resistances", "#% to all Elemental Resistances"],
   cold: ["холод", "#% to Cold Resistance", "#% to Fire and Cold Resistances", "#% to Cold and Lightning Resistances", "#% to all Elemental Resistances"],
@@ -64,6 +70,11 @@ const ATTRIBUTES = {
   dex: ["# to Dexterity", "# to all Attributes", "# to Strength and Dexterity", "# to Dexterity and Intelligence"],
   int: ["# to Intelligence", "# to all Attributes", "# to Strength and Intelligence", "# to Dexterity and Intelligence"],
 };
+// Что вещь даёт персонажу: сопротивления и характеристики.
+function givesOf(item) {
+  const sums = sumMods(item.mods);
+  return { ...resistsOf(item), ...Object.fromEntries(Object.entries(ATTRIBUTES).map(([key, refs]) => [key, given(sums, refs)])) };
+}
 const given = (sums, refs) => refs.reduce((n, ref) => n + (sums.get(ref)?.value || 0), 0);
 
 // Балл вещи: набранные очки против трёх лучших префиксов и трёх суффиксов слота.
@@ -129,10 +140,11 @@ function versus(item, sums, profile, worn) {
     const lost = [...old.values()].filter((s) => !sums.has(s.ref) && weights[s.ref])
       .sort((x, y) => weights[y.ref] - weights[x.ref]).map((s) => russian(s.ref, s.values));
     const resists = Object.entries(RESISTS).map(([key, [name, ...refs]]) => {
-      const from = profile[key], to = Math.round(bare[key] + given(sums, refs));
+      // Выше 75% игра не даёт, лишнее не показываем как прибавку.
+      const from = Math.min(RESIST_CAP, profile[key]), to = Math.min(RESIST_CAP, Math.round(bare[key] + given(sums, refs)));
       return { key, name, from, to };
     }).filter((r) => r.from !== r.to);
-    return { worn: w, bare, now, before, gain: now.score - before, diff, view: { name: w.name, place: w.place, lost, resists, ...words(item, w, now.score, before, unique(item) || unique(w)) } };
+    return { worn: w, bare, now, before, gain: now.score - before, diff, view: { name: w.name, place: w.place, lost, special: special(w, sums), resists, ...words(item, w, now.score, before, unique(item) || unique(w)) } };
   }).sort((x, y) => (unique(x.worn) - unique(y.worn)) || y.gain - x.gain || x.before - y.before);
 }
 function words(item, w, score, before, unique) {
@@ -221,4 +233,4 @@ function inspect(worn, profile) {
   }).sort((a, b) => (a.score ?? 101) - (b.score ?? 101));
 }
 
-module.exports = { judge, inspect, resistsOf, sameItem, gradeStat, best };
+module.exports = { judge, inspect, givesOf, sameItem, gradeStat, best };

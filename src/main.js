@@ -4,13 +4,13 @@ const fs = require("fs");
 const path = require("path");
 const { parseItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
-const { mergeWorn, mark, unmark, swap, cleanMarks, active } = require("./wear");
+const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active } = require("./wear");
 const { remember, clean, rank } = require("./seen");
 const { createExact, findEngine } = require("./exact");
 const { toEnglish } = require("./english");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
-const { DEFAULT_PROFILE, STAGES, ready } = require("./build");
+const { FOCUS, DEFAULT_PROFILE, STAGES, ready } = require("./build");
 
 const GAME = "Path of Exile 2";
 const SELF_TEST = process.argv.includes("--self-test");
@@ -43,6 +43,8 @@ function cleanProfile(raw) {
   }
   out.stage = STAGES[raw?.stage] ? raw.stage : DEFAULT_PROFILE.stage;
   out.brief = raw?.brief === true;
+  out.focus = FOCUS[raw?.focus] ? raw.focus : DEFAULT_PROFILE.focus;
+  out.skill = typeof raw?.skill === "string" ? raw.skill.slice(0, 80) : "";
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
@@ -93,7 +95,9 @@ function readBuild(entry) {
 }
 function refreshBuild() {
   const found = listBuilds(folders());
-  const chosen = found.find((b) => b.file === profile.pobFile);
+  // Повторный импорт PoB мог сохранить рядом под почти тем же именем: берём свежий файл того же персонажа.
+  const pinned = found.find((b) => b.file === profile.pobFile);
+  const chosen = pinned && found.find((b) => b === pinned || (path.dirname(b.file) === path.dirname(pinned.file) && b.name.trim() === pinned.name.trim() && readBuild(b)?.worn.length));
   builds = found.slice(0, 30);
   if (chosen && !builds.includes(chosen)) builds.push(chosen); // выбранный руками не теряем
   // Без выбора берём свежего импортированного персонажа, а не чужой гайд.
@@ -112,11 +116,16 @@ function refreshBuild() {
 function current() {
   const out = { ...profile };
   if (build && !profile.manual) {
+    // Движок уже посчитал персонажа со всеми отметками. Пока он считает, прикидываем сами.
+    const e = exact.state().base;
+    if (e?.FireResistTotal != null) {
+      return { ...out, level: build.level ?? out.level, str: e.Str, dex: e.Dex, int: e.Int, fire: e.FireResistTotal, cold: e.ColdResistTotal, lightning: e.LightningResistTotal, chaos: e.ChaosResistTotal };
+    }
     for (const key of Object.keys(LIMITS)) if (build[key] !== null) out[key] = build[key];
     // PoB сам ставит штраф −60%, а в шестой главе он ещё −50%.
     for (const key of ELEMENTS) if (build[key] !== null) out[key] += STAGES[profile.stage].penalty - build.penalty;
     // В файле цифры со старой вещью, а на персонаже уже отмеченная.
-    for (const [place, m] of active(marks, build.worn)) Object.assign(out, swap(resists(out), build.worn.find((w) => w.place === place), m.item));
+    for (const [place, m] of active(marks, build.worn)) Object.assign(out, swap(gear(out), build.worn.find((w) => w.place === place), m.item));
   }
   return out;
 }
@@ -130,7 +139,7 @@ function freshness() {
   const what = fromBuild ? `Персонаж из Path of Building от ${day}` : day ? `Цифры вписаны вручную ${day}` : "Цифры персонажа не сверены с игрой";
   return { old, text: old && time ? `${what}. Могли устареть, сверь с игрой` : what };
 }
-const resists = ({ fire, cold, lightning, chaos }) => ({ fire, cold, lightning, chaos });
+const gear = ({ fire, cold, lightning, chaos, str, dex, int }) => ({ fire, cold, lightning, chaos, str, dex, int }); // что меняют вещи
 
 // Урон своего лука в файле PoB не записан: помним его с последней проверки в игре.
 const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
@@ -141,11 +150,11 @@ const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, n
 function character() {
   const p = current();
   return {
-    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), noGuide: !ready(profile.stage), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
+    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), noGuide: !ready(profile.stage), focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
-    build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, life: build.life, mana: build.mana, spirit: build.spirit },
+    build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, named(worn()), !!build, exact.get), latest,
-    exact: (({ ready: on, busy, skill, problem }) => ({ on, busy, skill, problem }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null,
+    exact: (({ ready: on, busy, skill, skills, problem }) => ({ on, busy, skill, skills, problem }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null,
   };
 }
 const pushCharacter = () => {
@@ -173,7 +182,7 @@ function updateExact() {
     put[place] = toEnglish(m.item);
     if (!put[place]) return exact.update(null);
   }
-  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item));
+  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: [profile.skill, STAGES[profile.stage].skill].filter(Boolean), read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item));
 }
 function engineFolders() {
   if (process.env.POB_ENGINE) return [process.env.POB_ENGINE];
@@ -188,18 +197,22 @@ function setMarks(next, numbers) {
   pushCharacter();
 }
 // Отмечаем вещь надетой. Цифры, вписанные руками, меняем только если знаем, какую вещь она сменила.
-function wear(item) {
-  const r = mark(marks, item, build?.worn || [], current());
+// Место берём то же, что показала карточка: быстрая оценка и точный расчёт могут назвать разные кольца.
+function wear(item, place = null) {
+  const now = worn(), busyBoth = (PLACES[item.slot] || []).every((p) => now.some((w) => w.place === p));
+  const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, !!build, exact.get)[0]?.compare?.place : null;
+  const r = mark(marks, item, build?.worn || [], current(), place || shown);
+  journal({ worn: r ? r.place : "уже отмечена", both: r?.both ? true : undefined });
   if (!r) return false;
   const byHand = !build || profile.manual;
-  setMarks(r.marks, byHand && r.old ? swap(resists(profile), r.old, item) : null);
+  setMarks(r.marks, byHand && r.old ? swap(gear(profile), r.old, item) : null);
   return r;
 }
 function unwear(place) {
   const r = unmark(marks, place);
   if (!r) return;
   // Цифры возвращаем, только если при отметке их меняли.
-  setMarks(r.marks, (!build || profile.manual) && r.old ? swap(resists(profile), r.item, r.old) : null);
+  setMarks(r.marks, (!build || profile.manual) && r.old ? swap(gear(profile), r.item, r.old) : null);
 }
 function store() {
   try { fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2)); return { ok: true }; }
@@ -253,18 +266,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Одно нажатие игрока: одно Ctrl+C и одно чтение буфера. Обе клавиши берут вещь под курсором заново,
 // поэтому отметить прошлую вещь вместо этой нельзя.
-async function copyUnderCursor() {
+async function copyUnderCursor(key) {
   const r = await copyItem({ active: gameActive, press: win.pressCopy, stamp: win.clipboardStamp, hasText: win.clipboardHasText, read: () => clipboard.readText(), sleep });
-  journal({ reason: r.reason, ...r.log });
+  journal({ key, reason: r.reason, ...r.log });
   // Посторонний текст на диск не попадает, нераспознанная вещь только с разрешения.
   if (r.reason === "item" || (r.reason === "unknown" && profile.saveUnknown)) saveText("last-item.txt", r.text);
   return r;
 }
-const onKey = (use) => async () => {
+const onKey = (use, key) => async () => {
   if (busy) return;
   busy = true;
   try {
-    const r = await copyUnderCursor();
+    const r = await copyUnderCursor(key);
     if (r.reason === "away") return hide();
     if (r.reason !== "item") return show({ error: ERRORS[r.reason] });
     try { use(parseItem(r.text)); }
@@ -316,8 +329,11 @@ function toggleView() {
 function wearItem(item) {
   const result = judge(item, current(), named(worn()));
   if (result.error) return show(result);
-  const done = wear(item);
-  show({ ...judge(item, current(), named(worn())), worn: done ? "new" : "already", instead: done && done.old?.name });
+  const before = named(worn()), done = wear(item);
+  // Имя снятой вещи русское, если её уже видели в игре.
+  const gone = done && !done.both && before.find((w) => w.place === done.place);
+  show({ ...judge(item, current(), named(worn())), wearKey: profile.wearKey, worn: done ? "new" : "already", both: done?.both?.name, instead: gone?.name,
+    left: done && PAIR[done.place] && named(worn()).find((w) => w.place === PAIR[done.place])?.name });
 }
 
 function disarm() {
@@ -325,7 +341,7 @@ function disarm() {
   armed = [];
 }
 function arm() {
-  for (const [key, run] of [[profile.hotkey, onKey(judgeItem)], [profile.wearKey, onKey(wearItem)], [profile.viewKey, toggleView]]) {
+  for (const [key, run] of [[profile.hotkey, onKey(judgeItem, profile.hotkey)], [profile.wearKey, onKey(wearItem, profile.wearKey)], [profile.viewKey, toggleView]]) {
     if (armed.includes(key) || failed.has(key)) continue;
     if (globalShortcut.register(key, run)) { armed.push(key); continue; }
     failed.add(key);
@@ -388,7 +404,14 @@ ipcMain.handle("save", (_, raw) => {
   pushCharacter();
   return r;
 });
-ipcMain.handle("wear", (_, id) => { const s = seen.find((x) => x.id === id); if (s) wear(s.item); });
+ipcMain.handle("wear", (_, id, place) => { const s = seen.find((x) => x.id === id); if (s) wear(s.item, place); });
+// Отметили кольцо не на той руке: снимаем отметку и ставим на другую.
+ipcMain.handle("switchRing", (_, place) => {
+  const item = marks[place]?.item, to = PAIR[place];
+  if (!item || !to) return;
+  unwear(place);
+  wear(item, to);
+});
 ipcMain.handle("unwear", (_, place) => unwear(place));
 ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? [] : seen.filter((s) => s.id !== id)));
 ipcMain.handle("folder", async () => {

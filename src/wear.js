@@ -1,17 +1,33 @@
 "use strict";
 // Надетые вещи, которые игрок отметил сам, без Path of Building.
-const { judge, resistsOf, sameItem } = require("./judge");
+const { judge, givesOf, sameItem } = require("./judge");
 
 const PLACES = {
   bow: ["Weapon 1"], quiver: ["Weapon 2"], helmet: ["Helmet"], body_armour: ["Body Armour"], gloves: ["Gloves"],
   boots: ["Boots"], amulet: ["Amulet"], belt: ["Belt"], ring: ["Ring 1", "Ring 2"],
 };
+const PAIR = { "Ring 1": "Ring 2", "Ring 2": "Ring 1" };
 const print = (item) => (item ? JSON.stringify([item.name, item.mods.map((m) => [m.ref, m.value])]) : null);
 const at = (worn, place) => worn.find((w) => w.place === place);
 
 // Отметка главнее билда, пока в билде на этом месте лежит та же вещь, что и в момент отметки.
 // Импортировал персонажа заново, значит билд новее.
-const active = (marks, build) => Object.entries(marks).filter(([place, m]) => m.over === print(at(build, place)));
+// Сверяем по имени и общим свойствам: новая версия программы может прочитать ту же вещь подробнее.
+function untouched(over, item) {
+  if (over === null || !item) return over === null && !item;
+  let name, mods;
+  try { [name, mods] = JSON.parse(over); } catch { return false; }
+  if (name !== item.name || !Array.isArray(mods)) return false;
+  const now = item.mods.map((m) => [m.ref, m.value]), has = (list, [ref, v]) => list.some((m) => m[0] === ref && Math.abs(m[1] - v) < 0.01);
+  const both = mods.filter((m) => has(now, m)).length;
+  return both >= Math.min(mods.length, now.length) * 0.6 && !mods.some(([ref, v]) => now.some((m) => m[0] === ref) && !has(now, [ref, v]));
+}
+function active(marks, build) {
+  const list = Object.entries(marks).filter(([place, m]) => untouched(m.over, at(build, place)));
+  // Билд уже знает эту вещь, пусть и на другом месте: отметка своё отслужила, иначе кольцо было бы на обеих руках.
+  const taken = new Set(list.map(([place]) => place));
+  return list.filter(([place, m]) => !build.some((w) => (w.place === place || !taken.has(w.place)) && sameItem(w, m.item)));
+}
 
 function mergeWorn(build, marks) {
   const mine = active(marks, build);
@@ -25,14 +41,21 @@ function placeFor(item, worn, profile) {
   return places.find((p) => !at(worn, p)) || (places.length && judge(item, profile, worn).compare?.place) || null;
 }
 
-function mark(marks, item, build, profile) {
+// want: место, которое назвали игрок или карточка.
+function mark(marks, item, build, profile, want = null, time = Date.now()) {
   const worn = mergeWorn(build, marks);
-  const place = worn.some((w) => sameItem(w, item)) ? null : placeFor(item, worn, profile);
+  // Кольцо только что посчитали снятым, а игрок тут же отметил и его: надеты оба, значит снял он другое.
+  const hit = active(marks, build).find(([p, m]) => PAIR[p] && m.back?.old && time - m.time < 60e3 && sameItem(m.back.old, item));
+  if (hit && at(worn, PAIR[hit[0]])) {
+    const moved = mark(unmark(marks, hit[0]).marks, hit[1].item, build, profile, PAIR[hit[0]], time);
+    if (moved) return { ...moved, both: hit[1].item };
+  }
+  const place = worn.some((w) => sameItem(w, item)) ? null : PLACES[item.slot]?.includes(want) ? want : placeFor(item, worn, profile);
   if (!place) return null;
   const old = at(worn, place) || null;
   // Помним, что было, чтобы отметку можно было отменить. Глубже одного шага не храним.
   const { back, ...prev } = marks[place] || {};
-  return { place, old, marks: { ...marks, [place]: { item, over: print(at(build, place)), back: { mark: prev.item ? prev : null, old } } } };
+  return { place, old, marks: { ...marks, [place]: { item, time, over: print(at(build, place)), back: { mark: prev.item ? prev : null, old } } } };
 }
 function unmark(marks, place) {
   const { [place]: gone, ...rest } = marks;
@@ -40,10 +63,10 @@ function unmark(marks, place) {
   return { item: gone.item, old: gone.back?.old || null, marks: gone.back?.mark ? { ...rest, [place]: gone.back.mark } : rest };
 }
 
-// Насколько смена вещи меняет сопротивления персонажа.
-function swap(resists, old, item) {
-  const minus = old ? resistsOf(old) : {}, plus = item ? resistsOf(item) : {};
-  return Object.fromEntries(Object.entries(resists).map(([k, v]) => [k, Math.round(v - (minus[k] || 0) + (plus[k] || 0))]));
+// Насколько смена вещи меняет сопротивления и характеристики персонажа.
+function swap(numbers, old, item) {
+  const minus = old ? givesOf(old) : {}, plus = item ? givesOf(item) : {};
+  return Object.fromEntries(Object.entries(numbers).map(([k, v]) => [k, Math.round(v - (minus[k] || 0) + (plus[k] || 0))]));
 }
 
 function cleanMarks(raw) {
@@ -54,4 +77,4 @@ function cleanMarks(raw) {
     && (m.over === null || typeof m.over === "string")));
 }
 
-module.exports = { mergeWorn, mark, unmark, swap, cleanMarks, active };
+module.exports = { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active };
