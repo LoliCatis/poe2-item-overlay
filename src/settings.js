@@ -10,7 +10,7 @@ const CELLS = {
   f1: ["life_flask", "Flask 1"], c1: ["charm", "Charm 1"], c2: ["charm", "Charm 2"], c3: ["charm", "Charm 3"], f2: ["mana_flask", "Flask 2"],
 };
 const FLASKS = { life_flask: "flask", mana_flask: "flask", charm: "other" };
-const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["sets", "Комплект"], ["history", "История"], ["tree", "Дерево"], ["builds", "Билды"], ["settings", "Настройки"]];
+const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["sets", "Комплект"], ["history", "История"], ["tree", "Дерево"], ["rewards", "Награды"], ["builds", "Билды"], ["settings", "Настройки"]];
 const ASCENDANCY = { Deadeye: "Снайпер" };
 const FIRST = 3; // столько мест помечаем цифрами на снаряжении
 let last = null, tab = "hero", picked = null, pickedId = null, whyOpen = false, hopes = {};
@@ -296,6 +296,29 @@ function drawTree(c) {
     el("section", "plate", null, el("h2", "", "Насколько это свежее"), el("p", "", `Дерево из файла от ${when(c.build.time)}. Взял новые очки после этого, импортируй персонажа в Path of Building ещё раз. Смену правил и таланты восхождения не советую, их решай сам.`)))));
 }
 
+// --- Награды кампании ---
+function drawRewards(c) {
+  const page = $("page-rewards"), r = c.rewards;
+  const plate = (title, ...more) => el("section", "plate", null, el("h2", "", title), ...more);
+  if (!r || r.unknown) return page.replaceChildren(el("div", "stack", null, plate("Награды кампании", el("p", "", r?.unknown || "Какие награды взяты, видно только по персонажу из Path of Building."))));
+  const of = (...states) => r.list.filter((x) => states.includes(x.state)), missed = of("missed"), told = of("told"), got = of("got"), ahead = of("ahead"), later = of("later");
+  const place = (x) => `Глава ${x.act}, ${x.zone}: ${x.how}`;
+  const row = (x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", x.bonus)), x.zone ? el("small", "", place(x)) : null, x.helps ? el("small", "helps", x.helps) : null,
+    ["missed", "ahead", ...(c.profile.stage === "leveling" ? [] : ["later"])].includes(x.state) ? el("div", "buttons", null, ...(x.picks ? x.picks.map((p) => button(`Уже есть: ${p.text}`, () => window.api.reward(x.id, p.id))) : [button("Уже есть", () => window.api.reward(x.id, 0))])) : null,
+    x.state === "told" ? el("div", "buttons", null, button("Ещё нет", () => window.api.reward(x.id, null))) : null);
+  const list = (rows) => el("ul", "talents rewards", null, ...rows.map(row)), since = when(c.build.time), { spent, total, left, places } = r.points;
+  page.replaceChildren(el("div", "plan", null,
+    el("div", "stack", null,
+      plate("Похоже, пропущено", el("p", "", missed.length ? `Этих наград не было у персонажа в файле от ${since}, а их главы уже пройдены. За ними можно вернуться.` : `Все награды пройденных глав получены, так записано в файле от ${since}.`), missed.length ? list(missed) : null),
+      told.length ? plate("Отмечено тобой", el("p", "", "Расчёт их уже учитывает. После нового импорта отметка не понадобится."), list(told)) : null,
+      plate("Очки талантов за задания", el("p", "", spent == null ? "Сколько очков за задания потрачено, скажу, когда Path of Building посчитает персонажа." : left ? `Потрачено ${spent} из ${total}. Ещё ${left} либо не получены, либо не вложены: что из двух, по файлу не видно.` : `Потрачены все ${total}.`),
+        left ? el("details", "", null, el("summary", "", "Где их дают, по два за каждое место"), el("ul", "talents rewards", null, ...places.map((p) => el("li", "", null, el("small", "", place(p)))))) : null)),
+    el("div", "stack", null,
+      ahead.length ? plate("Ещё впереди", list(ahead)) : null,
+      plate(`Получено ${got.length + told.length} из ${r.list.length - later.length}`, el("ul", "talents rewards", null, ...got.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", x.bonus)))))),
+      later.length ? plate("После кампании", el("p", "", "Это не пропущено: их дают только экспедиции на картах."), list(later)) : null)));
+}
+
 // --- Билды ---
 let naming = null, sureRemove = null;
 function drawBuilds(c) {
@@ -446,6 +469,7 @@ function draw(c) {
   if (tab === "sets") drawSets(c);
   if (tab === "history") drawHistory(c);
   if (tab === "tree") drawTree(c);
+  if (tab === "rewards") drawRewards(c);
   if (tab === "builds") drawBuilds(c);
   if (tab === "settings") drawSettings(c);
 }

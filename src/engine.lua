@@ -319,6 +319,25 @@ local function spot(slot)
 	return slot:match("^Weapon %d$") and slot .. (SETS[build.itemsTab.activeItemSet.weaponSet] or "") or slot
 end
 
+-- Сколько очков стоит дерево. Талант, взятый для обоих наборов оружия по отдельности, оплачен один раз, так же считает сам PoB.
+local function pointsUsed()
+	local used, _, _, _, a, b, c = build.spec:CountAllocNodes()
+	return used - (a + b + c - math.max(a, b, c))
+end
+-- Награды кампании, о которых игрок сказал «уже взял», а импорт о них ещё не знает. В дереве 1.0 это отдельные узлы.
+local function giveRewards(list)
+	local given = {}
+	for _, r in ipairs(list) do
+		local node = build.spec.nodes[r.id]
+		if node and node.isQuestReward and not node.alloc then
+			if node.isMultipleChoiceVariant then build.spec:SwitchVariantNode(r.id, r.pick) end
+			build.spec:AllocNode(build.spec.nodes[r.id])
+			given[#given + 1] = r.id
+		end
+	end
+	return given
+end
+
 local commands = {}
 -- Разобранные вещи для комплектов: одна и та же встречается в сотнях, держим её до следующей загрузки персонажа.
 local kept = {}
@@ -367,12 +386,13 @@ function commands.load(q)
 	end
 	for _, name in ipairs({ "Weapon 1", "Weapon 2" }) do unknown[name] = unknown[spot(name)] end
 	kept = {}
+	local given = giveRewards(q.rewards or {})
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }
 	findTimed()
 	now = measure({ {} })[1]
 	local ok, detail = pcall(makeup)
-	return { base = now, detail = ok and detail or nil, skill = skill, skills = names, unknown = unknown }
+	return { base = now, detail = ok and detail or nil, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given }
 end
 -- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
 local REACH = 7
@@ -444,7 +464,7 @@ function commands.tree()
 			end
 		end
 	end
-	return { take = take, taken = taken, used = (build.spec:CountAllocNodes()), base = now }
+	return { take = take, taken = taken, used = pointsUsed(), base = now }
 end
 function commands.talents(q)
 	local sets = {}

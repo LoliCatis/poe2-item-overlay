@@ -15,6 +15,7 @@ const { options, variants, potential, print } = require("./potential");
 const { adviseTree } = require("./tree");
 const { roomPlan, bestFind, worthOf } = require("./room");
 const builder = require("./builds");
+const { rewards, cleanTold, forEngine } = require("./rewards");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const { FOCUS, COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
@@ -97,16 +98,18 @@ let profile = loadProfile();
 // Импортированного узнаём по отпечатку имени из файла: папку можно перенести, а файл назвать иначе. Собранного руками по имени файла.
 const fileName = (file) => file.split(/[\\/]/).pop().replace(/\.xml$/i, "").trim();
 const whose = (b) => b.who || `файл:${fileName(b.file)}`;
-let owner = "", allMarks = {}; // owner пуст, пока персонаж не прочитан
+let owner = "", allMarks = {}, told = {}; // owner пуст, пока персонаж не прочитан
 {
   const raw = readOwn(marksPath, plainObject);
   // До 0.15.0 в файле лежали отметки одного персонажа: они достанутся первому, которого прочитаем.
   for (const [who, m] of Object.entries(plainObject(raw?.of) ? raw.of : raw ? { "": raw } : {})) allMarks[who] = cleanMarks(m);
+  // Награды кампании, которые игрок отметил взятыми сам.
+  for (const [who, t] of Object.entries(plainObject(raw?.rewards) ? raw.rewards : {})) told[who] = cleanTold(t);
 }
 let marks = allMarks[owner] || {};
 function saveMarks() {
   allMarks[owner] = marks;
-  saveText("worn.json", JSON.stringify({ of: Object.fromEntries(Object.entries(allMarks).filter(([, m]) => Object.keys(m).length)) }));
+  saveText("worn.json", JSON.stringify({ of: Object.fromEntries(Object.entries(allMarks).filter(([, m]) => Object.keys(m).length)), rewards: Object.fromEntries(Object.entries(told).filter(([, t]) => Object.keys(t).length)) }));
 }
 // Персонаж сменился: его отметки откладываем и берём отметки нового. Отмеченное до первого файла переходит к нему.
 function changeOwner(b) {
@@ -265,6 +268,7 @@ function character() {
   return {
     guide: guide(), charm: charmHint(worn(), p), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: setsShown(), holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
+    rewards: build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], used: exact.state().used }) : null,
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
@@ -329,7 +333,7 @@ function updateExact() {
     put[place] = toEnglish(m.item);
     if (!put[place]) return exact.update(null);
   }
-  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: skillsNow(), read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item).filter((i) => !isFlask(i.slot)));
+  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: skillsNow(), rewards: forEngine(told[owner] || {}, build.talents), read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item).filter((i) => !isFlask(i.slot)));
 }
 function engineFolders() {
   if (process.env.POB_ENGINE) return [process.env.POB_ENGINE];
@@ -584,6 +588,13 @@ ipcMain.handle("switchRing", (_, place) => {
   if (!item || !to) return;
   unwear(place);
   wear(item, to);
+});
+// Награду взяли после импорта: pick это выбор, null снимает отметку.
+ipcMain.handle("reward", (_, id, pick) => {
+  const { [id]: gone, ...rest } = told[owner] || {};
+  told[owner] = cleanTold(pick == null ? rest : { ...rest, [id]: pick });
+  saveMarks();
+  pushCharacter();
 });
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());

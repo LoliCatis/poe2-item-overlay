@@ -153,7 +153,7 @@ const RETRY = 3000;
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], wornMissed = {}, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map();
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map();
   let again = null;
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
@@ -247,10 +247,10 @@ function createExact({ spawn, log, changed }) {
             if (r.error) { problem = r.error; log({ engine: r.error }); c.stop(); changed(); continue; }
             if (job || key !== q.key) continue;
           }
-          const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills }, 60000);
+          const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards }, 60000);
           // Пока грузили, персонаж сменился или расчёт выключили: этот ответ уже ничей.
           if (job || key !== q.key) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; wornMissed = missedOn(r.unknown); problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.values(wornMissed).flat().length }); }
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; wornMissed = missedOn(r.unknown); problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.values(wornMissed).flat().length }); }
           changed();
           continue;
         }
@@ -275,11 +275,11 @@ function createExact({ spawn, log, changed }) {
     } finally { running = false; }
   }
   return {
-    // engine: где PoB; q: { file, time, read, penalty, worn, skills }; list: разобранные вещи
+    // engine: где PoB; q: { file, time, read, penalty, worn, skills, rewards }; list: разобранные вещи
     update(engine, q, list) {
       items = list || [];
       clearTimeout(again);
-      const next = engine && q ? JSON.stringify([q.file, q.time, q.penalty, q.worn, q.skills]) : "";
+      const next = engine && q ? JSON.stringify([q.file, q.time, q.penalty, q.worn, q.skills, q.rewards]) : "";
       const nextEngine = engine ? engine.root : "";
       if (!next) return forget();
       if (next !== key) {
@@ -297,7 +297,7 @@ function createExact({ spawn, log, changed }) {
           return;
         }
         problem = "";
-        job = { key, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, started };
+        job = { key, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, started };
       }
       run();
     },
@@ -322,7 +322,7 @@ function createExact({ spawn, log, changed }) {
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
     tree: () => (!job && tree && (tree.error || !tree.rest.length) ? tree : null),
     get: (item) => (!job && results.get(item)) || null,
-    state: () => ({ ready: !!base && !job, base: job ? null : base, detail: job ? null : detail, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
+    state: () => ({ ready: !!base && !job, base: job ? null : base, detail: job ? null : detail, used: job || !base ? null : used, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
     stop: () => c?.stop(),
   };
 }

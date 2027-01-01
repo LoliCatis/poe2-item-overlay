@@ -113,8 +113,9 @@ function parseBuild(xml) {
     }
   }
   // Самоцветы PoB хранит не с вещами, а в самом дереве.
-  const trees = [...xml.matchAll(/<Spec\b[^>]*>([\s\S]*?)<\/Spec>/g)].map((m) => m[1]);
-  for (const s of tags(trees[(parseInt((tags(xml, "Tree")[0] || {}).activeSpec, 10) || 1) - 1] || "", "Socket")) {
+  const trees = [...xml.matchAll(/<Spec\b([^>]*)>([\s\S]*?)<\/Spec>/g)].map((m) => ({ ...attrs(m[1]), body: m[2] }));
+  const tree = trees[(parseInt((tags(xml, "Tree")[0] || {}).activeSpec, 10) || 1) - 1];
+  for (const s of tags(tree?.body || "", "Socket")) {
     const item = items[s.itemId];
     if (item && jewelBase(item.base || item.name)) worn.push({ ...item, slot: "jewel", place: `Jewel ${s.nodeId}` });
   }
@@ -131,6 +132,8 @@ function parseBuild(xml) {
     // Кто это. Для импорта это отпечаток имени персонажа, он не зависит от имени и места файла.
     who: hash ? `игрок:${hash}` : "",
     worn, unread,
+    // Взятые узлы дерева: по ним видно и награды кампании. picks: что выбрано там, где есть выбор.
+    talents: tree ? { tree: tree.treeVersion || "", nodes: (tree.nodes || "").split(",").filter(Boolean).map(Number), picks: Object.fromEntries(tags(tree.body, "VariantOverride").map((v) => [v.nodeId, Number(v.effectId)])) } : null,
   };
 }
 

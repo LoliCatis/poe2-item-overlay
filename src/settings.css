@@ -125,6 +125,7 @@ main{flex:1}
 ul.talents{list-style:none;padding-left:0}
 .talent{display:flex;justify-content:space-between;gap:12px}.talent b{font-size:18px}.talent span{color:var(--dim);white-space:nowrap}
 .talents small{display:block;color:var(--dim);font-size:16px;margin-top:3px}.talents small.warn{color:#efc35c}
+.rewards .talent .bonus{color:inherit;white-space:normal;text-align:right}.rewards small.helps{color:#9fc98a}.rewards .buttons{margin-top:8px}
 .gains{display:flex;flex-wrap:wrap;gap:0 22px;margin-top:3px}.gains b{color:var(--c)}
 /* Настройки */
 .settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}

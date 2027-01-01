@@ -198,3 +198,18 @@ test("отметки идут за персонажем, когда папку �
   ipc.save({ pobFile: main });
   assert.deepEqual(ipc.character().marked, mine);
 });
+test("награда, отмеченная взятой, попадает в расчёт, сохраняется и снимается", async () => {
+  ipc.save({ pobFile: path.join(root, "Builds", "Other.xml") });
+  const find = () => ipc.character().rewards.list.find((r) => r.id === 49308);
+  assert.equal(find().state, "missed");
+  asked.length = 0;
+  ipc.reward(49308, 0);
+  assert.equal(find().state, "told");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8")).rewards, { "игрок:abc": { 49308: 0 } });
+  ipc.save({ pobFile: path.join(root, "Builds", "Sample.xml") });
+  assert.ok(ipc.character().rewards.unknown, "собран руками, наград не видно");
+  ipc.save({ pobFile: path.join(root, "Builds", "Other.xml") });
+  assert.equal(find().state, "told");
+  ipc.reward(49308, null);
+  assert.equal(find().state, "missed");
+});
