@@ -1,6 +1,7 @@
 "use strict";
 // Русские названия и свойства талантов из данных игры, собирает scripts/build-tree.py.
 const NAMES = require("./data/passives.json");
+const SMALL = require("./data/smallpassives.json");
 const LINES = require("./data/treelines.json");
 
 function one(line) {
@@ -29,4 +30,4 @@ function stats(lines) {
   }
   return out;
 }
-module.exports = { passive: (t) => NAMES[t?.id] || t?.name || "?", stats };
+module.exports = { passive: (t) => NAMES[t?.id] || SMALL[t?.name] || t?.name || "?", stats };

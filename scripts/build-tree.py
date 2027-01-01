@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Русские тексты дерева талантов: src/data/passives.json (имена) и src/data/treelines.json (свойства).
+"""Русские тексты дерева талантов: src/data/passives.json (имена крупных), smallpassives.json (имена мелких) и src/data/treelines.json (свойства).
 Источник: https://github.com/repoe-fork/poe2, папки data и data/Russian:
   passive_skill_trees/Default.json, stat_translations/stat_descriptions.json, stat_translations/passive_skill_stat_descriptions.json
 Какие строки нужны, берём из дерева Path of Building: src/TreeData/1_0/tree.json.
 Запуск: build-tree.py <data> <tree.json>"""
 import json, re, sys
+from collections import Counter
 from pathlib import Path
 
 data, tree = Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
@@ -16,6 +17,13 @@ plain = lambda s: re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", r"\1", s)
 names = load("Russian/passive_skill_trees/Default.json")["passives"]
 nodes = {i: n for i, n in tree["nodes"].items() if n.get("stats")}
 passives = {i: names[i]["name"] for i, n in nodes.items() if (n.get("isNotable") or n.get("isKeystone")) and i in names and re.search("[а-я]", names[i]["name"])}
+
+# Мелкие узлы: тысячи штук с одинаковыми именами, поэтому переводим само имя, самым частым вариантом.
+small = {}
+for i, n in nodes.items():
+    if i not in passives and i in names and not n.get("ascendancyName") and re.search("[а-я]", names[i]["name"]):
+        small.setdefault(n["name"], Counter())[names[i]["name"]] += 1
+small = {en: ru.most_common(1)[0][0] for en, ru in small.items()}
 
 def variants(name):
     en, ru = load(f"stat_translations/{name}.json"), load(f"Russian/stat_translations/{name}.json")
@@ -60,5 +68,6 @@ for n in nodes.values():
         i += size
 write = lambda f, d: (out / f).write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":"), sort_keys=True))
 write("passives.json", passives)
+write("smallpassives.json", small)
 write("treelines.json", lines)
 print(len(passives), "имён,", len(lines), "строк, без перевода:", len(lost), *sorted(lost)[:20], sep="\n")

@@ -62,7 +62,6 @@ function option(t, g, held, raw) {
   const starved = lost.length ? (raw.skills || []).filter((s) => s.name !== g.name && needs(s, lost)).map((s) => name(s.name)) : [];
   // Уходит не только польза старой поддержки, но и соседних, которым без шока или поджога не сработать. Берём лучший случай каждой.
   const most = (h) => 1 + Math.max(0, h.best ?? h.all ?? 0) / 100, away = [...(old.best ? [old] : []), ...broken].reduce((k, h) => k * most(h), 1);
-  const sure = Math.min(ratio(1 + all / 100, away), ratio(1 + hit / 100, away));
   const unseen = [old, ...broken].filter((h) => h.all == null && h.best == null).map((h) => h.name);
   const costs = price(t, g.base);
   if (broken.length) costs.push(`без этого перестанет работать ${broken.map((h) => `«${h.name}»`).join(", ")}`);
@@ -74,6 +73,8 @@ function option(t, g, held, raw) {
     risk = Math.max(risk, helps);
     costs.push(`умение больше не электризует, и «${name(s.name)}» сработает реже${helps >= 1 ? `, а она даёт главному умению до ${Math.round(helps)}% урона` : ""}`);
   }
+  // Чужая метка, которая без электризации не сработает, тоже уходит: вычитаем всё, что она даёт главному умению.
+  const sure = Math.min(ratio(1 + all / 100, away), ratio(1 + hit / 100, away), ...(risk ? [ratio(1 + Math.min(all, hit) / 100, away * (1 + risk / 100))] : []));
   const limited = LIMITED.find(([re]) => re.test(t.text || ""))?.[1] || "", when = !!t.odd || SOMETIMES.test(t.text || "");
   return { name: name(t.name), family: t.family || t.name, tier: t.tier, instead: old.name, all, hit, gain: Math.min(all, hit), sure, costs, when, unseen, risk, limited, best: old.best, lack,
     clean: !costs.length && !when && !unseen.length && sure >= WORTH, broken: broken.map((h) => ({ name: h.name, best: h.best })), text: text(t) };

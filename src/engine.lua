@@ -363,6 +363,29 @@ local function giveRewards(list)
 	return given
 end
 
+-- Таланты, которые игрок взял после импорта и отметил сам. Берём только соединённые с деревом: лишних узлов по дороге не додумываем.
+local function giveTalents(list)
+	local given, left, moved = {}, list, true
+	while moved and #left > 0 do
+		local rest = {}
+		moved = false
+		for _, t in ipairs(left) do
+			local node = build.spec.nodes[t.id]
+			if node and not node.alloc and node.pathDist == 1 and #(node.path or {}) == 1 and not node.isQuestReward and not node.ascendancyName then
+				build.spec.attributeIndex = t.pick or 2
+				build.spec:AllocNode(node)
+				build.spec.attributeIndex = nil
+				given[#given + 1] = t.id
+				moved = true
+			elseif node and not node.alloc then
+				rest[#rest + 1] = t
+			end
+		end
+		left = rest
+	end
+	return given
+end
+
 -- Всё, что написано об умениях персонажа, его дереве и надетом. Чего здесь нет совсем, того у него нет.
 local function findAbsent()
 	local text = {}
@@ -474,6 +497,7 @@ function commands.load(q)
 	for _, name in ipairs({ "Weapon 1", "Weapon 2" }) do unknown[name] = unknown[spot(name)] end
 	kept, inserted = {}, {}
 	local given = giveRewards(q.rewards or {})
+	local marked = giveTalents(q.talents or {})
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }
 	-- Метка без урона главной быть не может, даже если камней у неё столько же или больше.
@@ -494,7 +518,7 @@ function commands.load(q)
 	local main = env and env.player and env.player.mainSkill
 	local repeats = nil
 	if main and main.skillTypes then repeats = main.skillTypes[SkillType.Barrageable] and true or false end
-	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, absent = absent }
+	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, marked = marked, absent = absent }
 end
 -- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
 local REACH = 7
@@ -575,6 +599,39 @@ function commands.talents(q)
 		for _, n in pairs(node.alloc and node.depends or node.path) do set[n] = true end
 		set[node] = true
 		sets[i] = node.alloc and { removeNodes = set } or { addNodes = set }
+	end
+	return { list = measure(sets) }
+end
+
+-- Кусок дерева вокруг взятого: по нему ищем путь и его же рисуем. Ключевые таланты меняют правила, поэтому через них не ходим.
+local AROUND = 8
+function commands.region()
+	local inside, out = {}, {}
+	local function common(node) return not node.ascendancyName and not node.isQuestReward and node.x and node.type ~= "Mastery" and node.type ~= "ClassStart" end
+	for id, node in pairs(build.spec.nodes) do
+		if common(node) and (node.alloc or (node.path and node.pathDist and node.pathDist <= AROUND and not node.unlockConstraint and not node.isOnlyWeaponSet)) then inside[id] = node end
+	end
+	for id, node in pairs(inside) do
+		local n = about(node)
+		n.x, n.y, n.type, n.links = math.floor(node.x + 0.5), math.floor(node.y + 0.5), node.type, {}
+		if node.group and node.o then n.ring, n.cx, n.cy = node.o, node.group.x, node.group.y end
+		n.any = node.isAttribute and true or nil
+		n.taken = node.alloc and true or nil
+		-- От узла, взятого только для одного набора оружия, обычное очко дальше не ведёт.
+		n.half = node.alloc and (node.allocMode or 0) ~= 0 or nil
+		for _, o in ipairs(node.linked) do if inside[o.id] then n.links[#n.links + 1] = o.id end end
+		if node.alloc then n.text = nil end
+		out[#out + 1] = n
+	end
+	return { nodes = out, used = pointsUsed() }
+end
+-- Польза любого набора узлов поверх взятых.
+function commands.plan(q)
+	local sets = {}
+	for i, ids in ipairs(q.sets) do
+		local set = {}
+		for _, id in ipairs(ids) do set[build.spec.nodes[id]] = true end
+		sets[i] = { addNodes = set }
 	end
 	return { list = measure(sets) }
 end

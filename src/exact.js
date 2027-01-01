@@ -170,7 +170,7 @@ const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"]
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 // first: вещь и места, на которые сейчас смотрят, их считаем раньше остальных. saved: { get, put }, память между запусками.
 function createExact({ spawn, log, changed, first = () => ({}), saved = null }) {
-  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map();
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
   let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
   // Сколько ушло на каждый этап вещи: по журналу видно, что именно было долгим.
   const timed = async (item, what, f) => { const from = Date.now(), r = await f(); if (item) { const c = cost.get(item) || {}; cost.set(item, { ...c, [what]: (c[what] || 0) + Date.now() - from }); } return r; };
@@ -178,7 +178,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
   const store = () => { if (saved && memory && base && !job && kept !== known()) { kept = known(); saved.put(memory, { proof: proof(base), items: Object.fromEntries([...results].filter(([, r]) => !r.error).map(([i, r]) => [idOf(i), r])), fits: Object.fromEntries([...fits].filter(([, f]) => "value" in f && !f.value?.error).map(([i, f]) => [idOf(i), f])) }); } };
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
-    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map();
+    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map(); ways = null; wayWanted = null;
   }
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
@@ -285,6 +285,37 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     }
     if (!tree.rest.length) { treeWanted = false; changed(); }
   }
+  // План прокачки: генератор из route.js просит наборы узлов. Польза узлов общая для всех направлений, поэтому второе считается быстро.
+  const NODES = 8;
+  async function nextWay() {
+    const w = wayWanted, from = base, fail = (r) => { ways = { ...ways, error: r.error }; wayWanted = null; log({ engine: "план прокачки не посчитан", error: r.error }); changed(); };
+    const list = (x) => (Array.isArray(x) ? x : []);
+    if (!ways) {
+      const r = await c.ask({ cmd: "region" }, 20000);
+      if (base !== from || job) return;
+      if (r.error) return fail(r);
+      ways = { map: w.start.chart(list(r.nodes).map((n) => ({ ...n, links: list(n.links), text: list(n.text) }))), gains: new Map(), found: {}, id: ++charts };
+    }
+    w.search ||= w.start.search({ map: ways.map, way: w.way, gains: ways.gains });
+    if (!w.ask) {
+      let step;
+      try { step = w.search.next(w.answers); } catch (e) { return fail({ error: String(e.stack || e) }); }
+      w.answers = undefined;
+      if (step.done) { ways.found[w.way] = step.value; if (wayWanted === w) wayWanted = null; return changed(); }
+      // Перебор путей идёт в главном процессе: между шагами отпускаем его, чтобы не задержать карточку.
+      if (step.value.pause) return new Promise((go) => setImmediate(go));
+      w.ask = step.value.sets; w.got = [];
+      return;
+    }
+    const part = w.ask.slice(w.got.length, w.got.length + NODES);
+    if (!part.length) { w.answers = w.got; w.ask = null; return; }
+    const r = await c.ask({ cmd: "plan", sets: part }, 20000);
+    if (base !== from || job) return;
+    if (r.error) return fail(r);
+    w.got.push(...r.list.map((o) => talent({}, o, base)));
+    w.part = [w.got.length, w.ask.length];
+    if (w.got.length % (NODES * 5) === 0) changed(w); // только чтобы окно показало, сколько осталось
+  }
   // Поддержки. Сначала быстро, по одному урону, отсеиваем почти две сотни подходящих, потом лучшие пробуем вместо каждой стоящей.
   const SCREEN = 20, FINAL = 10, TRY = 8;
   async function nextGems() {
@@ -332,10 +363,10 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     if (running) return;
     running = true;
     try {
-      while (job || (base && (items.some((s) => !results.has(s)) || wanted || quests.length || setsWanted || roomWanted || treeWanted || gemsWanted))) {
+      while (job || (base && (items.some((s) => !results.has(s)) || wanted || quests.length || setsWanted || roomWanted || treeWanted || gemsWanted || wayWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map();
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map(); ways = null; wayWanted = null;
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -343,11 +374,11 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
             if (job || key !== q.key) continue;
           }
           const since = Date.now();
-          const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards }, 60000);
+          const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, talents: q.talents }, 60000);
           loading = Date.now() - since;
           // Пока грузили, персонаж сменился или расчёт выключили: этот ответ уже ничей.
           if (job || key !== q.key) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; absent = Array.isArray(r.absent) ? r.absent : []; wornMissed = missedOn(r.unknown, absent); repeats = r.repeats !== false; memory = q.memory; old = memory ? saved?.get(memory) || null : null; if (old?.proof !== proof(base)) old = null; kept = 0; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; marked = Array.isArray(r.marked) ? r.marked : []; absent = Array.isArray(r.absent) ? r.absent : []; wornMissed = missedOn(r.unknown, absent); repeats = r.repeats !== false; memory = q.memory; old = memory ? saved?.get(memory) || null : null; if (old?.proof !== proof(base)) old = null; kept = 0; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
           changed();
           continue;
         }
@@ -366,7 +397,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
         if (looked && wanted?.item === looked) { await timed(looked, "upgrade", nextUpgrade); continue; }
         let item = left.find((s) => s === eye.item) || left.findLast((s) => s.slot === near);
         if (!item) {
-          const asked = quests.find((x) => !x.item) ? nextQuest : setsWanted ? nextSets : gemsWanted ? nextGems : treeWanted ? nextTalents : null;
+          const asked = quests.find((x) => !x.item) ? nextQuest : setsWanted ? nextSets : wayWanted ? nextWay : gemsWanted ? nextGems : treeWanted ? nextTalents : null;
           if (asked) { await asked(quests.find((x) => !x.item)); continue; }
           item = left.findLast((s) => s.slot === screen) || left.at(-1);
         }
@@ -392,11 +423,11 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     } finally { running = false; }
   }
   return {
-    // engine: где PoB; q: { file, time, read, penalty, worn, skills, rewards }; list: разобранные вещи
+    // engine: где PoB; q: { file, time, read, penalty, worn, skills, rewards, talents }; list: разобранные вещи
     update(engine, q, list) {
       items = list || [];
       clearTimeout(again);
-      const next = engine && q ? JSON.stringify([q.file, q.time, q.penalty, q.worn, q.skills, q.rewards]) : "";
+      const next = engine && q ? JSON.stringify([q.file, q.time, q.penalty, q.worn, q.skills, q.rewards, q.talents]) : "";
       const nextEngine = engine ? engine.root : "";
       if (!next) return forget();
       if (next !== key) {
@@ -415,8 +446,8 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
         }
         problem = "";
         // Имя и время файла для памяти не важны, важно содержимое: пересохранённый без изменений файл тот же.
-        const memory = saved ? JSON.stringify([hash(xml), q.penalty, q.worn, q.skills, q.rewards, engineMark(engine.root)]) : "";
-        job = { key, memory, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, started };
+        const memory = saved ? JSON.stringify([hash(xml), q.penalty, q.worn, q.skills, q.rewards, q.talents, engineMark(engine.root)]) : "";
+        job = { key, memory, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, talents: q.talents, started };
       }
       run();
     },
@@ -462,10 +493,16 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     room: () => (job ? null : room),
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
     tree: () => (!job && tree && (tree.error || !tree.rest.length) ? tree : null),
+    // way: направление, start: { chart, search } из route.js. Переключили направление, не дождавшись ответа: считаем новое.
+    askWay(way, start) { if (base && !job && !ways?.error && !ways?.found[way] && wayWanted?.way !== way) { wayWanted = { way, start, ask: null, answers: undefined }; run(); } },
+    way: (way) => (job || !ways ? null : ways.error ? { error: ways.error } : ways.found[way] || null),
+    // Дерево вокруг взятого с пользой каждого узла: его рисует окно.
+    around: () => (job || !ways?.map ? null : ways),
+    wayProgress: () => (wayWanted?.part ? wayWanted.part : null),
     askGems() { if (base && !job && !gems && !gemsWanted) { gemsWanted = true; run(); } },
     gems: () => (!job && gems && !gemsWanted ? gems : null),
     get: (item) => (!job && results.get(item)) || null,
-    state: () => ({ ready: !!base && !job, base: job ? null : base, detail: job ? null : detail, used: job || !base ? null : used, wornMissed: job ? {} : wornMissed, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
+    state: () => ({ ready: !!base && !job, base: job ? null : base, detail: job ? null : detail, used: job || !base ? null : used, marked: job || !base ? null : marked, wornMissed: job ? {} : wornMissed, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
     stop: () => c?.stop(),
   };
 }

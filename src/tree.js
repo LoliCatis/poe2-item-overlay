@@ -35,4 +35,4 @@ function adviseTree(tree, focus, level = 0) {
   const total = level >= CAMPAIGN_LEVEL ? level - 1 + QUEST_POINTS : null;
   return { used: tree.used, total, free: total && Math.max(0, total - tree.used), take, weak, unknown };
 }
-module.exports = { adviseTree };
+module.exports = { adviseTree, condition };

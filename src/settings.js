@@ -207,18 +207,34 @@ function poolBar(c) {
     c.stock.unknown ? el("p", "", `Наличие не отмечено: ${c.stock.unknown}. `, button("Разобрать список", () => { Object.assign(filter, { slot: "", kind: "", have: "none" }); go("history"); }, "link")) : null);
 }
 const NOTHING = (c) => `Здесь только то, что ты отметил. Нажми ${c.profile.haveKey} на своей вещи в игре или разбери список в «Истории».`;
+// Короткий список дел. Каждое ведёт туда, где о нём сказано подробно.
+function nextPlate(c) {
+  // Руны и талант считаем, когда история уже посчитана: вещь под курсором и находки важнее.
+  if (c.exact.on && c.settled) { window.api.runes(); if (c.room && (!c.way?.ready || c.way.old)) window.api.way(); }
+  const busy = c.exact.on ? !c.settled || !c.room || !c.runes.result || (c.way && !c.way.ready && !c.way.error) : c.exact.busy;
+  const gains = (e) => e && el("span", "gains", null, ...[["урон", e.damage], ["живучесть", e.life]].filter((x) => Math.round((x[1] || 0) * 10)).map(([n, v]) => el("span", tone(v), null, `${n} `, el("b", "", fine(v)))));
+  const list = c.next.map((x) => {
+    const b = button(null, () => (x.id ? open(x.slot, x.id) : x.kind === "find" ? (picked = cellAt(c, x.place), pickedId = null, go("hero")) : x.tab && x.tab !== "plan" ? go(x.tab) : null), "deed");
+    b.append(el("b", "", x.kind === "find" ? `Ищи замену: ${placeName(x.slot, x.place).toLowerCase()}` : x.title), gains(x.e) || "", el("small", "", x.why.map(upper).join(". ")));
+    return el("li", "", null, b);
+  });
+  return el("section", "plate next", null, el("h2", "", "Твои следующие улучшения"), list.length ? el("ol", "deeds", null, ...list) : el("p", "", busy ? "Считаю, что важнее…" : "Срочного нет: ни вещи, ни руны, ни таланты рядом заметно не помогут."),
+    list.length ? el("p", "", `Сначала то, что можно сделать сразу, потом ближайший уровень, потом поиск. Прибавки посчитаны по одной.${busy ? " Ещё считаю остальное…" : ""}`) : null);
+}
 function drawPlan(c) {
   const wait = el("p", "", c.exact.on ? "Считаю…" : c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
   const list = fromPool(c), ready = list.filter(puts), doubt = list.filter((s) => s.advice.label === "Спорная замена");
-  const row = (s) => { const b = button(null, () => open(s.slot, s.id), `row-item ${s.advice.tone}`); b.append(el("span", "", s.name, el("small", "", `${PLACES[s.slot]}. ${upper(s.advice.why)}`)), el("b", "", s.advice.label)); return b; };
+  const row = (s) => { const b = button(null, () => open(s.slot, s.id), `row-item ${s.advice.tone}`); b.append(el("span", "", s.name, el("small", "", `${PLACES[s.slot]}. ${upper(s.advice.why)}${s.compare?.exact?.now?.spirit < s.compare?.exact?.was?.spirit ? `. Дух ${Math.round(s.compare.exact.was.spirit)} → ${Math.round(s.compare.exact.now.spirit)}` : ""}`)), el("b", "", s.advice.label)); return b; };
   const finds = el("section", "plate", null, el("h2", "", "Из твоих находок"), ready.length || doubt.length ? el("div", "finds", null, ...[...ready, ...doubt].map(row)) : el("p", "", c.own ? (c.own.length ? "Среди отмеченных вещей нет ничего лучше надетого." : NOTHING(c)) : "Среди просмотренных вещей нет ничего лучше надетого."),
     el("p", "", "Две вещи вместе иногда дают больше, чем каждая отдельно. ", button("Подобрать комплект", () => go("sets"), "link")));
 
   const low = ["fire", "cold", "lightning"].map((key) => ({ key, v: Math.round(c.now[key]) })).sort((a, b) => a.v - b.v)[0];
   const help = list.map((s) => ({ s, r: s.compare?.resists?.find((x) => x.key === low.key) })).filter((x) => x.r && x.r.to - x.r.from >= 5 && x.s.advice.label !== "Не надевай").sort((a, b) => b.r.to - a.r.to || a.s.order - b.s.order).slice(0, 3);
-  const weak = low.v >= 75 ? null : el("section", `plate ${low.key}`, null, el("div", "weak", null, icon(low.key), el("div", "", null, el("h2", "", `Слабое место: ${RESIST[low.key].toLowerCase()} ${low.v}%`), el("p", "", `До предела не хватает ${75 - low.v}. Ищи это свойство на следующей вещи.${help.length ? " Поднимут его и эти находки, но посмотри на цену." : ""}`))),
+  // Руны закроют дыру раньше, чем найдётся вещь: посылать на поиски тогда рано.
+  const lift = Math.round(c.next.find((x) => x.kind === "runes")?.e?.now?.full?.[low.key] ?? low.v), runed = lift > low.v;
+  const weak = low.v >= 75 ? null : el("section", `plate ${low.key}`, null, el("div", "weak", null, icon(low.key), el("div", "", null, el("h2", "", `Слабое место: ${RESIST[low.key].toLowerCase()} ${low.v}%`), el("p", "", `До предела не хватает ${75 - low.v}. ${runed ? `Руны из списка выше поднимут его до ${lift}%.` : "Ищи это свойство на следующей вещи."}${help.length && !runed ? " Поднимут его и эти находки, но посмотри на цену." : ""}`))),
     c.charm ? el("p", "", c.charm.text) : null,
-    help.length ? el("div", "finds", null, ...help.map(({ s, r }) => { const b = row(s); b.querySelector("small").textContent = `${PLACES[s.slot]}. ${RESIST[low.key]} ${r.from} → ${r.to}%${s.compare.exact ? `, ${say(s.compare.exact)}` : ""}`; return b; })) : null);
+    help.length && !runed ? el("div", "finds", null, ...help.map(({ s, r }) => { const b = row(s); b.querySelector("small").textContent = `${PLACES[s.slot]}. ${RESIST[low.key]} ${r.from} → ${r.to}%${s.compare.exact ? `, ${say(s.compare.exact)}` : ""}`; return b; })) : null);
 
   const slots = el("section", "plate", null, el("h2", "", "Что искать в первую очередь"), el("p", "", `Сколько даст обычная хорошая находка на ${c.now.level} уровне вместо того, что на тебе. Чем больше прибавка, тем слабее надетое.`),
     ...(c.room ? [el("div", "slots", null, ...c.room.map((r, i) => {
@@ -227,7 +243,7 @@ function drawPlan(c) {
         el("span", "num", null, ...[["урон", r.damage], ["живучесть", r.life]].filter((p) => Math.round(p[1])).map(([n, v]) => el("span", "", `${n} `, el("b", "", percent(v))))));
       return b;
     }))] : [wait]));
-  $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), weak, finds), el("div", "stack", null, slots)));
+  $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), nextPlate(c), weak, finds), el("div", "stack", null, slots)));
 }
 
 // --- Комплект ---
@@ -308,18 +324,84 @@ function drawHistory(c) {
 
 // --- Дерево: слева то, что даёт больше всего на одно очко, справа взятое без заметной пользы ---
 const points = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "очко" : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? "очка" : "очков"}`;
+const fine = (n) => { const v = Math.round((n || 0) * 10) / 10; return v ? `${v > 0 ? "+" : "−"}${String(Math.abs(v)).replace(".", ",")}%` : "без изменений"; };
+const tone = (n) => (Math.round((n || 0) * 10) > 0 ? "up" : Math.round((n || 0) * 10) < 0 ? "down" : "even");
+const WHICH = [[1, "Сила"], [2, "Ловкость"], [3, "Интеллект"]];
+// Узел с характеристикой отмечаем сразу с выбором: от него зависят требования вещей.
+const gotIt = (x, cls) => (x.any ? WHICH.map(([n, name]) => button(`Взято: ${name.toLowerCase()}`, () => window.api.talent(x.id, n), cls)) : [button("Взято", () => window.api.talent(x.id, 0), cls)]);
+let treeOpen = false, chartAsked = -1;
 function drawTree(c) {
-  const tell = (text) => $("page-tree").replaceChildren(el("div", "stack", null, el("section", "plate", null, el("h2", "", "Дерево"), el("p", "", text))));
-  if (!c.exact.on) return tell(c.exact.busy ? "Запускаю расчёт…" : "Дерево считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
-  const t = c.tree;
-  if (!t) { window.api.tree(); return tell("Считаю таланты рядом с твоими, это несколько секунд…"); }
-  if (t.error) return tell("Дерево посчитать не вышло. Причина записана в log.txt рядом с программой.");
+  const page = $("page-tree"), tell = (text) => page.replaceChildren(el("div", "stack", null, el("section", "plate", null, el("h2", "", "Дерево"), el("p", "", text))));
+  const w = c.way;
+  if (!c.exact.on && !w?.ready) return tell(c.exact.busy ? "Запускаю расчёт…" : "Дерево считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
+  if (w.error) return tell("План прокачки посчитать не вышло. Причина записана в log.txt рядом с программой.");
+  if (c.exact.on && (!w.ready || w.old)) window.api.way();
+  const ways = el("div", "ways", null, ...w.ways.map((x) => { const b = button(x.name, () => window.api.way(x.id), `btn ${x.id === w.way ? "on" : ""}`); b.setAttribute("aria-pressed", x.id === w.way); return b; }));
+  ways.setAttribute("role", "group"); ways.setAttribute("aria-label", "Что прокачиваем");
+  const wait = w.progress && w.progress[1] > 30 ? `Считаю таланты рядом с твоими: ${w.progress[0]} из ${w.progress[1]}.` : "Считаю таланты рядом с твоими…";
+  // Что не меняется, не пишем: глазам хватает того, что растёт.
+  const gain = (name, n) => (n == null || !Math.round(n * 10) ? null : el("span", tone(n), null, `${name} `, el("b", "", fine(n))));
+  const next = w.steps[0], end = w.steps.at(-1);
+  const head = el("section", "plate nextone", null, ways);
+  if (!w.ready) head.append(el("h2", "", "Ищу следующий талант"), el("p", "", `${wait} Обычно хватает минуты, вкладку можно закрыть.`));
+  else if (!next) head.append(el("h2", "", w.old ? "Ищу, что дальше" : "Полезного рядом нет"), el("p", "", w.old ? wait : "В восьми шагах от твоего дерева нет талантов, которые заметно помогли бы в этом направлении. Попробуй другое."));
+  else {
+    head.append(el("p", "kick", "Следующим бери"),
+      el("h2", "", next.name),
+      el("p", "what", next.stats.join("; ")),
+      el("div", "gains", null, gain("урон", next.add.damage), gain("по боссу", next.add.boss), gain("живучесть", next.add.life)),
+      ...[next.goal ? el("p", "", `Сам он почти ничего не даёт, но через него путь к «${next.goal}».`) : null,
+        next.when ? el("p", "warn", `${upper(next.when)}.`) : null, next.odd ? el("p", "warn", "Часть свойств расчёт не понял.") : null,
+        next.any ? el("p", "", "Выбери ту характеристику, которой не хватает вещам или камням.") : null].filter(Boolean),
+      el("div", "buttons", null, ...gotIt(next, "btn main")),
+      el("p", "", next.small ? "На рисунке он под цифрой 1. Возьмёшь его в игре, нажми «Взято», и покажу следующий." : `На рисунке он под цифрой 1, на дереве в игре его найдёт поиск по слову «${next.name}». Возьмёшь его, нажми «Взято», и покажу следующий.`));
+    if (w.old) head.append(el("p", "", `Пересчитываю план с новым талантом. ${w.progress ? wait : ""}`));
+  }
+  const step = (x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name)), el("small", "", x.stats.join("; ")),
+    el("div", "gains", null, gain("всего урон", x.sum.damage), gain("по боссу", x.sum.boss), gain("живучесть", x.sum.life)), x.goal ? el("small", "", `По пути к «${x.goal}»`) : null, x.when ? el("small", "warn", upper(x.when)) : null);
+  const later = w.steps.length > 1 ? el("section", "plate", null, el("h2", "", "Что дальше"),
+    el("p", "", `Если взять все ${w.steps.length}: ${[["урон", end.sum.damage], ["по боссу", end.sum.boss], ["живучесть", end.sum.life]].filter((x) => Math.round(x[1] * 10)).map(([n, v]) => `${n} ${fine(v)}`).join(", ")}.`),
+    (() => { const list = el("ol", "talents ahead", null, ...w.steps.slice(1).map(step)); list.start = 2; return list; })(),
+    el("p", "", `Это расчёт Path of Building, с игрой он не сверен.`)) : null;
+  const marks = w.marks.length ? el("section", "plate", null, el("h2", "", "Отмечено тобой"), el("p", "", "Этого ещё нет в файле персонажа. После нового импорта в Path of Building отметки уйдут сами, дважды ничего не посчитается."),
+    el("ul", "talents", null, ...w.marks.map((m) => el("li", "", null, el("div", "talent", null, el("b", "", m.name + (m.pick ? `: ${m.pick.toLowerCase()}` : "")), button("Отменить", () => window.api.talent(m.id, null))), m.lost ? el("small", "warn", "С твоим деревом он не соединён, поэтому в расчёт не идёт. Отметь таланты по пути к нему.") : null)))) : null;
+  const more = el("details", "", null, el("summary", "", "Все полезные таланты рядом и что взято зря"));
+  more.open = treeOpen;
+  more.addEventListener("toggle", () => { treeOpen = more.open; if (treeOpen) drawTree(last); });
+  if (treeOpen) more.append(allTalents(c));
+  page.replaceChildren(el("div", "plan route", null, el("div", "stack", null, head, later, marks), el("div", "stack", null, drawChart(c))), more);
+  if (chart.svg && w.ready) { const key = JSON.stringify([w.chart && chart.id, w.steps[0]?.id, w.way]); if (key !== chart.key) { chart.key = key; aim(chart.view, w.steps); } }
+}
+function drawChart(c) {
+  const w = c.way, box = el("section", "plate map", null);
+  if (w.chart && chart.id !== w.chart && chartAsked !== w.chart && w.ready && !w.old) {
+    chartAsked = w.chart;
+    window.api.chart().then((data) => { if (!data) { chartAsked = -1; return; } chart.id = w.chart; chart.data = data; chart.key = ""; chart.svg = buildChart(data, (n) => { chart.picked = n.id; drawTree(last); }); if (tab === "tree") drawTree(last); });
+  }
+  if (!chart.svg) { box.append(el("p", "", w.ready ? "Рисую дерево…" : "Здесь появится рисунок дерева: твоё и путь дальше.")); return box; }
+  const seg = (id, text) => button(text, () => { aim(id, last.way.steps); drawTree(last); }, `btn ${chart.view === id ? "on" : ""}`);
+  paint(w.steps, w.marks);
+  const n = chart.data.nodes.find((x) => x.id === chart.picked), mark = n && w.marks.find((m) => m.id === n.id), linked = n && !n.taken && !mark && n.type !== "Keystone" && (n.next || chart.data.lines.some(([a, b]) => [[a, b], [b, a]].some(([i, j]) => chart.data.nodes[i].id === n.id && w.marks.some((m) => m.id === chart.data.nodes[j].id))));
+  box.append(el("div", "ways", null, seg("near", "Следующий"), seg("all", "Весь план")), chart.svg,
+    el("p", "legend", null, el("i", "taken"), "взято", el("i", "next"), "следующий", el("i", "ahead"), "дальше по плану"));
+  if (n) box.append(el("div", "node", null, el("b", "", n.name), el("p", "what", n.stats.join("; ")),
+    n.taken || mark ? el("p", "", mark ? "Отмечен тобой." : "Уже взят.") : n.type === "Keystone" ? el("p", "", "Ключевой талант меняет правила игры для персонажа, поэтому сам его не советую.")
+      : n.alone ? el("p", "", `Сам по себе: урон ${fine(n.alone.damage)}, по боссу ${fine(n.alone.boss)}, живучесть ${fine(n.alone.life)}.`) : null,
+    linked ? el("div", "buttons", null, ...gotIt(n)) : null));
+  else box.append(el("p", "", "Нажми на любой узел, чтобы узнать, что он даёт. В игре взято не то, что в плане? Найди этот узел здесь и нажми «Взято». Колёсико приближает, мышью можно двигать."));
+  return box;
+}
+// Прежние списки: лучшие крупные таланты рядом и взятые, от которых мало толку.
+function allTalents(c) {
+  const t = c.tree, note = (text) => el("p", "", text);
+  if (!t) { if (c.exact.on) window.api.tree(); return note("Считаю таланты рядом с твоими, это несколько секунд…"); }
+  if (t.error) return note("Посчитать не вышло. Причина записана в log.txt рядом с программой.");
   const part = (name, n) => (n == null ? null : el("span", trend(n), null, `${name} `, el("b", "", percent(n))));
   const row = (x, full) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "", points(x.points))),
     full ? el("div", "gains", null, part("урон", x.damage), splits(x) ? part("обычным выстрелом", x.hit) : null, part("по боссу", x.boss), part("живучесть", x.life)) : null,
     x.after ? el("small", "", `Дальше по пути за «${x.after}», посчитано сверх него`) : null, x.when ? el("small", "warn", upper(x.when)) : null,
     el("small", "", x.stats.join("; ")), x.odd ? el("small", "warn", "Часть свойств движок не понял, польза может быть больше") : null);
-  $("page-tree").replaceChildren(el("div", "plan", null,
+  return el("div", "plan", null,
     el("div", "stack", null, el("section", "plate", null, el("h2", "", "Куда вложить очки"),
       t.total ? el("p", "", `Занято ${t.used} из ${t.total}${t.free ? `, свободно ${t.free}` : ""}. Всего считаю по уровню и всем наградам за задания.`) : null,
       el("p", "", "Сверху самое выгодное на одно очко. Очки и прибавка посчитаны вместе с путём. Название можно вбить в поиск на дереве в игре."),
@@ -328,7 +410,7 @@ function drawTree(c) {
       t.weak.length ? el("p", "", "Если снять, урон по обычному врагу, урон по боссу и живучесть изменятся меньше чем на полпроцента.") : el("p", "", "Бесполезных крупных талантов среди взятых не нашёл."),
       t.weak.length ? el("ul", "talents", null, ...t.weak.map((x) => row(x, false))) : null,
       t.unknown.length ? el("p", "", `Не могу судить, они работают по условию или движок понял не всё: ${t.unknown.join(", ")}.`) : null),
-    el("section", "plate", null, el("h2", "", "Насколько это свежее"), el("p", "", `Дерево из файла от ${when(c.build.time)}. Взял новые очки после этого, импортируй персонажа в Path of Building ещё раз. Смену правил и таланты восхождения не советую, их решай сам.`)))));
+    el("section", "plate", null, el("h2", "", "Насколько это свежее"), el("p", "", `Дерево из файла от ${when(c.build.time)}. Взял новые очки после этого, импортируй персонажа в Path of Building ещё раз. Смену правил и таланты восхождения не советую, их решай сам.`))));
 }
 
 // --- Умения и поддержки ---

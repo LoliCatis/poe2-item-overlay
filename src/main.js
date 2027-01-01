@@ -7,6 +7,7 @@ const { parseItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
 const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active, peakOf, levelled } = require("./wear");
 const stock = require("./stock");
+const { nextSteps } = require("./next");
 const { remember: recall, clean, rank, sameBody, GO, LOSES } = require("./seen");
 const { createExact, findEngine, gain } = require("./exact");
 const { toEnglish, russianName } = require("./english");
@@ -15,6 +16,8 @@ const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
 const { options, variants, potential, print } = require("./potential");
 const { adviseTree } = require("./tree");
+const route = require("./route");
+const { cleanTalents, activeTalents, treeKey, planView, drawing } = require("./talents");
 const { roomPlan, bestFind, worthOf } = require("./room");
 const builder = require("./builds");
 const { adviseGems } = require("./gems");
@@ -74,6 +77,7 @@ function cleanProfile(raw) {
   out.goal = GUIDES[raw?.goal]?.needs ? raw.goal : "";
   out.pool = raw?.pool === "own" ? "own" : "all";
   out.full = raw?.full === true;
+  out.route = route.ROUTES[raw?.route] ? raw.route : "";
   // Вид карточки.
   for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
   out.plain = raw?.plain === true;
@@ -114,13 +118,15 @@ let profile = loadProfile();
 // Импортированного узнаём по отпечатку имени из файла: папку можно перенести, а файл назвать иначе. Собранного руками по имени файла.
 const fileName = (file) => file.split(/[\\/]/).pop().replace(/\.xml$/i, "").trim();
 const whose = (b) => b.who || `файл:${fileName(b.file)}`;
-let owner = "", allMarks = {}, told = {}; // owner пуст, пока персонаж не прочитан
+let owner = "", allMarks = {}, told = {}, learnt = {}; // owner пуст, пока персонаж не прочитан
 {
   const raw = readOwn(marksPath, plainObject);
   // До 0.15.0 в файле лежали отметки одного персонажа: они достанутся первому, которого прочитаем.
   for (const [who, m] of Object.entries(plainObject(raw?.of) ? raw.of : raw ? { "": raw } : {})) allMarks[who] = cleanMarks(m);
   // Награды кампании, которые игрок отметил взятыми сам.
   for (const [who, t] of Object.entries(plainObject(raw?.rewards) ? raw.rewards : {})) told[who] = cleanTold(t);
+  // И таланты, взятые после импорта.
+  for (const [who, t] of Object.entries(plainObject(raw?.talents) ? raw.talents : {})) learnt[who] = cleanTalents(t);
 }
 let marks = allMarks[owner] || {};
 const REWARD_IDS = REWARDS.map((r) => r.id), synced = {};
@@ -142,7 +148,7 @@ function noteFile() {
 const gearKey = () => JSON.stringify([record().now?.changed, active(marks, build?.worn || []).map(([place, m]) => [place, m.item.name]), profile.stage]);
 function saveMarks() {
   allMarks[owner] = marks;
-  saveText("worn.json", JSON.stringify({ of: Object.fromEntries(Object.entries(allMarks).filter(([, m]) => Object.keys(m).length)), rewards: Object.fromEntries(Object.entries(told).filter(([, t]) => Object.keys(t).length)) }));
+  saveText("worn.json", JSON.stringify({ of: Object.fromEntries(Object.entries(allMarks).filter(([, m]) => Object.keys(m).length)), rewards: Object.fromEntries(Object.entries(told).filter(([, t]) => Object.keys(t).length)), talents: Object.fromEntries(Object.entries(learnt).filter(([, t]) => Object.keys(t).length)) }));
 }
 // Персонаж сменился: его отметки откладываем и берём отметки нового. Отмеченное до первого файла переходит к нему.
 function changeOwner(b) {
@@ -384,9 +390,10 @@ function targets(found) {
 function trustOf(prizes) {
   if (!build || profile.manual) return null;
   const r = record(), file = r.now?.changed || build.time, mine = active(marks, build.worn).map(([, m]) => m.time || 0), told = Object.values(r.at || {}).filter(Number.isFinite), ask = (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length;
+  const took = activeTalents(learnt[owner], build.talents);
   const good = r.check && r.check.key === gearKey() ? r.check.at : 0, old = (at) => Date.now() - at > STALE;
   const line = (id, name, at, note = "", ok = !old(at)) => ({ id, name, at, note, ok });
-  return [line("gear", "Вещи", Math.max(file, good, ...mine), mine.length ? `после файла отмечено: ${mine.length}` : ""), line("tree", "Дерево", file), line("gems", "Умения", file), line("rewards", "Награды", Math.max(file, ...told), ask ? `проверь: ${ask}` : "", !ask && !old(file))];
+  return [line("gear", "Вещи", Math.max(file, good, ...mine), mine.length ? `после файла отмечено: ${mine.length}` : ""), line("tree", "Дерево", Math.max(file, ...took.map((t) => learnt[owner][t.id].at)), took.length ? `после файла отмечено: ${took.length}` : ""), line("gems", "Умения", file), line("rewards", "Награды", Math.max(file, ...told), ask ? `проверь: ${ask}` : "", !ask && !old(file))];
 }
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
@@ -395,7 +402,7 @@ function character() {
   askRest(found);
   const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
-  return {
+  const out = {
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: setsShown(), holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(home, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
@@ -403,8 +410,23 @@ function character() {
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place], inSet(w.place), goalOf(p), exact.get(seen.find((s) => sameItem(s.item, w.item))?.item)?.idle)), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest, own, have: stock.HAVE, stock: stock.count(seen.filter((s) => !on.some((w) => sameItem(w, s.item) || sameBody(w, s.item)))), lost: seen.filter(stock.lost).map(({ id, time, have, haveAt, item }) => ({ id, time, have, haveAt, name: item.name, slot: item.slot })), undo: undoHave?.n || 0, trust: trustOf(prizes),
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
-      detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), gems: adviseGems(exact.gems(), profile.keep),
+      detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), way: planShown(), gems: adviseGems(exact.gems(), profile.keep),
   };
+  out.next = nextSteps({ list: own || found, runes: out.runes.result?.busy ? null : out.runes.result, holes: out.runes.count, way: out.way, room: out.room, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0,
+    check: (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length });
+  out.settled = exact.settled();
+  return out;
+}
+// План прокачки. Пока новый считается, держим прежний: следующий шаг нужен сразу после отметки «взял».
+let wayOld = null;
+const wayNow = () => profile.route || (route.ROUTES[profile.focus] ? profile.focus : "even");
+const wayFor = () => JSON.stringify([owner, build?.time, wayNow(), profile.stage]);
+function planShown() {
+  if (!build || profile.manual) return null;
+  const way = wayNow(), state = exact.state(), found = state.ready ? exact.way(way) : null, around = exact.around();
+  if (found && !found.error && around) wayOld = { key: wayFor(), steps: found.steps, chart: around.map.all };
+  return planView({ way, found, old: wayOld?.key === wayFor() ? wayOld : null, chart: around?.map.all, marks: activeTalents(learnt[owner], build.talents), reached: state.ready ? state.marked : null,
+    busy: !found, progress: exact.wayProgress(), id: around?.id || 0 });
 }
 // Всё о свежести персонажа для вкладки «Обновление».
 function syncView(p, list) {
@@ -518,7 +540,7 @@ function updateExact() {
     put[place] = toEnglish(m.item);
     if (!put[place]) return exact.update(null);
   }
-  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: skillsNow(), rewards: forEngine(told[owner] || {}, build.talents), read: () => fs.readFileSync(file, "utf8") }, live().map((s) => s.item).filter((i) => !isFlask(i.slot)));
+  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: skillsNow(), rewards: forEngine(told[owner] || {}, build.talents), talents: activeTalents(learnt[owner], build.talents), read: () => fs.readFileSync(file, "utf8") }, live().map((s) => s.item).filter((i) => !isFlask(i.slot)));
 }
 function engineFolders() {
   if (process.env.POB_ENGINE) return [process.env.POB_ENGINE];
@@ -934,6 +956,20 @@ ipcMain.handle("runePlan", (_, { pick, add, drop } = {}) => {
   pushCharacter();
 });
 ipcMain.handle("tree", () => exact.askTree());
+// План считаем, когда его открыли. way: сменить направление.
+ipcMain.handle("way", (_, way) => {
+  if (route.ROUTES[way] && way !== wayNow()) setProfile({ ...profile, route: way });
+  exact.askWay(wayNow(), route);
+});
+ipcMain.handle("chart", () => { const a = exact.around(); return a ? drawing(a.map.all, a.gains) : wayOld && wayOld.key === wayFor() ? drawing(wayOld.chart) : null; });
+// Талант взят после импорта. pick: какую характеристику выбрали на узле с выбором, null снимает отметку.
+ipcMain.handle("talent", (_, id, pick) => {
+  if (!build?.talents || !Number.isInteger(id)) return;
+  const { [id]: gone, ...rest } = learnt[owner] || {};
+  learnt[owner] = cleanTalents(pick == null ? rest : { ...rest, [id]: { at: Date.now(), of: treeKey(build.talents), pick } });
+  saveMarks();
+  pushCharacter();
+});
 ipcMain.handle("gems", () => exact.askGems());
 ipcMain.handle("unwear", (_, place) => unwear(place));
 ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? seen.filter(stock.owned) : seen.filter((s) => s.id !== id)));

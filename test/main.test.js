@@ -398,3 +398,14 @@ test("F6 отмечает наличие, надетое отмечается с
   assert.equal(saved("Seventh"), undefined);
   assert.deepEqual(ipc.character().trust.map((t) => t.id), ["gear", "tree", "gems", "rewards"]);
 });
+test("талант, отмеченный взятым, уходит в расчёт, переживает перезапись файла отметок и снимается", async () => {
+  const file = () => JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8"));
+  const before = Object.keys(file().of);
+  ipc.talent(64, 0);
+  assert.deepEqual(ipc.character().way.marks.map((m) => m.id), [64]);
+  assert.ok(Object.values(file().talents).some((t) => t[64]));
+  assert.deepEqual(Object.keys(file().of), before, "отметки вещей на месте");
+  ipc.talent(64, null);
+  assert.deepEqual(ipc.character().way.marks, []);
+  assert.ok(Array.isArray(ipc.character().next));
+});
