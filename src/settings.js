@@ -54,6 +54,25 @@ function button(text, onClick) {
   b.addEventListener("click", onClick);
   return b;
 }
+// Подробно о том, как улучшить выбранную вещь. Ответ приходит отдельно и перерисовывает окно.
+let hopes = {};
+function hope(x) {
+  if (!x.id) return [];
+  const p = hopes[x.id];
+  const box = el("div", `hope ${p?.tone || ""}`);
+  box.hidden = !p;
+  if (p) {
+    box.append(el("b", "", p.label), el("span", "", p.steps.length ? "" : p.why));
+    if (p.steps.length) box.append(el("ul", "", null, ...p.steps.map((s) => el("li", "", s.gives ? `${s.name}. ${s.gives[0].toUpperCase()}${s.gives.slice(1)}` : s.name, ...(s.note ? [el("small", "", s.note)] : [])))));
+    if (p.best.length) box.append(el("small", "", `Лучшее, что может выпасть: ${p.best.map((b) => `${b.text} (${b.gives})`).join("; ")}. Что выпадет, случайно, шансы игра не раскрывает.`));
+  }
+  window.api.upgrade(x.id).then((next) => {
+    if (JSON.stringify(next) === JSON.stringify(hopes[x.id] ?? null)) return;
+    hopes[x.id] = next;
+    draw(last);
+  });
+  return [box];
+}
 function drawItem(c) {
   $("item").hidden = settingsOpen || treeOpen || !picked;
   if (!picked) return;
@@ -92,7 +111,7 @@ function drawItem(c) {
     const put = (place) => () => { pickedId = null; window.api.wear(open.id, place); };
     const two = slot === "ring" && hands.every(Boolean);
     if (open.id) title.append(...(two ? [] : [button("Надел, это на мне", put())]), button("Убрать", () => { pickedId = null; window.api.forget(open.id); }));
-    parts.push(title, el("div", "list", null, ...rows.map((r) => r[1])), ...(open.id && two ? [el("div", "hands", null, el("span", "", "Надел? Какое кольцо снял:"), ...hands.map((h) => button(h.name, put(h.place))))] : []), verdict(open, ...extra), statList(open.stats));
+    parts.push(title, el("div", "list", null, ...rows.map((r) => r[1])), ...(open.id && two ? [el("div", "hands", null, el("span", "", "Надел? Какое кольцо снял:"), ...hands.map((h) => button(h.name, put(h.place))))] : []), verdict(open, ...extra), ...hope(open), statList(open.stats));
   } else {
     parts.push(verdict(open, ...extra), el("div", "name", `${PLACES[slot]}, ${open.name}`), statList(open.stats),
       el("div", "foot", `Нажми ${c.profile.hotkey} на другой вещи в игре, и она появится здесь для сравнения.`));
@@ -125,7 +144,7 @@ function drawTree(c) {
     el("p", "", "Сверху самое выгодное на одно очко. Очки и прибавка посчитаны вместе с путём. Название можно вбить в поиск на дереве в игре."),
     ...(t.take.length ? [el("ol", "talents", null, ...t.take.map((x) => row(x, true)))] : [el("p", "", "Рядом нет талантов, которые заметно прибавят урон или живучесть.")]), ...weak,
     ...(t.unknown.length ? [el("p", "", `Не могу судить, движок понял не всё: ${t.unknown.join(", ")}.`)] : []),
-    el("p", "", "Считается по последнему импорту. Взял новые очки, импортируй персонажа в Path of Building ещё раз. Смену правил и таланты восхождения не советую, их решай сам."));
+    el("p", "", `Дерево из файла от ${new Date(c.build.time).toLocaleString("ru", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}. Взял новые очки после этого, импортируй персонажа в Path of Building ещё раз. Смену правил и таланты восхождения не советую, их решай сам.`));
 }
 function draw(c) {
   const fresh = c.latest && last && c.latest !== last.latest && c.seen.find((s) => s.id === c.latest);

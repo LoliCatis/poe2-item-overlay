@@ -1,6 +1,7 @@
 "use strict";
 // Вещи, на которых игрок нажал клавишу: какую надеть, какую оставить, какая не нужна.
 const { judge, sameItem } = require("./judge");
+const { takeMod } = require("./item");
 
 const { weigh, gain } = require("./exact");
 const { STAGES, ready } = require("./build");
@@ -19,7 +20,22 @@ function remember(seen, item, time = Date.now()) {
 function clean(raw) {
   if (!Array.isArray(raw)) return [];
   return raw.filter((s) => s && Number.isInteger(s.id) && s.item && typeof s.item.slot === "string" && typeof s.item.name === "string"
-    && Array.isArray(s.item.mods) && Array.isArray(s.item.unknown) && s.item.props && s.item.requires).slice(-LIMIT);
+    && Array.isArray(s.item.mods) && Array.isArray(s.item.unknown) && s.item.props && s.item.requires).slice(-LIMIT).map((s) => (s.item.v ? s : { ...s, item: rejoin(s.item) }));
+}
+// Старые версии разрывали свойство в несколько строк: начало уходило в нераспознанное. Склеиваем обратно.
+function rejoin(item) {
+  const mods = [...item.mods], unknown = [...item.unknown];
+  for (let u = 0; u < unknown.length; u++) for (let n = Math.min(3, unknown.length - u); n > 0; n--) {
+    const head = unknown.slice(u, u + n);
+    for (let i = 0; i < mods.length; i++) {
+      const { hit, used } = takeMod([...head, ...mods.slice(i, i + 4 - n).map((m) => String(m.text))], 0);
+      if (!hit || used <= n) continue;
+      mods.splice(i, used - n, hit);
+      unknown.splice(u, n);
+      return rejoin({ ...item, mods, unknown });
+    }
+  }
+  return { ...item, mods, unknown };
 }
 
 const signed = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;

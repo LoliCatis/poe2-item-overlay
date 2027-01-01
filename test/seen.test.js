@@ -65,3 +65,13 @@ test("надетая вещь с русским именем из игры не 
   // Так окно подменяет имя на русское.
   assert.equal(rank(all(ru), DEFAULT_PROFILE, [{ ...en, place: "Ring 1", pobName: en.name, name: ru.name }]).length, 0);
 });
+test("старая запись: разорванное свойство склеивается, и надетые сапоги не кажутся новой вещью", () => {
+  const { parsePobItem } = require("../src/pob"), { matchLine } = require("../src/item");
+  const m = (t) => matchLine(t);
+  const old = { id: 1, time: 1, item: { itemClass: "Обувь", rarity: "unique", slot: "boots", name: "Странствующий рыцарь", base: "Кольчужные сабатоны", props: { armour: 35, evasion: 27 }, requires: {},
+    mods: [m("10% повышение скорости передвижения"), m("61% повышение брони и уклонения"), m("100% увеличение уклонения")], unknown: ["Меняется каждые 5 секунд:", "100% увеличение брони"] } };
+  const [fixed] = clean(JSON.parse(JSON.stringify([old])));
+  assert.deepEqual([fixed.item.mods.length, fixed.item.unknown], [3, []]);
+  const en = parsePobItem("Rarity: UNIQUE\nThe Knight-errant\nMail Sabatons\nItem Level: 12\nImplicits: 0\n10% increased Movement Speed\n61% increased Armour and Evasion\nAlternating every 5 seconds:\n100% increased Armour\n100% increased Evasion Rating");
+  assert.equal(rank([fixed], DEFAULT_PROFILE, [{ ...en, place: "Boots" }]).length, 0);
+});

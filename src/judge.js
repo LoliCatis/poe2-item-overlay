@@ -233,4 +233,4 @@ function inspect(worn, profile) {
   }).sort((a, b) => (a.score ?? 101) - (b.score ?? 101));
 }
 
-module.exports = { judge, inspect, givesOf, sameItem, gradeStat, best };
+module.exports = { slotKey, judge, inspect, givesOf, sameItem, gradeStat, best };

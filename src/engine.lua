@@ -300,6 +300,17 @@ function commands.talents(q)
 	return { list = out }
 end
 
+-- Одна вещь в разных видах на одном месте: как есть, с качеством, с новым свойством.
+function commands.variants(q)
+	local out = {}
+	enter(enemies.usual)
+	for i, source in ipairs(q.items) do
+		local item, unknown = makeItem(source)
+		out[i] = #unknown == 0 and pick(enemies.usual.calc({ repSlotName = q.slot, repItem = item })) or { bad = true }
+	end
+	return { list = out }
+end
+
 function HANDLE(text)
 	local q = json.decode(text)
 	local ok, r = pcall(commands[q.cmd], q)

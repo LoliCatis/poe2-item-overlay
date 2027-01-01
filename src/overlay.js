@@ -37,6 +37,7 @@ function draw(r) {
     card.append(el("div", "onme", null, el("b", "", title), el("span", "", hint)));
   }
   if (!r.worn && r.advice?.label === "Надень" && r.wearKey) card.append(el("div", "need", null, el("kbd", "", r.wearKey), el("span", "", "Надел? Нажми на этой вещи, и я запомню")));
+  if (r.potential && !r.worn) card.append(el("div", `hope ${r.potential.tone}`, null, el("b", "", r.potential.label), el("span", "", r.potential.why)));
   if (r.need && !r.worn && r.advice?.why !== r.need.toLowerCase()) card.append(el("div", "need", null, icon("lock"), el("span", "", r.need)));
   if (!r.worn && r.compare) card.append(compareBlock({ ...r.compare, brief }));
   if (!r.worn && r.compare?.other) card.append(compareBlock({ ...r.compare.other, other: true, second: true, brief }));

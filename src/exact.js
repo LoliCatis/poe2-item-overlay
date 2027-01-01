@@ -123,7 +123,20 @@ function talent(t, o, base) {
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = 0, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false;
+  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = 0, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null;
+  async function nextUpgrade() {
+    const { item, place, list } = wanted, from = base, got = [];
+    wanted = null;
+    for (let i = 0; i < list.length; i += 10) {
+      const r = await c.ask({ cmd: "variants", slot: place, items: list.slice(i, i + 10) }, 20000);
+      if (base !== from || job) return;
+      if (r.error) { log({ engine: r.error }); upgrades.set(item, null); return changed(item); }
+      got.push(...r.list);
+    }
+    const self = got[0], against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP), speed: 0, broken: broken(o, b) });
+    upgrades.set(item, self.bad ? null : { self: against(self, base), list: got.slice(1).map((o) => against(o, self)) });
+    changed(item);
+  }
   // Порция талантов за раз: вещь, на которую нажали, ждёт не дольше неё.
   async function nextTalents() {
     const from = base;
@@ -148,10 +161,10 @@ function createExact({ spawn, log, changed }) {
     if (running) return;
     running = true;
     try {
-      while (job || (base && (items.some((s) => !results.has(s)) || treeWanted))) {
+      while (job || (base && (items.some((s) => !results.has(s)) || wanted || treeWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null;
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map();
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -164,7 +177,7 @@ function createExact({ spawn, log, changed }) {
           continue;
         }
         const item = items.findLast((s) => !results.has(s));
-        if (!item) { await nextTalents(); continue; }
+        if (!item) { await (wanted ? nextUpgrade() : nextTalents()); continue; }
         const source = toEnglish(item), now = results;
         const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };
         const got = { ...readSwap(item, source, r), wornMissed };
@@ -193,6 +206,9 @@ function createExact({ spawn, log, changed }) {
       }
       run();
     },
+    // list: варианты вещи, первым идёт она сама.
+    askUpgrade(item, place, list) { if (base && place && !upgrades.has(item) && wanted?.item !== item) { wanted = { item, place, list }; run(); } },
+    upgrade: (item) => upgrades.get(item) || null,
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
     tree: () => (tree && (tree.error || !tree.rest.length) ? tree : null),
     get: (item) => results.get(item) || null,

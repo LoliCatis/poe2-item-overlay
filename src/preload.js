@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("api", {
   size: (h) => ipcRenderer.send("size", h),
   character: () => ipcRenderer.invoke("character"),
   onCharacter: (cb) => ipcRenderer.on("character", (_, c) => cb(c)),
+  upgrade: (id) => ipcRenderer.invoke("upgrade", id),
   tree: () => ipcRenderer.invoke("tree"),
   wear: (id, place) => ipcRenderer.invoke("wear", id, place),
   switchRing: (place) => ipcRenderer.invoke("switchRing", place),

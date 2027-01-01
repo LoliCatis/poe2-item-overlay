@@ -38,4 +38,4 @@ function toEnglish(item) {
   return { head, mods: item.mods.map((m) => lines(m).map((l) => l.replace(/\n/g, " "))), missed: [...item.unknown], ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
 }
 
-module.exports = { toEnglish };
+module.exports = { toEnglish, lines: (m) => lines(m).map((l) => l.replace(/\n/g, " ")) };

@@ -43,3 +43,4 @@ table{border-collapse:collapse;width:100%;margin-top:6px;font-size:16px}caption{
 th{text-align:left;font-weight:500;color:var(--dim);padding:2px 8px 2px 0}td{text-align:right;white-space:nowrap;padding:2px 3px;font-variant-numeric:tabular-nums}td.to{font-weight:700;color:var(--c,var(--bone))}
 .warn{margin-top:6px;color:#e6b94e}
 .ask:empty{display:none}.even{--c:var(--bone)}.verdict{align-items:start}
+.hope{padding:9px 16px;background:var(--raised);border-bottom:1px solid #4a3b29;font-size:16px}.hope b{color:var(--c);margin-right:8px}.hope span{color:var(--dim)}.hope ul{margin:4px 0;padding-left:20px}.hope li{padding:3px 0}.hope small{display:block;color:var(--dim);font-size:14px}

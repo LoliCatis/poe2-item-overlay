@@ -125,6 +125,7 @@ function parseItem(text) {
     let inMod = false, tier = 0;
     for (let i = 0; i < section.length; i++) {
       const line = section[i];
+      if (/^(Twice Corrupted|Corrupted|Sanctified|Осквернено|Дважды осквернено|Освящено|Неизменяемый|Отражено|Mirrored)$/.test(line)) { item.corrupted = true; continue; }
       if (/^(Unidentified|Неопознано)/.test(line)) { item.unidentified = true; continue; }
       const req = line.match(/^(?:Requires|Требуется): (.+)$/);
       if (req) {
@@ -148,6 +149,9 @@ function parseItem(text) {
       }
       if (/^\{.+\}$/.test(line)) {
         inMod = true;
+        // Занятые места считаем по заголовкам игры: одно свойство бывает в две строки.
+        const kind = /префикс|prefix/i.test(line) ? "prefix" : /суффикс|suffix/i.test(line) ? "suffix" : "";
+        if (kind) { item.affixes ||= { prefix: 0, suffix: 0 }; item.affixes[kind]++; }
         // Тир пишет сама игра, сами его не угадываем.
         tier = parseInt((line.match(/\((?:Tier|Уровень): (\d+)\)/) || [])[1], 10) || 0;
         continue;

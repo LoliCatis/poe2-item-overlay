@@ -10,6 +10,7 @@ const { createExact, findEngine } = require("./exact");
 const { toEnglish } = require("./english");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
+const { options, variants, potential } = require("./potential");
 const { adviseTree } = require("./tree");
 const { FOCUS, DEFAULT_PROFILE, STAGES, ready } = require("./build");
 
@@ -317,7 +318,21 @@ function draw(item) {
   const found = rank(seen, current(), named(worn()), !!build, exact.get).find((x) => seen.find((s) => s.id === x.id)?.item === item);
   const { ready: on, busy, skill } = exact.state();
   const result = found ? { ...found, wearKey: profile.wearKey, fresh: freshness(), exact: { on, busy: busy || (on && !exact.get(item)), skill } } : judge(item, current(), named(worn()));
-  show({ ...result, source: item }, shownAt);
+  const place = result.compare?.place || worn().find((w) => sameItem(w, item))?.place;
+  show({ ...result, potential: result.error ? null : upgrade(item, result, place), source: item }, shownAt);
+}
+// Строка о том, стоит ли вкладываться. Точные числа приходят чуть позже и обновляют карточку.
+function upgrade(item, r, place) {
+  const p = current(), o = options(item, p), sure = exact.get(item);
+  if (o && !o.stop && place && sure?.exact && !sure.missed.length) {
+    const list = variants(item, o);
+    if (list) exact.askUpgrade(item, place, list);
+  }
+  return potential(item, r, p, exact.upgrade(item));
+}
+function upgradeFor(id) {
+  const s = seen.find((x) => x.id === id), r = s && rank(seen, current(), named(worn()), !!build, exact.get).find((x) => x.id === id);
+  return r ? upgrade(s.item, r, r.compare?.place) : null;
 }
 // Меняет вид уже показанной карточки. Игру и буфер не трогает.
 function toggleView() {
@@ -373,8 +388,8 @@ function checkBuild() {
 function watch() {
   setInterval(checkBuild, 3000);
   if (!win) return;
-  // Вне игры следить за курсором незачем, хватает проверки пореже.
-  const step = () => { watchGame(); setTimeout(step, armed.length ? 150 : 500); };
+  // Часто смотрим, только пока карточка на экране: её надо убрать, когда курсор ушёл с вещи.
+  const step = () => { watchGame(); setTimeout(step, shownAt ? 150 : 500); };
   step();
 }
 
@@ -413,6 +428,7 @@ ipcMain.handle("switchRing", (_, place) => {
   unwear(place);
   wear(item, to);
 });
+ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("tree", () => exact.askTree());
 ipcMain.handle("unwear", (_, place) => unwear(place));
 ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? [] : seen.filter((s) => s.id !== id)));
