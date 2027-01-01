@@ -58,7 +58,8 @@ const MATTERS = { "Здоровье": 0.15, "Мана": 0.05, "Дух": 0.5, "У
 function shortChanges(c) {
   // Урон по боссу отдельно, только если он меняется иначе, чем обычный.
   const rows = changes(c).filter((r) => r.name !== "Урон по боссу" || Math.abs(r.good - (c.exact?.damage || 0)) >= 2), size = (r) => Math.abs(r.good) * (MATTERS[r.name] ?? 0.5);
-  const top = [...rows].sort((x, y) => size(y) - size(x)).slice(0, ROWS), rest = rows.filter((r) => !top.includes(r)), n = (f) => rest.filter(f).length;
+  // Потерю духа показываем всегда: без него выключатся ауры, а на уроне этого не видно.
+  const sorted = [...rows].sort((x, y) => size(y) - size(x)), top = sorted.filter((r, i) => i < ROWS || (r.name === "Дух" && r.good < 0)), rest = rows.filter((r) => !top.includes(r)), n = (f) => rest.filter(f).length;
   const line = (r) => el("li", r.good > 0 ? "up" : "down", null, icon(r.icon), el("span", "", r.name), el("b", "", r.by || r.to), el("small", "", `${r.from} → ${r.to}`));
   const said = (tone, t) => el("li", `${tone} text`, null, icon("other"), el("span", "", t));
   const plural = (k, one, few, many) => (k ? `${k} ${k % 10 === 1 && k !== 11 ? one : k % 10 > 1 && k % 10 < 5 && (k < 10 || k > 20) ? few : many}` : "");

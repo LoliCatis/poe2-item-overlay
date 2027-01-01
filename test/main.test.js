@@ -109,6 +109,23 @@ test("одно F4, одна карточка: быстрый ответ пока
   for (let i = 0; i < 5; i++) await tick();
   assert.deepEqual(sent.result.slice(before).map((r) => [r.name, r.advice.label]), [["Quick", "Норм"]]);
 });
+// Окно настоящее скрывается и показывается, подставное только отвечает размером, как overlay.js.
+const visits = async (text) => {
+  const shown = [];
+  for (let i = 0; i < 3; i++) {
+    const before = sent.result.length;
+    await press("F4", text);
+    assert.ok(sent.result.length > before, `нажатие ${i + 1}: карточка не отправлена`);
+    shown.push(card().name);
+    for (let k = 0; k < 2; k++) await tick();
+  }
+  return shown;
+};
+test("повторное F4 на той же вещи показывает карточку каждый раз: надетая, просмотренная, валюта", async () => {
+  assert.deepEqual(await visits(ring("Third", 60)), ["Third", "Third", "Third"]);
+  const currency = "Item Class: Stackable Currency\nRarity: Currency\nVaal Orb\n--------\nStack Size: 1/20\n--------\nCorrupts an item";
+  assert.equal((await visits(currency)).length, 3);
+});
 test("F5 сразу снимает старые советы, даже если движок занят другим вопросом", async () => {
   await press("F4", ring("Fourth", 70));
   const late = await question("swap");
@@ -277,6 +294,14 @@ test("надетая вещь: карточка отвечает, что с не
   assert.ok(card().mine);
   assert.match(card().advice.label, /Оставь|оставь|замен/i);
   assert.deepEqual(card().advice, ipc.character().worn.find((w) => w.name === "Solid Loop").advice);
+});
+test("повторное F4 на надетой вещи: карточка есть и с движком, и без него", async () => {
+  const text = ring("Solid Loop", 60);
+  assert.deepEqual(await visits(text), ["Solid Loop", "Solid Loop", "Solid Loop"]);
+  assert.ok(card().mine);
+  engine.emit("exit", 1); // движок упал
+  await tick();
+  assert.deepEqual(await visits(text), ["Solid Loop", "Solid Loop", "Solid Loop"]);
 });
 test("своё место: карточку ставят мышью, отмена ничего не меняет, клавиши в это время молчат", async () => {
   ipc.save({ spot: "fixed" });

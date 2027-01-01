@@ -391,13 +391,13 @@ function gamePlate(c) {
   form.append(el("div", "buttons", null, go, k ? button("Убрать сверку", () => { typed = null; window.api.checkGame(null); }) : null));
   form.addEventListener("submit", (e) => { e.preventDefault(); const game = Object.fromEntries(Object.keys(SHEET).map((x) => [x, $(`g-${x}`).value])); typed = null; window.api.checkGame(game); });
   const fix = (r) => (r.add ? el("div", "buttons", null, button(`Отметить «${r.add.name}»`, () => window.api.reward(r.add.id, r.add.pick))) : r.drop ? el("div", "buttons", null, button(`Снять отметку «${r.drop.name}»`, () => window.api.reward(r.drop.id, null))) : null);
-  const line = (r) => el("li", r.state, null, el("div", "talent", null, el("b", "", r.name), el("span", r.state === "off" ? "warn" : "up", r.state === "ok" ? `${r.game}%, сходится` : r.state === "capped" ? `${r.game}%` : `в игре ${r.game}%, в расчёте ${r.calc}%`)),
+  const line = (r) => el("li", r.state, null, el("div", "talent", null, el("b", "", r.name), el("span", r.state === "ok" ? "up" : "warn", r.state === "ok" ? `${r.game}%, сходится` : r.state === "capped" ? `${r.game}%` : `в игре ${r.game}%, в расчёте ${r.calc}%`)),
     r.text ? el("small", "", r.text) : null,
     r.add ? el("small", "warn", `Ровно столько даёт «${r.add.name}», а она не отмечена.`) : r.drop ? el("small", "warn", `Ровно столько даёт отмеченная «${r.drop.name}». Возможно, в игре её ещё нет.`) : null, k.stage ? null : fix(r));
   const other = c.stages.find((x) => x.id !== c.profile.stage), off = k?.rows.some((r) => r.state === "off" && !r.add && !r.drop);
   return plate("Сверь с игрой", el("p", "", "Игру программа не читает. Открой окно персонажа и впиши сопротивления сам, хватит и одного."), form,
     !k ? null : k.stale ? el("p", "warn", `Сверка от ${when(k.at)} устарела: с тех пор сменились файл, вещи или этап. Впиши числа заново.`)
-      : el("div", "", null, el("p", k.ok ? "good" : "warn", k.full ? `Всё сходится с игрой, сверено ${when(k.at)}.` : k.ok ? `Расхождений нет, сверено ${when(k.at)}.` : `Есть расхождения, сверено ${when(k.at)}.`), el("ul", "talents rewards", null, ...k.rows.map(line)),
+      : el("div", "", null, el("p", k.ok ? "good" : "warn", k.full ? `Всё сходится с игрой, сверено ${when(k.at)}.` : k.ok ? `Вписанное сходится, сверено ${when(k.at)}.` : k.capped ? `Проверить не вышло: ${k.rows.filter((r) => r.state === "capped").map((r) => r.name.toLowerCase()).join(" и ")} на пределе.` : `Есть расхождения, сверено ${when(k.at)}.`), el("ul", "talents rewards", null, ...k.rows.map(line)),
         k.stage && other ? el("p", "warn", "Огонь, холод и молния разошлись ровно на 10. Так бывает, когда выбран не тот этап: после кампании штраф больше.") : null,
         k.stage && other ? el("div", "buttons", null, button(`Выбрать этап «${other.name}»`, () => save({ stage: other.id }))) : null,
         off && !k.stage ? el("p", "", "Эту разницу награды не объясняют. Проверь, отмечено ли надетое через F5, или сохрани персонажа заново.") : null));

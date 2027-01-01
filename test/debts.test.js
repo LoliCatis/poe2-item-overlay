@@ -132,6 +132,12 @@ function cardText(r) {
   const read = (n) => (typeof n === "string" ? n : `${n.text} ${n.kids.map(read).join(" ")}`);
   return read(card);
 }
+test("короткая карточка всегда показывает потерю духа", () => {
+  const r = ask("amulet", { old: SPIRIT, now: { spirit: 100, life: 1900, fire: 40, cold: 70, lightning: 40, chaos: 60 } });
+  const text = cardText({ ...r, slot: "amulet", full: false });
+  assert.match(text, /Дух/);
+  assert.match(text, /133 → 100/);
+});
 test("короткая карточка валюты и карты не прячет предупреждений", () => {
   const { readLoot, judgeLoot } = require("../src/loot");
   const now = { resists: { fire: 75, cold: 30, lightning: 75, chaos: 0 }, level: 66, profile: { ...DEFAULT_PROFILE, hotkey: "F4" }, gems: null,

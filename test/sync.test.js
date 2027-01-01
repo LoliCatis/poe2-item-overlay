@@ -37,7 +37,12 @@ test("сверка с игрой: сходится, предел, неотмеч
   assert.deepEqual([r.rows[2].add.id, r.rows[2].add.pick], [49308, 0]);
   assert.deepEqual([r.ok, r.full, r.stage], [false, false, false]);
   const top = compare({ fire: 75, cold: 27 }, calc, caps, half, "leveling");
-  assert.deepEqual([top.rows.map((x) => x.state), top.ok, top.full], [["capped", "ok"], true, false]);
+  assert.deepEqual([top.rows.map((x) => x.state), top.ok, top.full], [["capped", "ok"], false, false]);
+  assert.ok(top.capped);
+  // Расчёт ниже предела, игра показывает предел: награду по такой разнице не угадываем.
+  const near = compare({ fire: 75 }, { ...calc, fire: 65 }, { ...caps, fire: 65 }, list([], {}), "leveling");
+  assert.deepEqual([near.rows[0].state, near.rows[0].add, near.ok], ["capped", undefined, false]);
+  assert.equal(compare({ fire: 89 }, calc, caps, half, "leveling").ok, true);
   assert.ok(compare({ fire: 79, cold: 17, lightning: 71 }, calc, caps, half, "leveling").stage);
 });
 test("награда: отметка и отказ, в импорте вторая не считается", () => {

@@ -4,6 +4,7 @@
 const ELEMENTS = ["fire", "cold", "lightning", "chaos"], STATS = ["level", "life", "mana", "spirit", "str", "dex", "int"];
 const NAMES = { level: "Уровень", life: "Здоровье", mana: "Мана", spirit: "Дух", str: "Сила", dex: "Ловкость", int: "Интеллект", fire: "Огонь", cold: "Холод", lightning: "Молния", chaos: "Хаос" };
 const SHEET = ["fire", "cold", "lightning", "chaos"]; // что просим сверить с окном персонажа
+const CAP = 75;
 const plain = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 // Слепок файла: по нему видно, что изменил новый импорт. Стихии храним без штрафа кампании, он в разных файлах бывает разный.
@@ -42,7 +43,9 @@ function compare(game, calc, caps, rewards, stage) {
   const rows = SHEET.filter((k) => Number.isFinite(game?.[k]) && Number.isFinite(calc[k])).map((key) => {
     const have = Math.round(calc[key]), seen = game[key], d = seen - have, row = { key, name: NAMES[key], game: seen, calc: have };
     if (!d) return { ...row, state: "ok" };
-    if (have > caps[key] && seen === caps[key]) return { ...row, state: "capped", text: `на пределе ${caps[key]}%, запас сверх него так не проверить` };
+    // Игра показала сам предел: сколько сверх него, по этому числу не узнать.
+    const limit = have > caps[key] ? caps[key] : CAP;
+    if (have !== limit && seen === limit) return { ...row, state: "capped", limit, text: `${limit}% это предел, сколько сверх него, не видно. Впиши полное число, без предела` };
     const add = rewards.filter((r) => r.state === "verification_required").flatMap((r) => (r.picks || [{ id: 0, resist: r.resist }]).map((p) => ({ ...r, pick: p.id, gives: p.resist }))).find((r) => r.gives?.[key] === d);
     const drop = rewards.find((r) => r.state === "user_confirmed" && r.resist?.[key] === -d);
     return { ...row, state: "off", ...(add ? { add: { id: add.id, name: add.name, pick: add.pick } } : drop ? { drop: { id: drop.id, name: drop.name } } : {}) };
@@ -50,7 +53,7 @@ function compare(game, calc, caps, rewards, stage) {
   // Все три стихии разошлись на десять: это не награды, а штраф после кампании.
   const shift = ["fire", "cold", "lightning"].map((k) => rows.find((r) => r.key === k)).map((r) => (r?.state === "off" ? r.game - r.calc : null));
   const wrong = stage === "leveling" ? -10 : 10;
-  return { rows, stage: shift.every((n) => n === wrong), ok: rows.length > 0 && rows.every((r) => r.state !== "off"), full: rows.length === SHEET.length && rows.every((r) => r.state === "ok") };
+  return { rows, stage: shift.every((n) => n === wrong), ok: rows.length > 0 && rows.every((r) => r.state === "ok"), capped: rows.some((r) => r.state === "capped") && rows.every((r) => r.state !== "off"), full: rows.length === SHEET.length && rows.every((r) => r.state === "ok") };
 }
 
 // Запись одного персонажа из sync.json. Файл могли поправить руками.

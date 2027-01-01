@@ -471,11 +471,10 @@ function openSettings() {
 }
 
 function show(result, at) {
-  const same = at && at === shownAt, was = lastSent;
   last = result;
   shownAt = at || screen.getCursorScreenPoint();
-  // Та же карточка с теми же словами: окно не перерисовываем.
-  if (!same || JSON.stringify(packed()) !== was) send();
+  // Та же карточка уже на экране: окно не перерисовываем. Скрытие и новое нажатие сбрасывают lastSent.
+  if (JSON.stringify(packed()) !== lastSent) send();
   clock("sent");
   if (!result.waiting) clock("ready");
 }
@@ -493,7 +492,7 @@ function clock(what) {
 }
 const packed = () => ({ ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, full: profile.full, plain: profile.plain, scale: profile.scale, opacity: profile.opacity });
 function hide() {
-  shownAt = null; timing = null;
+  shownAt = null; timing = null; lastSent = "";
   if (overlay.isVisible()) overlay.hide();
 }
 
@@ -541,6 +540,7 @@ async function copyUnderCursor(key) {
 const onKey = (use, key, loot) => async () => {
   if (busy || moving) return;
   busy = true;
+  lastSent = ""; // на каждое нажатие карточку показываем заново, даже с теми же словами
   const at = Date.now();
   try {
     const r = await copyUnderCursor(key);

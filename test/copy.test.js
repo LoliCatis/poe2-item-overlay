@@ -47,6 +47,10 @@ test("читаем один раз за нажатие", async () => {
   assert.equal((await run([[20, ""], [60, "x"], [100, bow]])).log.reads, 1);
   assert.equal((await run([[20, "чужое"], [400, bow]])).log.reads, 1);
 });
+test("прошлая вещь записалась с опозданием: берём ту, что пришла следом", async () => {
+  const r = await run([[20, bow.replace("Разрушительная выемка", "Прошлый лук")], [80, bow]]);
+  assert.match(r.text, /Разрушительная выемка/);
+});
 test("причины отказа различаются", async () => {
   assert.equal((await run([])).reason, "silent");
   assert.equal((await run([[20, ""]])).reason, "empty");
