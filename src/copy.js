@@ -21,7 +21,7 @@ async function copyItem({ press, stamp, hasText, read, sleep }) {
     calm += STEP;
     if (now === first || calm < SETTLE || !hasText()) continue;
     log.reads++;
-    try { text = read() || ""; } catch { text = ""; }
+    try { text = (await read()) || ""; } catch { text = ""; }
   }
   log.length = text.length;
   log.header = isItem(text);

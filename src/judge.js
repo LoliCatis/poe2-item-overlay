@@ -53,6 +53,10 @@ const RESISTS = {
   lightning: ["молния", "#% to Lightning Resistance", "#% to Fire and Lightning Resistances", "#% to Cold and Lightning Resistances", "#% to all Elemental Resistances"],
   chaos: ["хаос", "#% to Chaos Resistance"],
 };
+function resistsOf(item) {
+  const sums = sumMods(item.mods);
+  return Object.fromEntries(Object.entries(RESISTS).map(([key, [, ...refs]]) => [key, given(sums, refs)]));
+}
 const given = (sums, refs) => refs.reduce((n, ref) => n + (sums.get(ref)?.value || 0), 0);
 
 // Балл вещи: набранные очки против трёх лучших префиксов и трёх суффиксов слота.
@@ -200,10 +204,10 @@ function inspect(worn, profile) {
       place: w.place, slot: w.slot, name: w.name, base: w.base, score: r.score, grade: r.grade, label: r.label,
       stats: (r.stats || []).map((s) => {
         const sum = s.ref && sumMods(w.mods).get(s.ref);
-        return { ...s, text: sum ? russian(s.ref, sum.values) : s.text };
+        return { ...s, text: sum && !/[а-я]/i.test(s.text) ? russian(s.ref, sum.values) : s.text };
       }),
     };
   }).sort((a, b) => (a.score ?? 101) - (b.score ?? 101));
 }
 
-module.exports = { judge, inspect, sameItem, gradeStat, best };
+module.exports = { judge, inspect, resistsOf, sameItem, gradeStat, best };

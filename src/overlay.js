@@ -18,11 +18,13 @@ function draw(r) {
   card.replaceChildren();
   if (r.error) return card.append(el("div", "error", r.error));
   card.append(verdict(r));
-  if (r.need) card.append(el("div", "need", null, icon("lock"), el("span", "", r.need)));
-  if (r.compare || r.advice) card.append(compareBlock(r.compare || {}, r.advice));
+  if (r.worn) card.append(el("div", "onme", null, el("b", "", "Запомнил: она на тебе"), el("span", "", `Ошибся? Нажми ${r.key} ещё раз`)));
+  if (r.need && !r.worn) card.append(el("div", "need", null, icon("lock"), el("span", "", r.need)));
+  if (!r.worn && (r.compare || r.advice)) card.append(compareBlock(r.compare || {}, r.advice));
   card.append(statList(r.stats));
   const notes = [r.dps, ...r.notes].filter(Boolean);
   if (notes.length) card.append(el("div", "notes", null, ...notes.map((n) => el("div", "", n))));
+  if (r.key && !r.worn) card.append(el("div", "ask", null, el("kbd", "", r.key), el("span", "", "Она уже на тебе? Нажми ещё раз")));
 }
 window.api.onResult(async (r) => {
   draw(r);

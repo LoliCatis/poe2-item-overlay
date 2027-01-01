@@ -21,7 +21,7 @@ function fake(events, before = "старый текст") {
     press: () => { pressed = true; presses++; }, presses: () => presses,
     stamp: () => 7 + past().filter((e) => !e[2]).length,
     hasText: () => { const e = past().at(-1); return e ? e[1] !== "" : !!before; },
-    read: () => { const e = past().at(-1); if (e && e[1] === null) throw new Error("busy"); return e ? e[1] : before; },
+    read: async () => { const e = past().at(-1); if (e && e[1] === null) throw new Error("busy"); return e ? e[1] : before; },
     sleep: async (n) => { ms += n; },
   };
 }

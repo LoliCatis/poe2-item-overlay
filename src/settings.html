@@ -37,7 +37,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;ali
 .plate{border:2px solid var(--bronze);background:var(--panel)}
 .plate .name{padding:12px 16px 0;color:var(--dim)}
 .first{display:block;margin-top:8px;font-weight:700}
-.title{display:flex;justify-content:space-between;align-items:center;min-height:54px;padding:0 10px 0 16px}
+.title{display:flex;gap:8px;align-items:center;min-height:54px;padding:0 10px 0 16px}
+.title h2{flex:1}
 .title .btn{min-height:34px;padding:0 12px;font-size:15px}
 .buttons{display:flex;flex-wrap:wrap;gap:10px}
 .list{max-height:214px;overflow-y:auto;border-bottom:2px solid var(--bronze)}
@@ -53,6 +54,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;ali
 .pane{padding:18px;display:grid;gap:14px}
 .pane ol{padding-left:22px;display:grid;gap:8px}
 .pane p{color:var(--dim)}
+summary{cursor:pointer;color:var(--dim)}details p{margin-top:6px}
 #why{margin-top:6px;color:#e6b94e}#why:empty{display:none}
 label{display:grid;gap:4px;color:var(--dim)}
 input,select{min-height:42px;padding:6px 10px;background:var(--ink);color:var(--bone);border:1px solid #6b563b;width:100%}
@@ -78,14 +80,16 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 <div class="plate" id="item"></div>
 <div class="plate pane" id="settings">
 <div id="empty">
-<h2>Персонаж не импортирован</h2>
-<p id="why"></p>
+<h2>Покажи, что на тебе надето</h2>
 <ol style="margin:10px 0">
-<li>Открой Path of Building и создай новый билд.</li>
-<li>Нажми Import/Export Build, войди в аккаунт и импортируй персонажа.</li>
-<li>Сохрани билд (Ctrl+S) в папку <b id="folder"></b></li>
+<li>В игре наведи курсор на свою надетую вещь.</li>
+<li>Нажми <b class="key"></b> два раза. Вещь появится слева.</li>
+<li>Повтори для остальных и впиши свои цифры внизу.</li>
 </ol>
-<p>Вещи появятся слева сами, за пару секунд.</p>
+<details><summary>Или загрузить всё сразу из Path of Building</summary>
+<p id="why"></p>
+<p>Импортируй персонажа через Import/Export Build и сохрани билд в папку <b id="folder"></b></p>
+</details>
 </div>
 <div class="row"><label>Билд из Path of Building<select id="pobFile"></select></label>
 <label>Клавиша в игре<select id="hotkey"></select></label></div>

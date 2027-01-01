@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld("api", {
   size: (h) => ipcRenderer.send("size", h),
   character: () => ipcRenderer.invoke("character"),
   onCharacter: (cb) => ipcRenderer.on("character", (_, c) => cb(c)),
+  wear: (id) => ipcRenderer.invoke("wear", id),
+  unwear: (place) => ipcRenderer.invoke("unwear", place),
   forget: (id) => ipcRenderer.invoke("forget", id),
   folder: () => ipcRenderer.invoke("folder"),
   save: (p) => ipcRenderer.invoke("save", p),

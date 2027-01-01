@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { parseItem } = require("./item");
 const { judge, inspect } = require("./judge");
+const { mergeWorn, mark, swap, cleanMarks, active } = require("./wear");
 const { remember, clean, rank } = require("./seen");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
@@ -18,6 +19,7 @@ const home = app.isPackaged ? path.dirname(process.execPath) : path.join(__dirna
 if (app.isPackaged) app.setPath("userData", path.join(home, "data"));
 const profilePath = path.join(home, "profile.json");
 const seenPath = path.join(home, "seen.json");
+const marksPath = path.join(home, "worn.json");
 
 const LIMITS = { level: [1, 100], str: [0, 2000], dex: [0, 2000], int: [0, 2000], fire: [-200, 90], cold: [-200, 90], lightning: [-200, 90], chaos: [-200, 90] };
 const HOTKEYS = Array.from({ length: 12 }, (_, i) => `F${i + 1}`);
@@ -41,6 +43,8 @@ function loadProfile() {
 }
 
 let profile = loadProfile();
+let marks = {}, shown = null;
+try { marks = cleanMarks(JSON.parse(fs.readFileSync(marksPath, "utf8"))); } catch { /* ещё ничего не отмечено */ }
 let seen = [], latest = null;
 try { seen = clean(JSON.parse(fs.readFileSync(seenPath, "utf8"))); } catch { /* ещё ничего не смотрели */ }
 function setSeen(next) {
@@ -88,12 +92,16 @@ function current() {
   const out = { ...profile };
   if (build && !profile.manual) {
     for (const key of Object.keys(LIMITS)) if (build[key] !== null) out[key] = build[key];
+    // В файле цифры со старой вещью, а на персонаже уже отмеченная.
+    for (const [place, m] of active(marks, build.worn)) Object.assign(out, swap(resists(out), build.worn.find((w) => w.place === place), m.item));
   }
   return out;
 }
+const resists = ({ fire, cold, lightning, chaos }) => ({ fire, cold, lightning, chaos });
+
 // Урон своего лука в файле PoB не записан: помним его с последней проверки в игре.
-const worn = () => (build?.worn || []).map((w) =>
-  w.slot === "bow" && profile.bow?.name === w.name ? { ...w, props: { ...w.props, ...profile.bow } } : w);
+const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
+  w.slot === "bow" && !w.props.aps && profile.bow?.name === w.name ? { ...w, props: { ...w.props, ...profile.bow } } : w);
 
 function character() {
   const p = current();
@@ -101,10 +109,24 @@ function character() {
     profile, now: p, hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     emptyBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, life: build.life, mana: build.mana, spirit: build.spirit, evade: build.evade },
-    worn: inspect(build?.worn || [], p), seen: rank(seen, p, worn()), latest,
+    worn: inspect(worn(), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, worn()), latest,
   };
 }
 const pushCharacter = () => { if (settings) settings.webContents.send("character", character()); };
+function setMarks(next, numbers) {
+  marks = next;
+  if (numbers) { profile = cleanProfile({ ...profile, ...numbers }); store(); }
+  saveText("worn.json", JSON.stringify(marks));
+  pushCharacter();
+}
+// Отмечаем вещь надетой. Цифры, вписанные руками, меняем только если знаем, какую вещь она сменила.
+function wear(item) {
+  const r = mark(marks, item, build?.worn || [], current());
+  if (!r) return false;
+  const byHand = !build || profile.manual;
+  setMarks(r.marks, byHand && r.old ? swap(resists(profile), r.old, item) : null);
+  return true;
+}
 function store() {
   try { fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2)); return { ok: true }; }
   catch (e) { return { ok: false, error: e.code || "ошибка записи" }; }
@@ -135,6 +157,7 @@ function show(result) {
 }
 function hide() {
   shownAt = null;
+  shown = null;
   if (overlay.isVisible()) overlay.hide();
 }
 
@@ -157,7 +180,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Одно нажатие игрока: одно Ctrl+C и одно чтение буфера.
 async function onHotkey() {
   if (busy) return;
-  if (shownAt) return hide();
+  if (shownAt) return shown ? toggleWorn() : hide();
   busy = true;
   try {
     const r = await copyItem({ press: win.pressCopy, stamp: win.clipboardStamp, hasText: win.clipboardHasText, read: () => clipboard.readText(), sleep });
@@ -167,6 +190,19 @@ async function onHotkey() {
     if (r.reason !== "item") return show({ error: ERRORS[r.reason] });
     judgeText(r.text);
   } finally { busy = false; }
+}
+// Второе нажатие на той же вещи: «она на мне», третье отменяет. К игре оно не обращается.
+function toggleWorn() {
+  if (shown.undo) {
+    setMarks(shown.undo.marks, shown.undo.numbers);
+    shown.undo = null;
+    return show({ ...shown.result, key: profile.hotkey });
+  }
+  const undo = { marks, numbers: resists(profile) };
+  if (!wear(shown.item)) return hide();
+  shown.undo = undo;
+  const now = judge(shown.item, current(), worn());
+  show({ ...now, worn: true, key: profile.hotkey });
 }
 function saveText(name, text) {
   try { fs.writeFileSync(path.join(home, name), text); } catch (e) { console.error(e); }
@@ -192,7 +228,8 @@ function judgeText(text) {
       result.advice = rank(next, current(), worn()).find((x) => x.id === id)?.advice;
       if (result.advice) { latest = id; setSeen(next); } else pushCharacter();
     }
-    show(result);
+    shown = !result.error && result.compare?.text !== "Это сейчас на тебе" ? { item, result, undo: null } : null;
+    show(shown ? { ...result, key: profile.hotkey } : result);
   }
   catch (e) { journal({ error: String(e.stack || e) }); show({ error: "Не смог разобрать эту вещь. Сохранил её текст в last-item.txt рядом с программой" }); }
 }
@@ -239,6 +276,8 @@ ipcMain.handle("save", (_, raw) => {
   pushCharacter();
   return r;
 });
+ipcMain.handle("wear", (_, id) => { const s = seen.find((x) => x.id === id); if (s) wear(s.item); });
+ipcMain.handle("unwear", (_, place) => { const { [place]: gone, ...rest } = marks; if (gone) setMarks(rest); });
 ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? [] : seen.filter((s) => s.id !== id)));
 ipcMain.handle("folder", async () => {
   const r = await dialog.showOpenDialog(settings, { title: "Папка с билдами Path of Building", properties: ["openDirectory"] });
@@ -260,7 +299,7 @@ async function selfTest() {
   if (win) {
     win.activeTitle();
     // Настоящий буфер Windows: пишем вещь с задержкой, как игра, и читаем тем же кодом.
-    const press = () => { clipboard.clear(); setTimeout(() => clipboard.writeText(chestRu), 200); };
+    const press = () => { clipboard.clear(); setTimeout(() => clipboard.writeText(chestRu).catch(console.error), 200); };
     const r = await copyItem({ press, stamp: win.clipboardStamp, hasText: win.clipboardHasText, read: () => clipboard.readText(), sleep });
     console.log("COPY", JSON.stringify({ reason: r.reason, ...r.log }));
     if (r.reason !== "item") throw new Error("Чтение буфера не сработало");

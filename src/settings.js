@@ -48,6 +48,12 @@ function choose(cell, id) {
   picked = cell;
   pickedId = id ?? last?.seen.find((s) => s.slot === CELLS[cell][0] && s.advice.label === "Надень")?.id ?? null;
 }
+function button(text, onClick) {
+  const b = el("button", "btn", text);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  return b;
+}
 function drawItem(c) {
   $("item").hidden = settingsOpen || !picked;
   if (!picked) return;
@@ -70,21 +76,17 @@ function drawItem(c) {
 
   const extra = [];
   if (cand || !w) extra.push(el("span", "first", `${open.advice.label}: ${open.advice.why}`));
-  else if (w === c.worn[0] && w.score != null) extra.push(el("span", "first", "Слабее всего, меняй в первую очередь"));
+  else if (w === c.worn[0] && w.score != null && c.worn.length > 2) extra.push(el("span", "first", "Слабее всего, меняй в первую очередь"));
   const parts = [];
   if (seen.length) {
     const title = el("div", "title", null, el("h2", "", PLACES[slot]));
-    if (open.id) {
-      const del = el("button", "btn", "Убрать из списка");
-      del.type = "button";
-      del.addEventListener("click", () => { pickedId = null; window.api.forget(open.id); });
-      title.append(del);
-    }
+    if (open.id) title.append(button("Это на мне", () => { pickedId = null; window.api.wear(open.id); }), button("Убрать", () => { pickedId = null; window.api.forget(open.id); }));
     parts.push(title, el("div", "list", null, ...rows.map((r) => r[1])), verdict(open, ...extra), statList(open.stats));
   } else {
     parts.push(verdict(open, ...extra), el("div", "name", `${PLACES[slot]}, ${open.name}`), statList(open.stats),
       el("div", "foot", `Нажми ${c.profile.hotkey} на другой вещи в игре, и она появится здесь для сравнения.`));
   }
+  if (!open.id && c.marked.includes(open.place)) parts.push(el("div", "foot", null, button("Это уже не на мне", () => window.api.unwear(open.place))));
   $("item").replaceChildren(...parts);
   const list = $("item").querySelector(".list");
   if (list) list.scrollTop = scroll;
@@ -123,6 +125,7 @@ function draw(c) {
   $("clear").textContent = `Забыть просмотренные вещи (${c.seen.length})`;
   $("empty").hidden = !!b;
   $("why").textContent = c.emptyBuild ? `В билде «${c.emptyBuild}» нет вещей, поэтому я его не беру.` : "";
+  for (const k of document.querySelectorAll(".key")) k.textContent = c.profile.hotkey;
   $("folder").textContent = c.folder;
   // Форму не трогаем, пока в ней печатают.
   if (!$("form").contains(document.activeElement)) for (const id of Object.keys(FIELDS)) $(`f-${id}`).value = c.profile[id];
