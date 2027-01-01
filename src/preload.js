@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("api", {
   size: (h) => ipcRenderer.send("size", h),
   character: () => ipcRenderer.invoke("character"),
   onCharacter: (cb) => ipcRenderer.on("character", (_, c) => cb(c)),
+  forget: (id) => ipcRenderer.invoke("forget", id),
   folder: () => ipcRenderer.invoke("folder"),
   save: (p) => ipcRenderer.invoke("save", p),
 });

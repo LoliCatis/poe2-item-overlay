@@ -37,6 +37,19 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;ali
 .plate{border:2px solid var(--bronze);background:var(--panel)}
 .plate .name{padding:12px 16px 0;color:var(--dim)}
 .first{display:block;margin-top:8px;font-weight:700}
+.title{display:flex;justify-content:space-between;align-items:center;min-height:54px;padding:0 10px 0 16px}
+.title .btn{min-height:34px;padding:0 12px;font-size:15px}
+.buttons{display:flex;flex-wrap:wrap;gap:10px}
+.list{max-height:214px;overflow-y:auto;border-bottom:2px solid var(--bronze)}
+.row-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:7px 16px;border:0;border-left:4px solid transparent;background:none;text-align:left;cursor:pointer}
+.row-item small{display:block;font-size:15px;color:var(--dim)}
+.row-item b{color:var(--c);font-size:18px}
+.row-item:hover{background:var(--raised)}
+.row-item[aria-pressed=true]{background:var(--raised);border-left-color:var(--c)}
+.row-item:focus-visible{outline-offset:-2px}
+.worn{--c:var(--bone)}
+.foot{padding:0 16px 14px;color:var(--dim)}
+.cell .up{color:#62d0d8;font-weight:700;font-size:14px;text-align:center}
 .pane{padding:18px;display:grid;gap:14px}
 .pane ol{padding-left:22px;display:grid;gap:8px}
 .pane p{color:var(--dim)}
@@ -74,7 +87,7 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 </div>
 <div class="row"><label>Билд из Path of Building<select id="pobFile"></select></label>
 <label>Клавиша в игре<select id="hotkey"></select></label></div>
-<div><button class="btn" id="pick" type="button">Выбрать папку с билдами</button></div>
+<div class="buttons"><button class="btn" id="pick" type="button">Выбрать папку с билдами</button> <button class="btn" id="clear" type="button"></button></div>
 <label class="check"><input id="manual" type="checkbox">Вписать цифры вручную</label>
 <form id="form"><div class="grid" id="fields"></div><button class="btn">Сохранить цифры</button></form>
 <div id="state" role="status"></div>

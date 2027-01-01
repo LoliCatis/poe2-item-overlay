@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { isItem, parseItem } = require("./item");
 const { judge, inspect } = require("./judge");
+const { remember, clean, rank } = require("./seen");
 const { parseBuild, listBuilds } = require("./pob");
 const { DEFAULT_PROFILE } = require("./build");
 
@@ -15,6 +16,7 @@ const win = process.platform === "win32" ? require("./win") : null;
 const home = app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, "..");
 if (app.isPackaged) app.setPath("userData", path.join(home, "data"));
 const profilePath = path.join(home, "profile.json");
+const seenPath = path.join(home, "seen.json");
 
 const LIMITS = { level: [1, 100], str: [0, 2000], dex: [0, 2000], int: [0, 2000], fire: [-200, 90], cold: [-200, 90], lightning: [-200, 90], chaos: [-200, 90] };
 const HOTKEYS = Array.from({ length: 12 }, (_, i) => `F${i + 1}`);
@@ -38,6 +40,13 @@ function loadProfile() {
 }
 
 let profile = loadProfile();
+let seen = [], latest = null;
+try { seen = clean(JSON.parse(fs.readFileSync(seenPath, "utf8"))); } catch { /* ещё ничего не смотрели */ }
+function setSeen(next) {
+  seen = next;
+  try { fs.writeFileSync(seenPath, JSON.stringify(seen)); } catch (e) { console.error(e); }
+  pushCharacter();
+}
 let overlay, settings, tray;
 let armed = false, busy = false, shownAt = null, hotkeyFailed = false;
 
@@ -89,7 +98,7 @@ function character() {
     profile, now: p, hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, life: build.life, mana: build.mana, spirit: build.spirit, evade: build.evade },
-    worn: inspect(build?.worn || [], p),
+    worn: inspect(build?.worn || [], p), seen: rank(seen, p, worn()), latest,
   };
 }
 const pushCharacter = () => { if (settings) settings.webContents.send("character", character()); };
@@ -167,6 +176,12 @@ function judgeClipboard() {
       profile.bow = { name: item.name, phys, ele, aps };
       store();
     }
+    if (!result.error) {
+      const next = remember(seen, item);
+      const id = next[next.length - 1].id;
+      result.advice = rank(next, current(), worn()).find((x) => x.id === id)?.advice;
+      if (result.advice) { latest = id; setSeen(next); } else pushCharacter();
+    }
     show(result);
   }
   catch (e) { console.error(e); show({ error: "Не смог разобрать эту вещь" }); }
@@ -214,6 +229,7 @@ ipcMain.handle("save", (_, raw) => {
   pushCharacter();
   return r;
 });
+ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? [] : seen.filter((s) => s.id !== id)));
 ipcMain.handle("folder", async () => {
   const r = await dialog.showOpenDialog(settings, { title: "Папка с билдами Path of Building", properties: ["openDirectory"] });
   if (r.canceled) return;

@@ -8,7 +8,7 @@ const CELLS = {
   r1: ["ring", "Ring 1"], body: ["body_armour"], r2: ["ring", "Ring 2"], r3: ["ring", "Ring 3"],
   gloves: ["gloves"], belt: ["belt"], boots: ["boots"],
 };
-let last = null, picked = null, settingsOpen = false;
+let last = null, picked = null, pickedId = null, settingsOpen = false;
 
 for (const [id, name] of Object.entries(FIELDS)) {
   const input = el("input");
@@ -23,33 +23,82 @@ function drawDoll(c) {
   $("doll").replaceChildren(...Object.entries(CELLS).map(([cell, [slot, place]]) => {
     const w = c.worn.find((x) => x.slot === slot && (!place || x.place === place));
     if (cell === "r3" && !w) return "";
-    const b = el(w ? "button" : "div", `cell ${w ? `has ${w.grade}` : ""}`, null, icon(slot), w ? pips(w.grade) : el("span", "", PLACES[slot]));
+    const mine = c.seen.filter((s) => s.slot === slot);
+    const up = mine.some((s) => s.advice.label === "Надень");
+    const live = w || mine.length;
+    const b = el(live ? "button" : "div", `cell ${w ? `has ${w.grade}` : live ? "has unknown" : ""}`, null, icon(slot), w ? pips(w.grade) : el("span", "", PLACES[slot]));
+    if (up) b.append(el("span", "up", "есть лучше"));
     b.style.gridArea = cell;
     b.dataset.place = cell;
-    if (w) {
+    if (live) {
       b.type = "button";
-      b.title = `${PLACES[slot]}: ${w.name}`;
-      b.setAttribute("aria-label", `${PLACES[slot]} ${w.name}: ${w.label}`);
-      b.setAttribute("aria-pressed", String(!settingsOpen && w.place === picked));
-      b.addEventListener("click", () => { picked = w.place; settingsOpen = false; draw(last); });
+      b.title = w ? `${PLACES[slot]}: ${w.name}` : PLACES[slot];
+      b.setAttribute("aria-label", `${PLACES[slot]}${w ? ` ${w.name}: ${w.label}` : ""}${up ? ", есть лучше" : ""}`);
+      b.setAttribute("aria-pressed", String(!settingsOpen && cell === picked));
+      b.addEventListener("click", () => { choose(cell); settingsOpen = false; draw(last); });
     }
     return b;
   }).filter(Boolean));
   if (focused) $("doll").querySelector(`[data-place=${focused}]`)?.focus();
 }
+const wornIn = (c, cell) => c.worn.find((w) => w.slot === CELLS[cell][0] && (!CELLS[cell][1] || w.place === CELLS[cell][1]));
+const cellOf = (c, slot) => Object.keys(CELLS).find((k) => CELLS[k][0] === slot && wornIn(c, k)) || Object.keys(CELLS).find((k) => CELLS[k][0] === slot);
+// В слоте сразу открываем то, что стоит надеть, а если такого нет, надетое.
+function choose(cell, id) {
+  picked = cell;
+  pickedId = id ?? last?.seen.find((s) => s.slot === CELLS[cell][0] && s.advice.label === "Надень")?.id ?? null;
+}
 function drawItem(c) {
-  const w = c.worn.find((x) => x.place === picked);
-  $("item").hidden = settingsOpen || !w;
-  if (!w) return;
-  const first = w === c.worn[0] && w.score != null;
-  $("item").replaceChildren(
-    verdict(w, ...(first ? [el("span", "first", "Слабее всего, меняй в первую очередь")] : [])),
-    el("div", "name", `${PLACES[w.slot]}, ${w.name}`), statList(w.stats));
+  $("item").hidden = settingsOpen || !picked;
+  if (!picked) return;
+  const slot = CELLS[picked][0], w = wornIn(c, picked), seen = c.seen.filter((s) => s.slot === slot);
+  const cand = seen.find((s) => s.id === pickedId);
+  const open = cand || w || seen[0];
+  const scroll = $("item").querySelector(".list")?.scrollTop || 0;
+  const row = (x, mark, tone, why, onPick) => {
+    const b = el("button", `row-item ${tone}`, null, el("span", "", x.name, el("small", "", why)), el("b", "", mark));
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(x === open));
+    b.addEventListener("click", () => { onPick(); draw(last); });
+    return b;
+  };
+  const rows = seen.map((s) => [s.order, row(s, s.advice.label, s.advice.tone, s.advice.why, () => { pickedId = s.id; })]);
+  // Надетые стоят между теми, что лучше, и остальными.
+  const at = rows.filter(([o]) => o < 1).length;
+  const worn = Object.keys(CELLS).filter((k) => CELLS[k][0] === slot && wornIn(c, k)).map((k) => [0, row(wornIn(c, k), "Надето", "worn", wornIn(c, k).label.toLowerCase(), () => { picked = k; pickedId = null; })]);
+  rows.splice(at, 0, ...worn);
+
+  const extra = [];
+  if (cand || !w) extra.push(el("span", "first", `${open.advice.label}: ${open.advice.why}`));
+  else if (w === c.worn[0] && w.score != null) extra.push(el("span", "first", "Слабее всего, меняй в первую очередь"));
+  const parts = [];
+  if (seen.length) {
+    const title = el("div", "title", null, el("h2", "", PLACES[slot]));
+    if (open.id) {
+      const del = el("button", "btn", "Убрать из списка");
+      del.type = "button";
+      del.addEventListener("click", () => { pickedId = null; window.api.forget(open.id); });
+      title.append(del);
+    }
+    parts.push(title, el("div", "list", null, ...rows.map((r) => r[1])), verdict(open, ...extra), statList(open.stats));
+  } else {
+    parts.push(verdict(open, ...extra), el("div", "name", `${PLACES[slot]}, ${open.name}`), statList(open.stats),
+      el("div", "foot", `Нажми ${c.profile.hotkey} на другой вещи в игре, и она появится здесь для сравнения.`));
+  }
+  $("item").replaceChildren(...parts);
+  const list = $("item").querySelector(".list");
+  if (list) list.scrollTop = scroll;
 }
 function draw(c) {
+  const fresh = c.latest && last && c.latest !== last.latest && c.seen.find((s) => s.id === c.latest);
   last = c;
   const b = c.build, auto = b && !c.profile.manual;
-  if (!c.worn.some((w) => w.place === picked)) picked = c.worn[0]?.place ?? null;
+  if (fresh) { choose(cellOf(c, fresh.slot), fresh.id); settingsOpen = false; }
+  if (!picked || !(wornIn(c, picked) || c.seen.some((s) => s.slot === CELLS[picked][0]))) {
+    const first = c.seen.find((s) => s.advice.label === "Надень") || c.worn[0] || c.seen[0];
+    picked = null;
+    if (first) choose(c.worn.includes(first) ? Object.keys(CELLS).find((k) => wornIn(c, k) === first) : cellOf(c, first.slot));
+  }
   if (!picked) settingsOpen = true;
 
   $("name").textContent = b ? b.name : "Мой персонаж";
@@ -70,6 +119,8 @@ function draw(c) {
   $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", v))));
 
   $("settings").hidden = !settingsOpen;
+  $("clear").hidden = !c.seen.length;
+  $("clear").textContent = `Забыть просмотренные вещи (${c.seen.length})`;
   $("empty").hidden = !!b;
   $("folder").textContent = c.folder;
   // Форму не трогаем, пока в ней печатают.
@@ -92,6 +143,7 @@ $("hotkey").addEventListener("change", (e) => save({ hotkey: e.target.value }));
 $("pobFile").addEventListener("change", (e) => save({ pobFile: e.target.value }));
 $("manual").addEventListener("change", (e) => save({ manual: e.target.checked }));
 $("pick").addEventListener("click", () => window.api.folder());
+$("clear").addEventListener("click", () => { pickedId = null; window.api.forget("all"); });
 $("form").addEventListener("submit", (e) => {
   e.preventDefault();
   document.activeElement?.blur();

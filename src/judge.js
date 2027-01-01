@@ -146,8 +146,7 @@ function judge(item, profile, worn = []) {
   const dps = bowDps(item);
   if (dps) {
     const old = cmp?.worn && bowDps(cmp.worn);
-    dpsText = old ? `DPS ${dps}, у твоего ${old}` : `DPS ${dps}`;
-    if (!old && !cmp?.same) notes.push("Чтобы сравнить DPS, наведи на свой лук и нажми клавишу один раз");
+    if (!old) dpsText = `DPS ${dps}`;
   }
 
   const unique = item.rarity === "unique";
@@ -162,9 +161,20 @@ function judge(item, profile, worn = []) {
       text: `${d >= 3 ? "Лучше надетой" : d <= -3 ? "Хуже надетой" : "Примерно как надетая"}: ${r.score} против ${cmp.before}`,
       name: cmp.name, lost: cmp.lost, resists: cmp.resists,
     };
+    // У лука главное урон, поэтому при известном DPS сравниваем по нему.
+    const mine = dps && bowDps(cmp.worn);
+    if (mine) {
+      const gain = dps / mine - 1;
+      compare.verdict = gain >= 0.03 ? "better" : gain <= -0.03 ? "worse" : "same";
+      compare.text = `${gain >= 0.03 ? "Лучше надетого" : gain <= -0.03 ? "Хуже надетого" : "Примерно как надетый"}: DPS ${dps} против ${mine}`;
+    } else if (dps) {
+      compare.unsure = "сначала нажми клавишу на своём луке, чтобы сравнить DPS";
+      compare.verdict = "same";
+      compare.text = `По статам ${r.score} против ${cmp.before}`;
+    }
   }
   return {
-    name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, need, notes, stats, compare,
+    name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, dpsValue: dps, need, notes, stats, compare,
     score: unique ? null : r.score,
     grade: unique ? "unknown" : r.grade,
     label: unique ? "Уникальная" : ITEM_LABEL[r.grade],
