@@ -35,9 +35,13 @@ const STAT_ICONS = [
 ];
 const statIcon = (ref) => (STAT_ICONS.find(([re]) => re.test(ref || "")) || [0, "other"])[1];
 
+// Главный вывод всегда один. Есть совет по вещи, значит крупно он, а качество статов поясняет его мелко.
+const STATS_WORD = { trash: "говно", mid: "средние", good: "хорошие", top: "отличные" };
 function verdict(r, ...extra) {
-  return el("div", `verdict ${r.grade}`, null, el("span", "medal", null, icon(r.slot)),
-    el("div", "", null, el("b", "", r.label), ...(r.grade === "unknown" ? [] : [pips(r.grade)]), ...extra));
+  const a = r.advice, known = r.grade !== "unknown";
+  const under = !known ? [] : a ? [el("div", `own ${r.grade}`, `Статы ${STATS_WORD[r.grade]}`, pips(r.grade))] : [pips(r.grade)];
+  return el("div", `verdict ${a ? a.tone : r.grade}`, null, el("span", "medal", null, icon(r.slot)),
+    el("div", "", null, el("b", "", a ? a.label : r.label), ...(a?.why ? [el("span", "why-not", a.why)] : []), ...under, ...extra));
 }
 // Слово справа отвечает, хорош ли стат. Под текстом видно почему: как выпал, нужен ли, что меняется.
 function statList(stats) {

@@ -1,13 +1,10 @@
 "use strict";
 const card = document.getElementById("card");
 
-function compareBlock(c = {}, advice) {
+function compareBlock(c = {}) {
   const box = el("div", `cmp ${c.verdict || ""}`);
-  // «Лучше надетой» и так написано строкой ниже.
-  const repeat = c.text && /^(лучше надетой|хуже надетой|примерно как надетая)$/.test(advice?.why);
-  if (advice) box.append(el("div", `advice ${advice.tone}`, null, el("b", "", advice.label), el("span", "", repeat ? "" : advice.why)));
   if (c.other) box.append(el("div", "which", `Вместо «${c.name}»`));
-  if (c.text) box.append(el("b", "", c.text));
+  if (c.text && !(c.other && c.text.startsWith("Надето"))) box.append(el("b", "", c.text));
   if (c.resists?.length) {
     box.append(el("div", "change", null, ...c.resists.map((x) => el("span", `${x.key} ${x.to > x.from ? "up" : "down"}`, null,
       icon(x.key), el("s", "", `${x.from}%`), "→", el("strong", "", `${x.to}%`)))));
@@ -28,8 +25,8 @@ function draw(r) {
   const brief = r.brief && !r.worn;
   card.append(verdict(r));
   if (r.worn) card.append(el("div", "onme", null, el("b", "", r.worn === "new" ? `Запомнил: она на тебе${r.instead ? ` вместо «${r.instead}»` : ""}` : "Она уже отмечена надетой"), el("span", "", "Отменить можно в окне «Мой персонаж»")));
-  if (r.need && !r.worn) card.append(el("div", "need", null, icon("lock"), el("span", "", r.need)));
-  if (!r.worn && (r.compare || r.advice)) card.append(compareBlock({ ...r.compare, brief }, r.advice));
+  if (r.need && !r.worn && r.advice?.why !== r.need.toLowerCase()) card.append(el("div", "need", null, icon("lock"), el("span", "", r.need)));
+  if (!r.worn && r.compare) card.append(compareBlock({ ...r.compare, brief }));
   if (!r.worn && r.compare?.other) card.append(compareBlock({ ...r.compare.other, other: true, brief }));
   card.append(brief ? statStrip(r.stats) : statList(r.stats));
   if (brief) return card.append(foot(r, true));

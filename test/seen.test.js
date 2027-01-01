@@ -29,7 +29,8 @@ test("надетую вещь в список не берём", () => {
 });
 test("луки сравниваем по DPS, без своего DPS не советуем", () => {
   const seen = all(bow("Weak", 50), bow("Strong", 150));
-  assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, b.worn)), { Strong: "Реши сам", Weak: "Реши сам" });
+  const bare = b.worn.map((w) => (w.slot === "bow" ? { ...w, props: {} } : w));
+  assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, bare)), { Strong: "Пока не сравнить", Weak: "Пока не сравнить" });
   const worn = b.worn.map((w) => (w.slot === "bow" ? { ...w, props: { ...w.props, phys: 50, ele: 0, aps: 1.2 } } : w));
   assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, worn)), { Strong: "Надень", Weak: "Не нужна" });
 });

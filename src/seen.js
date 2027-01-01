@@ -5,7 +5,7 @@ const { judge, sameItem } = require("./judge");
 const { STAGES, ready } = require("./build");
 
 const LIMIT = 200;
-const TONE = { "Надень": "top", "Лучшая": "good", "Норм": "mid", "Придержи": "mid", "На потом": "good", "Реши сам": "unknown", "Не нужна": "trash" };
+const TONE = { "Надень": "top", "Лучшая": "good", "Норм": "mid", "Придержи": "mid", "На потом": "good", "Реши сам": "unknown", "Пока не сравнить": "unknown", "Не нужна": "trash" };
 
 // Редкую вещь узнаём по имени: после перековки это она же, старая запись не нужна.
 const again = (a, b) => (a.rarity === "rare" && b.rarity === "rare" ? a.slot === b.slot && a.name === b.name && a.base === b.base : sameItem(a, b));
@@ -24,7 +24,8 @@ function clean(raw) {
 function advise(x, best, full) {
   const { r } = x, verdict = r.compare?.verdict;
   const behind = best && best !== x && best.value >= x.value ? `есть лучше: ${best.item.name}` : "";
-  if (r.score == null || r.compare?.unsure) return ["Реши сам", r.compare?.unsure || "уникальную вещь по баллам не сравнить"];
+  if (r.compare?.unsure) return ["Пока не сравнить", r.compare.unsure];
+  if (r.score == null) return ["Реши сам", "уникальную вещь по баллам не сравнить"];
   if (verdict === "worse") return ["Не нужна", "хуже надетой"];
   if (verdict === "same") return behind ? ["Не нужна", behind] : ["Норм", "примерно как надетая"];
   if (r.need) return behind ? ["Не нужна", behind] : ["Придержи", r.need.toLowerCase()];
@@ -67,7 +68,8 @@ function rank(seen, profile, worn, full = false) {
     return list.map((x) => {
       let [advice, why] = advise(x, best, full);
       if (x.id === keep && ["Не нужна", "Норм"].includes(advice)) [advice, why] = ["На потом", `пригодится: ${STAGES.farmer.name.toLowerCase()}`];
-      const order = advice === "Реши сам" ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
+      why = why.replace("F5", profile.wearKey || "F5");
+      const order = ["Реши сам", "Пока не сравнить"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
       return { ...x.r, id: x.id, advice: { label: advice, why, tone: TONE[advice] }, order };
     }).sort((a, b) => a.order - b.order);
   });

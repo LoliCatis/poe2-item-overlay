@@ -143,7 +143,7 @@ function words(item, w, score, before, unique) {
     return { verdict: gain >= 0.03 ? "better" : gain <= -0.03 ? "worse" : "same",
       text: `${gain >= 0.03 ? "Лучше надетого" : gain <= -0.03 ? "Хуже надетого" : "Примерно как надетый"}: DPS ${dps} против ${mine}` };
   }
-  if (dps) return { verdict: "same", text: `По статам ${score} против ${before}`, unsure: "сначала отметь свой лук надетым, чтобы сравнить DPS" };
+  if (dps) return { verdict: "same", text: `По статам ${score} против ${before}`, unsure: "наведи на свой лук и нажми F5, тогда сравню урон" };
   const d = score - before;
   return { verdict: d >= 3 ? "better" : d <= -3 ? "worse" : "same",
     text: `${d >= 8 ? "Лучше надетой" : d >= 3 ? "Немного лучше надетой" : d <= -8 ? "Хуже надетой" : d <= -3 ? "Немного хуже надетой" : "Примерно как надетая"}: ${score} против ${before}` };

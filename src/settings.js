@@ -75,8 +75,7 @@ function drawItem(c) {
   rows.splice(at, 0, ...worn);
 
   const extra = [];
-  if (cand || !w) extra.push(el("span", "first", `${open.advice.label}: ${open.advice.why}`));
-  else if (w === c.worn[0] && w.score != null && c.worn.length > 2) extra.push(el("span", "first", "Слабее всего, меняй в первую очередь"));
+  if (!cand && w && w === c.worn[0] && w.score != null && c.worn.length > 2) extra.push(el("span", "first", "Слабее всего, меняй в первую очередь"));
   const parts = [];
   if (seen.length) {
     const title = el("div", "title", null, el("h2", "", PLACES[slot]));

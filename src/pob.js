@@ -3,7 +3,10 @@
 // Формат сверен с настоящим файлом PoB, см. test/pob-sample.xml.
 const fs = require("fs");
 const path = require("path");
+const BOWS = require("./data/bows.json");
 const { matchLine, slotOf, RARITY } = require("./item");
+
+const BOW_NAMES = Object.keys(BOWS).sort((a, b) => b.length - a.length);
 
 const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 const decode = (s) => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, d, h, n) =>
@@ -18,6 +21,19 @@ function plainLine(raw) {
     const v = +a + range * (+b - +a);
     return String(/\./.test(a + b) ? Math.round(v * 100) / 100 : Math.round(v));
   }).trim();
+}
+
+// Урона лука в файле нет, считаем его так же, как сам PoB: основа, свойства лука и качество.
+function bowProps(base, mods, quality) {
+  const b = BOWS[base];
+  if (!b) return {};
+  const sum = (ref, i) => mods.filter((m) => m.ref === ref).reduce((n, m) => n + (i == null ? m.value : m.values[i] ?? m.value), 0);
+  const pair = (kind, [lo, hi] = [0, 0], scale = 1) => (Math.round((lo + sum(`Adds # to # ${kind} Damage`, 0)) * scale) + Math.round((hi + sum(`Adds # to # ${kind} Damage`, 1)) * scale)) / 2;
+  return {
+    phys: pair("Physical", b.phys, (1 + sum("#% increased Physical Damage") / 100) * (1 + quality / 100)),
+    ele: ["Fire", "Cold", "Lightning"].reduce((n, kind) => n + pair(kind), 0) + b.ele.reduce((n, [lo, hi]) => n + (lo + hi) / 2, 0),
+    aps: Math.round(b.aps * (1 + sum("#% increased Attack Speed") / 100) * 100) / 100,
+  };
 }
 
 function parsePobItem(text) {
@@ -35,11 +51,13 @@ function parsePobItem(text) {
     props: {}, requires: {}, mods: [], unknown: [], unidentified: false,
   };
   const KEYS = { Armour: "armour", Evasion: "evasion", "Energy Shield": "es", "Item Level": "ilvl" };
+  let quality = 0;
   let inMods = false;
   for (; i < lines.length; i++) {
     if (!inMods) {
       const m = lines[i].match(/^([\w ]+): (.*)$/);
       if (m && KEYS[m[1]]) item.props[KEYS[m[1]]] = parseFloat(m[2]);
+      if (m && m[1] === "Quality") quality = parseFloat(m[2]) || 0;
       if (/^Implicits: \d/.test(lines[i])) inMods = true;
       continue;
     }
@@ -49,6 +67,8 @@ function parsePobItem(text) {
     if (hit) item.mods.push(hit);
     else if (/\d/.test(line)) item.unknown.push(line);
   }
+  // Основу ищем и внутри имени: у волшебных вещей она там.
+  if (item.slot === "bow") Object.assign(item.props, bowProps(BOW_NAMES.find((b) => base.includes(b)), item.mods, quality));
   return item;
 }
 

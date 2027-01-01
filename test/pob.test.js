@@ -81,3 +81,10 @@ test("одна вещь с английским и русским именем �
   assert.ok(!sameItem(ru, en(14)));
   assert.ok(!sameItem(en(12), { ...en(12), name: "Other Grip" }), "на одном языке разные имена значат разные вещи");
 });
+test("урон лука из билда считаем сами, он сходится с тем, что пишет игра", () => {
+  const { parsePobItem } = require("../src/pob");
+  const { parseItem } = require("../src/item");
+  const game = parseItem(fs.readFileSync(path.join(__dirname, "bow-ru.txt"), "utf8")).props;
+  const mine = parsePobItem("Rarity: RARE\nX\nDouble Limb Bow\nItem Level: 65\nQuality: 20\nImplicits: 1\n{rune}Adds 2 to 60 Lightning Damage\n42% increased Physical Damage\nAdds 25 to 39 Cold Damage\nAdds 3 to 71 Lightning Damage").props;
+  assert.deepEqual([mine.phys, mine.ele, mine.aps], [game.phys, game.ele, game.aps]);
+});
