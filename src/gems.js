@@ -4,6 +4,7 @@
 const NAMES = require("./data/gems.json"), TEXTS = require("./data/supports.json");
 
 const SHOW = 3, WORTH = 3; // меньше трёх процентов прибавки камень менять незачем
+const FEW = 10; // ради такой прибавки не рискуем тем, что усиливает главное умение
 const SEEN = 0.5; // польза меньше этой в расчёте не видна
 const name = (en) => NAMES[en] || en;
 const text = (s) => TEXTS[s.name] || s.text || "";
@@ -15,6 +16,10 @@ const SOMETIMES = /\b(only|every third|consum\w*|over time|recently|if|when|afte
 const AILMENTS = [["ShockChance", "шок", /shock/i], ["IgniteChance", "поджог", /ignit/i], ["FreezeBuildupAvg", "заморозку", /fr(ee|o)z/i], ["PoisonChance", "отравление", /poison/i], ["BleedChance", "кровотечение", /bleed/i]];
 const gone = (now, was) => AILMENTS.filter(([key]) => was[key] > 0 && !(now[key] > 0));
 // Кому нужно состояние, которое умение перестанет накладывать: об этом говорит описание поддержки или другого умения.
+// Кому нужна электризация: её главному умению часто дают чужие метки и стрелы, поэтому запрет смотрим отдельно от чисел.
+const SHOCKED = /\b(is|are) electrocuted|electrocuted (enem|target)|when .*electrocut/i;
+// С такой поддержкой стрелять подряд нельзя, а расчёт считает, что можно.
+const LIMITED = /can only be used|cannot be used (until|unless)/i;
 const needs = (x, lost) => lost.some((a) => a[2].test(x.text || ""));
 function price(now, was) {
   const out = [], less = (key, by = 3) => was[key] > 0 && ratio(now[key] || 0, was[key]) <= -by, n = (v) => String(Math.round(v * 10) / 10).replace(".", ",");
@@ -58,8 +63,15 @@ function option(t, g, held, raw) {
   const costs = price(t, g.base);
   if (broken.length) costs.push(`без этого перестанет работать ${broken.map((h) => `«${h.name}»`).join(", ")}`);
   if (starved.length) costs.push(`${starved.map((n) => `«${n}»`).join(", ")}: это умение больше не поможет ${starved.length > 1 ? "им" : "ему"} срабатывать`);
-  const when = !!t.odd || SOMETIMES.test(t.text || "");
-  return { name: name(t.name), family: t.family || t.name, tier: t.tier, instead: old.name, all, hit, gain: Math.min(all, hit), sure, costs, when, unseen, best: old.best, lack,
+  const numb = t.numb && !g.supports.find((s) => s.at === t.at).numb ? (raw.skills || []).filter((s) => s.name !== g.name && (s.text || "").split(". ").some((x) => SHOCKED.test(x) && !/remov/i.test(x))) : [];
+  let risk = 0;
+  for (const s of numb) {
+    const helps = raw.groups.find((x) => x.name === s.name)?.helps || 0;
+    risk = Math.max(risk, helps);
+    costs.push(`умение больше не электризует, и «${name(s.name)}» сработает реже${helps >= 1 ? `, а она даёт главному умению до ${Math.round(helps)}% урона` : ""}`);
+  }
+  const limited = LIMITED.test(t.text || ""), when = !!t.odd || SOMETIMES.test(t.text || "");
+  return { name: name(t.name), family: t.family || t.name, tier: t.tier, instead: old.name, all, hit, gain: Math.min(all, hit), sure, costs, when, unseen, risk, limited, best: old.best, lack,
     clean: !costs.length && !when && !unseen.length && sure >= WORTH, broken: broken.map((h) => ({ name: h.name, best: h.best })), text: text(t) };
 }
 // «Не хочу терять» из настроек: размен, который это отнимает, не показываем вовсе.
@@ -77,11 +89,11 @@ function adviseGems(raw, keep = []) {
   const groups = raw.groups.map((g) => {
     const held = g.supports.map((s) => current(s, g.base)), options = [], blind = [];
     // Сначала замены без потерь, потом те, о которых расчёт знает больше: условие он не учёл. Поддержка по условию работает не всегда, поэтому берём середину между худшим и лучшим. Ломающие соседнюю поддержку всегда в конце.
-    const rank = (o) => (o.clean ? 1e3 : 0) - (o.broken.length ? 1e3 : 0) + (o.sure + o.gain) / 2 - o.costs.length * 3 - (o.when ? 30 : 0);
-    const all = g.tries.filter((t) => !robs(t, g.base, keep)).map((t) => option(t, g, held, raw)).filter((o) => !o.lack.length && o.gain >= WORTH && o.sure >= 1).sort((a, b) => rank(b) - rank(a) || b.gain - a.gain);
-    for (const o of all) if (!o.unseen.length && options.length < SHOW && !options.some((x) => x.family === o.family)) options.push(o);
-    // Пользы заменяемой поддержки расчёт не видит: сравнить нечего, поэтому это не совет, а справка. По одной на место.
-    for (const o of all) if (o.unseen.length && !o.broken.length && !blind.some((x) => x.instead === o.instead || x.family === o.family) && !options.some((x) => x.family === o.family)) blind.push(o);
+    const rank = (o) => (o.clean ? 1e3 : 0) - (o.broken.length || o.risk ? 1e3 : 0) + (o.sure + o.gain) / 2 - o.costs.length * 3 - (o.when ? 30 : 0);
+    const all = g.tries.filter((t) => !robs(t, g.base, keep)).map((t) => option(t, g, held, raw)).filter((o) => !o.lack.length && o.gain >= WORTH && o.sure >= 1 && !(o.risk && o.gain < FEW)).sort((a, b) => rank(b) - rank(a) || b.gain - a.gain);
+    for (const o of all) if (!o.unseen.length && !o.limited && options.length < SHOW && !options.some((x) => x.family === o.family)) options.push(o);
+    // Пользы заменяемой поддержки расчёт не видит или новой не даёт стрелять подряд: сравнить нечего, поэтому это не совет, а справка. По одной на место.
+    for (const o of all) if (!!o.unseen.length !== o.limited && !o.broken.length && !o.risk && !blind.some((x) => x.instead === o.instead || x.family === o.family) && !options.some((x) => x.family === o.family)) blind.push(o);
     return { name: name(g.name), main: !!g.main, level: g.level, shown: g.shown, judged: !!g.judged, held, options, blind, verdict: verdict(g, options, blind) };
   });
   return { groups: groups.sort((a, b) => b.main - a.main || b.judged - a.judged) };

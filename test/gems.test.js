@@ -71,6 +71,21 @@ test("замена убирает шок, а он нужен вестнику: �
   assert.match(of(raw).options[0].costs.join(), /«Вестник грома»: это умение больше не поможет ему срабатывать/);
   assert.doesNotMatch(of(raw).options[0].costs.join(), /Вихрь/);
 });
+test("замена отключает электризацию, а она нужна метке главного умения", () => {
+  const mark = { name: "Voltaic Mark", text: "When the Marked target is Electrocuted, the Mark Activates.", helps: 46 }, go = (k) => {
+    const raw = group([held(2, "Rapid Attacks II", 1.12)], [swap(2, "Elemental Focus", k, { numb: true })], {}, {}, [mark]);
+    raw.groups.push({ ...mark, level: 13, shown: 13, base: { ...base, all: 0, hit: 0 }, supports: [], tries: [] });
+    return of(raw);
+  };
+  assert.match(go(1.24).options[0].costs.join(), /больше не электризует, и «Громовая метка» сработает реже, а она даёт главному умению до 46% урона/);
+  assert.equal(go(1.03).options.length, 0);
+});
+test("поддержка, с которой нельзя стрелять подряд, в советы не идёт", () => {
+  const g = of(group([held(2, "Rapid Attacks II", 1.12)], [swap(2, "Hit and Run", 1.4, { text: "Supported Skills can only be used after you have moved a certain distance." })]));
+  assert.equal(g.options.length, 0);
+  assert.ok(g.blind[0].limited);
+  assert.notEqual(g.verdict.tone, "go");
+});
 test("одно семейство показываем один раз, по двум числам урона берём меньшую прибавку", () => {
   const g = of(group([held(2, "Rapid Attacks II", 1.12)], [swap(2, "Ambrosia I", 1.1, { family: "A" }), swap(2, "Ambrosia II", 1.2, { family: "A", hit: 315 })]));
   assert.deepEqual(g.options.map((o) => [o.name, Math.round(o.gain)]), [["Амброзия I", 10]]);

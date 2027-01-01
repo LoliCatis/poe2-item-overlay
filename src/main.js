@@ -667,8 +667,8 @@ async function selfTest() {
     exact.askGems();
     while (!exact.gems() && Date.now() - from < 120e3) await sleep(50);
     const gems = adviseGems(exact.gems(), []);
-    console.log("GEMS", JSON.stringify(gems?.error || gems?.groups.map((g) => [g.name, g.held.length, g.options.length])));
-    if (!gems?.groups?.some((g) => g.held[0]?.all > 0 && g.options.length)) throw new Error("Поддержки не посчитаны");
+    console.log("GEMS", JSON.stringify(gems?.error || gems?.groups.map((g) => [g.name, g.held.length, g.options.length, g.blind.length])));
+    if (!gems?.groups?.some((g) => g.held[0]?.all > 0 && g.options.length + g.blind.length)) throw new Error("Поддержки не посчитаны");
     // В примере у метки столько же поддержек, сколько у выстрела, и стоит она первой: главным всё равно должно быть умение с уроном.
     if (exact.state().skill !== "Bow Shot") throw new Error(`Главным выбрано умение без урона: ${exact.state().skill}`);
     // Требования растут от поддержек по цветам: в примере их две.

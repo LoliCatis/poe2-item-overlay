@@ -558,8 +558,9 @@ local function supportOf(gem)
 	return e and e.support and e or nil
 end
 -- От чего зависит польза поддержки: условия, которые движок знает, и свойства, которых он не знает.
+-- numb: с этой поддержкой умение не может электризовать. Само накопление движок для него часто не видит, поэтому смотрим на запрет.
 local function terms(e)
-	local when, odd = {}, false
+	local when, odd, numb = {}, false, nil
 	for _, set in ipairs(e.statSets or {}) do
 		local names = {}
 		for _, s in ipairs(set.constantStats or {}) do names[#names + 1] = s[1] end
@@ -568,6 +569,7 @@ local function terms(e)
 			local map = set.statMap and set.statMap[name] or build.data.skillStatMap[name]
 			if not map then odd = true end
 			for _, m in ipairs(map or {}) do
+				if m.name == "CannotElectrocute" then numb = true end
 				for _, tag in ipairs(m) do
 					if type(tag) == "table" and tag.type == "Condition" and tag.var and not tag.neg then when[tag.var] = true end
 					if type(tag) == "table" and (tag.type == "Multiplier" or tag.type == "StatThreshold" or tag.type == "ActorCondition") then odd = true end
@@ -575,7 +577,7 @@ local function terms(e)
 			end
 		end
 	end
-	return when, odd
+	return when, odd, numb
 end
 -- Каждая поддержка просит по пять единиц характеристики своего цвета. При примерке движок этого не пересчитывает.
 local function colourOf(e) return not e.hidden and ({ "Str", "Dex", "Int" })[e.color] or nil end
@@ -648,8 +650,8 @@ function commands.gems()
 				local g = { group = i, name = active.nameSpec, level = active.level, shown = active.displayEffect and active.displayEffect.level or active.level, base = base, supports = {}, tries = {}, text = active.gemData.grantedEffect.description, herald = active.gemData.grantedEffect.skillTypes[SkillType.Herald] and true or nil, attack = active.gemData.Tier == 0 and active.gemData.reqStr + active.gemData.reqDex + active.gemData.reqInt == 0 or nil }
 				for k, n in ipairs(supports) do
 					local gem = group.gemList[n]
-					local when, odd = terms(gem.gemData.grantedEffect)
-					local s = { at = n, colour = colourOf(gem.gemData.grantedEffect), name = gem.nameSpec, tier = gem.gemData.Tier, lineage = gem.gemData.grantedEffect.isLineage and true or nil, text = gem.gemData.grantedEffect.description, odd = odd or nil }
+					local when, odd, numb = terms(gem.gemData.grantedEffect)
+					local s = { at = n, colour = colourOf(gem.gemData.grantedEffect), name = gem.nameSpec, tier = gem.gemData.Tier, lineage = gem.gemData.grantedEffect.isLineage and true or nil, text = gem.gemData.grantedEffect.description, odd = odd or nil, numb = numb }
 					s.without = without(gem, both)
 					if next(when) and base.all > 0 then
 						s.best = supposing(when, function()
@@ -715,8 +717,8 @@ function commands.supports(q)
 				gem.gemData, gem.displayEffect, gem.level = was, shown, level
 				if not ok then error(r, 0) end
 				if not q.quick then
-					local when, odd = terms(e)
-					r.colour, r.name, r.tier, r.text, r.family, r.odd = colourOf(e), d.name, d.Tier, e.description, type(e.gemFamily) == "table" and e.gemFamily[1] or nil, odd or next(when) ~= nil or nil
+					local when, odd, numb = terms(e)
+					r.colour, r.name, r.tier, r.text, r.family, r.numb, r.odd = colourOf(e), d.name, d.Tier, e.description, type(e.gemFamily) == "table" and e.gemFamily[1] or nil, numb, odd or next(when) ~= nil or nil
 				end
 				out[i] = r
 			end

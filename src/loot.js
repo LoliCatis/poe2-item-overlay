@@ -2,7 +2,8 @@
 // Валюта, усилители, предзнаменования, камни умений и путевые камни. Только подсказка: эти вещи не надевают и в историю не пишут.
 // Цен здесь нет: в файлах игры их не бывает, а выдумывать нельзя.
 const DATA = require("./data/loot.json"), GEMS = require("./data/gems.json"), SUPPORTS = require("./data/supports.json");
-const { options } = require("./potential");
+const { options, potential } = require("./potential");
+const { judge } = require("./judge");
 const { plural } = require("./words");
 
 const BY_NAME = new Map();
@@ -29,7 +30,7 @@ function readLoot(text) {
 // --- Путевой камень ---
 const NAME = { fire: "огонь", cold: "холод", lightning: "молния" };
 const low = (r) => Object.keys(NAME).sort((a, b) => r[a] - r[b])[0];
-const against = (key, name) => (r) => (r[key] >= 75 ? ["good", `${name} у тебя ${r[key]}%, выдержишь`] : [r[key] < 50 ? "trash" : "mid", `${name} у тебя всего ${r[key]}%`]);
+const against = (key, name) => (r) => (r[key] >= 75 ? ["good", `${name} у тебя ${r[key]}%, сопротивление на пределе`] : [r[key] < 50 ? "trash" : "mid", `${name} у тебя всего ${r[key]}%`]);
 const weakest = (what) => (r) => [r[low(r)] < 75 ? "trash" : "mid", `${what}, а ${NAME[low(r)]} у тебя ${r[low(r)]}%`];
 const say = (grade, text) => () => [grade, text];
 // trash: опасно, mid: учти, good: не страшно. Числа персонажа берём, где они есть, остальное правила самой игры.
@@ -46,6 +47,7 @@ const RULES = {
   MonsterEnergyShield: say("good", "дольше убивать"), MonsterStunAilmentThreshold: say("good", "труднее оглушить и заморозить"), MonsterArmourBreak: say("good", "важно только с бронёй"), MonsterAccuracy: say("mid", "уклонение спасает реже"),
   MonstersBaseSelfCriticalMultiplier: say("good", "криты слабее"), MonstersCurseEffectOnSelf: say("good", "проклятия слабее"), Effectiveness: say("mid", "монстры сильнее, но и награда больше"),
 };
+const HARD = ["MonsterDamageIncrease", "MonsterSpeedIncrease", "MonsterCritIncrease", "PlayerRecoveryRate", "Effectiveness"];
 const MARK = { trash: "Опасно", mid: "Учти", good: "Не страшно" }, ORDER = ["trash", "mid", "good", "unknown"];
 // Строки, которые свойствами не бывают: пояснения, уровень, подсказка игры.
 const NOT_MOD = /^(?:[-{(]|$|(?:Item Level|Уровень предмета|Requires|Требуется)|Can be used|Travel to|Можно использовать|Используйте|Путь|Corrupted$|Осквернено$|Unidentified|Неопознано)|: /i;
@@ -67,11 +69,13 @@ function judgeMap(map, { resists, level }) {
   }
   for (const text of strange) stats.push({ text, grade: "unknown", label: "Не распознал", weight: 0 });
   stats.sort((a, b) => ORDER.indexOf(a.grade) - ORDER.indexOf(b.grade));
-  const bad = stats.filter((s) => s.grade === "trash"), area = map.tier && 64 + map.tier, ahead = area && level && area - level;
+  // По одному эти свойства терпимы, а вместе складываются.
+  const bad = stats.filter((s) => s.grade === "trash"), some = stats.filter((s) => s.grade === "mid").length, hard = stats.filter((s) => HARD.includes(s.ref)).length, area = map.tier && 64 + map.tier, ahead = area && level && area - level;
   const facts = [ahead >= 3 && `Монстры ${area} уровня, это на ${ahead} выше твоего.`, !stats.length && !reward && "Свойств нет: идти безопаснее, но и добычи меньше.",
     stats.length && "Сужу по сопротивлениям после кампании. Хватит ли урона и насколько трудна сама карта, не считаю."].filter(Boolean);
   const advice = bad.length > 1 ? { label: "Опасно", tone: "trash", why: `для тебя опасны ${plural(bad.length, "свойство", "свойства", "свойств")}` }
-    : bad.length ? { label: "Осторожно", tone: "mid", why: bad[0].use } : strange.length ? { label: "Не уверен", tone: "unknown", why: "понял не все свойства, прочитай их сам" }
+    : hard > 2 ? { label: "Опасно", tone: "trash", why: `${plural(hard, "тяжёлое свойство", "тяжёлых свойства", "тяжёлых свойств")} сразу, вместе они складываются` }
+    : bad.length ? { label: "Осторожно", tone: "mid", why: bad[0].use } : some > 1 ? { label: "Осторожно", tone: "mid", why: `${plural(some, "неприятное свойство", "неприятных свойства", "неприятных свойств")} сразу, вместе они складываются` } : strange.length ? { label: "Не уверен", tone: "unknown", why: "понял не все свойства, прочитай их сам" }
       : ahead >= 3 ? { label: "Осторожно", tone: "mid", why: "монстры заметно выше уровнем" } : { label: "Можно идти", tone: "good", why: "опасного для тебя в свойствах нет" };
   return { ...base, advice, stats, facts };
 }
@@ -79,11 +83,16 @@ function judgeMap(map, { resists, level }) {
 // --- Валюта ---
 // Куда потратить: смотрим только на надетое, о котором знаем, сколько в нём свободных мест.
 function spend(en, worn, profile) {
-  const rows = [], o = (w) => options(w, profile), places = (f) => [f.prefix && plural(f.prefix, "префикс", "префикса", "префиксов"), f.suffix && plural(f.suffix, "суффикс", "суффикса", "суффиксов")].filter(Boolean).join(" и ");
-  const orb = (ru, hint) => {
-    for (const w of worn) { const x = o(w); if (x?.orb === ru && x.adds.length) rows.push({ name: w.name, why: `свободно: ${places(x.free)}. Тебе полезны ${x.adds.length} из ${x.possible} возможных свойств` }); }
+  // Слабую вещь сфера не спасёт: годятся те, о которых и карточка сказала бы «Можно улучшить».
+  const fine = (w) => { const r = judge(w, profile, []); if (r.grade === "unknown") unsure.push(w.name); return ["good", "top"].includes(r.grade) && potential(w, r, profile, null)?.label === "Можно улучшить"; };
+  const rows = [], o = (w) => options(w, profile), rare = /^(Greater|Perfect) /.test(en);
+  const unsure = [];
+  let weak = 0;
+  const places = (f) => [f.prefix && plural(f.prefix, "префикс", "префикса", "префиксов"), f.suffix && plural(f.suffix, "суффикс", "суффикса", "суффиксов")].filter(Boolean).join(" и ");
+  const orb = (ru, hint, dear = true) => {
+    for (const w of worn) { const x = o(w); if (!(x?.orb === ru && x.adds.length)) continue; if (dear && !fine(w)) { weak++; continue; } rows.push({ name: w.name, why: `свободно: ${places(x.free)}. Тебе полезны ${x.adds.length} из ${x.possible} возможных свойств` }); }
     const blind = worn.filter((w) => o(w)?.blind).length;
-    return { rows, empty: hint, blind };
+    return { rows, unsure, empty: weak > unsure.length ? "Свободное место есть только на слабых вещах, на них её жалко. Подожди хорошую находку." : unsure.length ? "О вещах со свободным местом твёрдо судить не могу." : hint, blind, rare, dear };
   };
   const quality = (slots, ru) => {
     for (const w of worn) if (slots.includes(w.slot) && !w.corrupted && o(w)?.quality === ru) rows.push({ name: w.name, why: `качество ${w.props.quality || 0}% из 20%` });
@@ -91,7 +100,7 @@ function spend(en, worn, profile) {
   };
   if (/Exalted Orb$/.test(en) && /^(Greater |Perfect )?Exalted/.test(en)) return orb("Сфера возвышения", "Среди надетого не вижу редкой вещи со свободным местом.");
   if (/^(Greater |Perfect )?Regal Orb$/.test(en)) return orb("Сфера царей", "Она делает волшебную вещь редкой, а таких с двумя свойствами на тебе не вижу.");
-  if (/^(Greater |Perfect )?Orb of Augmentation$/.test(en)) return orb("Сфера усиления", "Нужна волшебная вещь с одним свойством, на тебе таких не вижу.");
+  if (/^(Greater |Perfect )?Orb of Augmentation$/.test(en)) return orb("Сфера усиления", "Нужна волшебная вещь с одним свойством, на тебе таких не вижу.", false);
   if (en === "Blacksmith's Whetstone") return quality(["bow"], "Точильный камень");
   if (en === "Armourer's Scrap") return quality(["body_armour", "helmet", "gloves", "boots"], "Деталь доспеха");
   return null;
@@ -104,20 +113,25 @@ const TIPS = [
   [/^Divine Orb$/, "Придержи", "mid", "Меняет числа в пределах тех же свойств. Имеет смысл на вещи, которую будешь носить долго."],
   [/^Orb of Alchemy$/, "Для находок", "good", "Сделает редкой хорошую основу: обычную или волшебную. На редкой вещи не сработает."],
   [/^(Greater |Perfect )?Orb of Transmutation$/, "Для находок", "good", "Начни с обычной вещи на хорошей основе, дальше сфера усиления и сфера царей."],
-  [/Jeweller's Orb$/, "Для камня умения", "good", "Новое гнездо даёт ещё одну поддержку. Сначала главное умение, если гнёзд у него меньше."],
+  [/^Непредсказуемым образом/, "Осторожно", "mid", "Работает на осквернённом и может как добавить, так и отнять."],
+  [/^Lesser Jeweller's Orb$/, "Для камня умения", "good", "Делает ровно 3 гнезда. Нужна, только если у камня их меньше."],
+  [/^Greater Jeweller's Orb$/, "Для камня умения", "good", "Делает ровно 4 гнезда. Нужна, только если у камня их меньше. Сначала главное умение."],
+  [/^Perfect Jeweller's Orb$/, "Придержи", "mid", "Делает ровно 5 гнёзд. Оставь для камня, который не будешь менять."],
   [/^Artificer's Orb$/, "Для снаряжения", "good", "Добавит гнездо под руну. Сначала вещь, которую не собираешься скоро менять."],
   [/^Gemcutter's Prism$/, "Для камня умения", "good", "Сначала камень главного умения."],
-  [/^(?!Perfect).*Essence of/, "Для находок", "good", "Нужна волшебная вещь: она станет редкой и точно получит свойство этой сущности."],
-  [/^Perfect Essence of/, "Осторожно", "mid", "На редкой вещи добавит нужное свойство, но уберёт случайное другое."],
+  [/^Улучшает волшебный предмет до редкого, добавляя гарантированное/, "Для находок", "good", "Нужна волшебная вещь: она станет редкой и точно получит свойство этой сущности."],
+  [/^Удаляет случайное свойство и усиливает редк/, "Осторожно", "mid", "Для редкой вещи: добавит известное свойство, но уберёт случайное другое, хорошее тоже может."],
   [/^Scroll of Wisdom$/, "Опознаёт", "good", "Опознавай редкие вещи на хорошей основе, затем F4."],
 ];
 function judgeCurrency(t, { worn, profile }) {
-  const s = spend(t.en, worn, profile), tip = TIPS.find(([re]) => re.test(t.en)), base = { name: t.ru, base: t.kind === "omen" ? "Предзнаменование" : "Валюта", icon: "rarity", rarity: "other", stats: [], facts: t.text ? [t.text] : [] };
+  const s = spend(t.en, worn, profile), tip = TIPS.find(([re]) => re.test(t.en) || re.test(t.text)), base = { name: t.ru, base: t.kind === "omen" ? "Предзнаменование" : "Валюта", icon: "rarity", rarity: "other", stats: [], facts: t.text ? [t.text] : [] };
   if (!s) return { ...base, advice: tip ? { label: tip[1], tone: tip[2], why: tip[3] } : { label: "Для справки", tone: "unknown", why: "куда выгоднее потратить, не сужу" } };
   const blind = s.blind ? [`Надетых вещей, о которых не знаю, есть ли свободное место: ${s.blind}. Нажми на них ${profile.hotkey}.`] : [];
+  if (s.unsure?.length) blind.push(`Место есть и на этих вещах, но понял я на них не всё, реши сам: ${s.unsure.map((n) => `«${n}»`).join(", ")}.`);
   if (!s.rows.length) return { ...base, advice: { label: "Придержи", tone: "mid", why: s.empty }, facts: [...base.facts, ...blind] };
   const random = s.sure ? [] : ["Свойство выпадет случайное. На хорошей вещи хуже не станет, но место займёт."];
-  return { ...base, advice: { label: "Есть куда потратить", tone: "good", why: `например, «${s.rows[0].name}»` }, facts: [...base.facts, ...random, ...blind],
+  const dear = !s.dear ? [] : ["Сфера ценная: трать, только если вещь будешь носить долго."];
+  return { ...base, advice: s.dear && s.rare ? { label: "Придержи", tone: "mid", why: `это усиленная сфера, оставь её для лучшей вещи. Из надетого подошла бы «${s.rows[0].name}»` } : { label: "Есть куда потратить", tone: "good", why: `например, «${s.rows[0].name}»` }, facts: [...base.facts, ...dear, ...random, ...blind],
     stats: s.rows.map((r) => ({ text: r.name, ref: "", grade: "good", label: "Подходит", use: r.why, weight: 1, range: "" })) };
 }
 
@@ -146,9 +160,9 @@ function judgeGem(t, { gems }) {
   const held = gems.groups.filter((g) => g.held.some((h) => h.name === ru)), fit = gems.groups.flatMap((g) => g.options.filter((o) => o.name === ru).map((o) => ({ g, o })));
   const mine = held.length ? [`Уже стоит в умениях: ${held.map((g) => g.name).join(", ")}.`] : [];
   const unsure = gems.groups.flatMap((g) => g.blind.filter((o) => o.name === ru).map((o) => ({ g, o })));
-  if (!fit.length && unsure.length) return { ...base, facts: [...base.facts, ...mine], advice: { label: "Сравнить нельзя", tone: "unknown", why: `${unsure[0].g.name}: пользу «${unsure[0].o.instead}», вместо которой она встанет, расчёт не видит` } };
+  if (!fit.length && unsure.length) return { ...base, facts: [...base.facts, ...mine], advice: { label: "Сравнить нельзя", tone: "unknown", why: unsure[0].o.limited ? `${unsure[0].g.name}: с ней нельзя стрелять без остановки, а расчёт этого не учитывает` : `${unsure[0].g.name}: пользу «${unsure[0].o.instead}», вместо которой она встанет, расчёт не видит` } };
   if (!fit.length) return { ...base, facts: [...base.facts, ...mine], advice: { label: held.length ? "Уже используешь" : "Среди лучших нет", tone: held.length ? "good" : "unknown", why: held.length ? "" : "для твоих умений нашлись замены лучше, или её пользу расчёт не видит" } };
-  return { ...base, facts: [...base.facts, ...mine], advice: { label: fit[0].o.clean ? "Можно поставить" : "Размен", tone: fit[0].o.clean ? "good" : "mid", why: `${fit[0].g.name}: вместо «${fit[0].o.instead}» урон +${Math.round(fit[0].o.sure) < Math.round(fit[0].o.gain) ? `${Math.round(fit[0].o.sure)}…` : ""}${Math.round(fit[0].o.gain)}%${fit[0].o.costs.length ? `, но ${fit[0].o.costs[0]}` : ""}` } };
+  return { ...base, facts: [...base.facts, ...mine], advice: { label: fit[0].o.clean ? "Можно поставить" : "Размен", tone: fit[0].o.clean ? "good" : "mid", why: `${fit[0].g.name}: вместо «${fit[0].o.instead}» урон +${Math.round(fit[0].o.sure) < Math.round(fit[0].o.gain) ? `${Math.round(fit[0].o.sure)}…` : ""}${Math.round(fit[0].o.gain)}%${fit[0].o.costs.length ? `, но ${(fit[0].o.risk && fit[0].o.costs.find((c) => /электризует/.test(c))) || fit[0].o.costs[0]}` : ""}` } };
 }
 
 // now: { resists: после кампании, level, worn, profile, gems }
