@@ -347,12 +347,12 @@ function drawRewards(c) {
     el("div", "stack", null,
       plate("Похоже, пропущено", el("p", "", missed.length ? `Этих наград не было у персонажа в файле от ${since}, а их главы уже пройдены. За ними можно вернуться.` : `Все награды пройденных глав получены, так записано в файле от ${since}.`), missed.length ? list(missed) : null),
       told.length ? plate("Отмечено тобой", el("p", "", "Расчёт их уже учитывает. После нового импорта отметка не понадобится."), list(told)) : null,
-      plate("Очки талантов за задания", el("p", "", spent == null ? "Сколько очков за задания потрачено, скажу, когда Path of Building посчитает персонажа." : left ? `Потрачено ${spent} из ${total}. Ещё ${left} либо не получены, либо не вложены: что из двух, по файлу не видно.` : `Потрачены все ${total}.`),
+      plate("Очки талантов за задания", el("p", "", spent == null ? "Сколько очков за задания потрачено, скажу, когда Path of Building посчитает персонажа." : left ? `Потрачено ${spent} из ${total}. Ещё ${left} либо не получены, либо не вложены: что из двух, по файлу не видно.` : `Потрачены все ${total} за кампанию.`),
         left ? el("details", "", null, el("summary", "", "Где их дают, по два за каждое место"), el("ul", "talents rewards", null, ...places.map((p) => el("li", "", null, el("small", "", place(p)))))) : null)),
     el("div", "stack", null,
       ahead.length ? plate("Ещё впереди", list(ahead)) : null,
       plate(`Получено ${got.length + told.length} из ${r.list.length - later.length}`, el("ul", "talents rewards", null, ...got.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", x.bonus)))))),
-      later.length ? plate("После кампании", el("p", "", "Это не пропущено: их дают только экспедиции на картах."), list(later)) : null)));
+      later.length ? plate("После кампании", el("p", "", "Это не пропущено: их дают только экспедиции на картах. Ещё по очку талантов после кампании дают Olroth's Boon и Site of the Chosen."), list(later)) : null)));
 }
 
 // --- Билды ---
