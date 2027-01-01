@@ -79,7 +79,7 @@ test("сопротивление упадёт ниже предела: «Над�
   const ask = (now, profile = P, sure = { level: "high", text: "" }) => seal(["Надень", "урон +4%, живучесть +12%"], { view: { exact: { damage: 4, life: 12, broken: [], was, now: { ...was, ...now } } }, sure, profile }).advice;
   assert.deepEqual(ask({ fire: 62 }), ["Надень с оговоркой", "урон +4%, живучесть +12%, но придётся вернуть огонь: 75 → 62%, после кампании 52%"]);
   assert.match(ask({ fire: 62 }, { ...P, stage: "farmer" })[1], /75 → 62%$/);
-  assert.equal(ask({ fire: 72 })[0], "Надень");
+  assert.equal(ask({ fire: 73 })[0], "Надень");
   assert.equal(ask({ fire: 50 })[0], "Спорная замена");
   assert.deepEqual(ask({ fire: 62 }, P, { level: "medium", text: "" })[0], "Вероятно лучше");
 });

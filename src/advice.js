@@ -120,13 +120,24 @@ const risky = (v, profile) => v.exact.life <= -profile.risk;
 // совет она может только смягчить. old: снимаемая вещь, нужна там, где движок не считал. costs: цена, которую назвал сам вид вещи.
 // Сопротивление стихии упадёт ниже предела, но ещё не до опасного: надевать можно, а вернуть его придётся.
 // После кампании игра снимет ещё часть, поэтому говорим, сколько останется тогда.
+// Запас сверх предела: «97%» молнии это 75 и ещё 22 про запас. Пока замена тратит его, терять нечего, а больше запаса отнимать нельзя.
+// Считаем по сумме без предела на обоих этапах. later: сколько игра снимет после кампании.
+function drains(e, later = 0) {
+  const was = e.was.full || e.was, now = e.now.full || e.now;
+  return Object.keys(ELEMENTS).map((key) => {
+    const cap = e.now.cap?.[key] ?? CAP, short = (n) => Math.max(0, cap - n);
+    // Упавшее с полного предела заметно сразу, а там, где его и не было, мелочь пропускаем.
+    const felt = (at) => was[key] > now[key] && short(now[key] - at) - short(was[key] - at) >= (was[key] - at >= cap ? 3 : 5);
+    return felt(0) || (later && felt(later)) ? { key, cap, now: now[key], later: now[key] - later } : null;
+  }).filter(Boolean);
+}
 function owes(e, profile) {
   if (e?.was?.fire == null) return "";
   const later = STAGES[profile.stage]?.penalty - STAGES.farmer.penalty || 0;
-  const list = Object.keys(ELEMENTS).filter((k) => e.now[k] < CAP && e.was[k] - e.now[k] >= 5);
+  const list = drains(e, later);
   // Хаос игра после кампании не снимает, предела для него не ждём: важно, что от него почти ничего не осталось.
   const chaos = e.was.chaos - e.now.chaos >= 10 && e.now.chaos < CHAOS ? `просядет хаос: ${Math.round(e.was.chaos)} → ${Math.round(e.now.chaos)}%` : "";
-  const back = list.length ? `придётся вернуть ${list.map((k) => `${RETURN[k]}: ${Math.round(e.was[k])} → ${Math.round(e.now[k])}%${later ? `, после кампании ${Math.round(e.now[k] - later)}%` : ""}`).join("; ")}` : "";
+  const back = list.length ? `придётся вернуть ${list.map((x) => `${RETURN[x.key]}: ${[x.now < x.cap && `${Math.round(e.was[x.key])} → ${Math.round(x.now)}%`, later && x.later < x.cap && `после кампании ${Math.round(x.later)}%`].filter(Boolean).join(", ")}`).join("; ")}` : "";
   return [back, chaos].filter(Boolean).join("; ");
 }
 const CHAOS = 30, RETURN = { ...ELEMENTS, lightning: "молнию" };
@@ -149,4 +160,4 @@ function seal([label, why], { view, old, sure, profile }) {
   const firm = debt && label === "Надень" ? "Надень с оговоркой" : label;
   return { advice: [trust.level === "high" ? firm : SOFT[label][trust.level]?.better || "Недостаточно данных", told], sure: trust };
 }
-module.exports = { seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };
+module.exports = { drains, seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };

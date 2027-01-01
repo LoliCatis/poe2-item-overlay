@@ -37,6 +37,7 @@ const PROPS = {
   "Item Level": "ilvl", "Уровень предмета": "ilvl",
 };
 const MARK = /\s*\((implicit|rune|added rune|enchant|crafted|fractured|desecrated)\)$/;
+const RUNE = /\((?:added )?rune\)$/;
 const UNSCALABLE = /\s+—\s+(Unscalable Value|Неизменяемое значение)$/;
 const NUMBER = /[+-]?\d+(?:[.,]\d+)?(?:\(-?\d[^)]*\))?/g;
 // В русских данных у редкости находок два имени: на вещи «#% повышение редкости найденных предметов».
@@ -144,8 +145,10 @@ function parseItem(text) {
     itemClass, rarity, slot,
     name: names[0] || "", base: names.length > 1 ? base : "",
     props: {}, requires: {}, mods: [], unknown: [], unidentified: false,
-    v: 2, // с этой версии запись хранит качество и многострочные свойства
+    v: 3, // со второй версии запись хранит качество и многострочные свойства, с третьей гнёзда и отметку рун
   };
+  // Гнёзда под руны. Строки нет, значит нет и гнёзд: игра пишет её всегда.
+  item.sockets = 0;
   const advanced = /^\{.+\}$/m.test(text);
   let seenLevel = false;
   for (const section of sections) {
@@ -167,6 +170,8 @@ function parseItem(text) {
         };
         continue;
       }
+      const holes = !inMod && line.match(/^(?:Sockets|Гн[её]зда): ([S ]+)$/);
+      if (holes) { item.sockets = holes[1].replace(/ /g, "").length; continue; }
       const prop = !inMod && line.match(/^([^:{]+): (.+)$/);
       if (prop && PROPS[prop[1]]) {
         const key = PROPS[prop[1]];
@@ -192,7 +197,10 @@ function parseItem(text) {
       if (!(inMod || marked || (!advanced && seenLevel))) continue;
       const { hit, used } = takeMod(section, i);
       i += used - 1;
-      if (hit) item.mods.push(tier ? { ...hit, tier } : hit);
+      // От руны это свойство или своё: по рунам видно, сколько гнёзд занято.
+      const rune = RUNE.test(line.replace(UNSCALABLE, ""));
+      if (rune && !hit) item.runeUnknown = true;
+      if (hit) item.mods.push({ ...hit, ...(tier ? { tier } : {}), ...(rune ? { rune } : {}) });
       else if (inMod || marked || /\d/.test(line)) item.unknown.push(line.replace(/(\d)\(-?\d[^)]*\)/g, "$1"));
       else silent.push(line);
     }

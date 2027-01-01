@@ -53,23 +53,27 @@ function parsePobItem(text) {
   const KEYS = { Armour: "armour", Evasion: "evasion", "Energy Shield": "es", "Item Level": "ilvl" };
   let quality = 0;
   let inMods = false;
-  const rows = [];
+  const rows = [], fromRune = [];
   for (; i < lines.length; i++) {
     if (!inMods) {
       const m = lines[i].match(/^([\w ]+): (.*)$/);
       if (m && KEYS[m[1]]) item.props[KEYS[m[1]]] = parseFloat(m[2]);
+      if (m && m[1] === "Sockets") item.sockets = (m[2].match(/S/g) || []).length;
+      if (m && m[1] === "Rune" && m[2] !== "None") (item.runes ||= []).push(m[2]);
       if (m && m[1] === "Quality") quality = parseFloat(m[2]) || 0;
       if (/^Implicits: \d/.test(lines[i])) inMods = true;
       continue;
     }
-    if (!lines[i].includes("{disabled}")) rows.push(plainLine(lines[i]));
+    if (!lines[i].includes("{disabled}")) { rows.push(plainLine(lines[i])); fromRune.push(lines[i].includes("{rune}")); }
   }
   for (let k = 0; k < rows.length; k++) {
     const { hit, used } = takeMod(rows, k);
-    if (hit) item.mods.push(hit);
+    if (hit) item.mods.push(fromRune[k] ? { ...hit, rune: true } : hit);
     else if (/\d/.test(rows[k])) item.unknown.push(rows[k]);
     k += used - 1;
   }
+  // Гнёзда PoB пишет, только когда они есть, а пустые руны не называет.
+  item.sockets ||= 0; item.runes ||= [];
   if (quality) item.props.quality = quality;
   // Основу ищем и внутри имени: у волшебных вещей она там.
   if (item.slot === "bow") Object.assign(item.props, bowProps(BOW_NAMES.find((b) => base.includes(b)), item.mods, quality));

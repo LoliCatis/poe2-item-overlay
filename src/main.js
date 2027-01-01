@@ -5,7 +5,7 @@ const path = require("path");
 const { parseItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
 const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active } = require("./wear");
-const { remember, clean, rank } = require("./seen");
+const { remember, clean, rank, sameBody } = require("./seen");
 const { createExact, findEngine, gain } = require("./exact");
 const { toEnglish, russianName } = require("./english");
 const { isFlask, charmHint } = require("./flasks");
@@ -22,6 +22,7 @@ const { wornView } = require("./worn");
 const { goalOf } = require("./goals");
 const sync = require("./sync");
 const { REWARDS, rewards, cleanTold, forEngine, resistOf } = require("./rewards");
+const runes = require("./runes");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const { FOCUS, COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
@@ -75,6 +76,7 @@ function cleanProfile(raw) {
   out.plain = raw?.plain === true;
   out.pin = cleanPin(raw?.pin);
   out.spot = SPOTS[raw?.spot] && (raw.spot !== "fixed" || out.pin) ? raw.spot : DEFAULT_PROFILE.spot;
+  out.runeTier = runes.TIERS[raw?.runeTier] ? raw.runeTier : "usual";
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
@@ -262,7 +264,7 @@ const known = () => (build ? { unread: build.unread.filter((p) => !marks[p]), ch
 const pending = (item) => { if (isFlask(item.slot)) return false; const s = exact.state(); return s.busy || (s.ready && !exact.get(item)); };
 // Пока движок считает, вывода нет: иначе на миг показался бы один совет, а потом другой.
 function judged(list, p = current()) {
-  return rank(list, p, named(worn()), known(), exact.get, others.of).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
+  return rank(list, p, named(worn()), known(), exact.get, others.of, exact.fit).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
 }
 // Долгий вопрос движку: что даёт персонажу каждое свойство и где слабее всего. Две-три секунды один раз на персонажа.
 // Прошлые ответы держим, пока считаются новые: надел вещь, и польза свойств сильно не поменялась.
@@ -283,6 +285,40 @@ function askSets() {
   // Записи могут пропасть, пока идёт подбор, поэтому вещи берём сейчас.
   const items = new Map(list.map((x) => [x.id, seen.find((s) => s.id === x.id).item]));
   exact.askSets(JSON.stringify([list.map((x) => [x.id, x.place]), skipped, early, keep, hold, pins, risk]), { start: () => search(list, { keep, hold, risk }), item: (id) => items.get(id) }, { skipped, early });
+}
+// --- Руны ---
+// Пустые гнёзда надетого. Запись из игры новее файла: после импорта гнездо могли добавить или занять.
+const looked = (w) => seen.find((s) => s.item.v >= 3 && sameItem(s.item, w))?.item || w;
+const emptyIn = (w) => runes.empty(looked(w));
+// Следующий этап снимет ещё часть сопротивлений, а руну потом не вынуть. После кампании этап один.
+const laterPenalty = () => (STAGES[profile.stage].penalty > STAGES.farmer.penalty ? STAGES.farmer.penalty : null);
+let planned = { pick: "", chain: [] }, plannedFor = ""; // выбранный набор рун и замены поверх него
+function holesNow() {
+  const list = named(worn()).filter((w) => runes.SOCKETED[w.slot]).map((w) => ({ place: w.place, slot: w.slot, name: w.name, empty: emptyIn(w), sockets: looked(w).sockets ?? null }));
+  return { list, holes: Object.fromEntries(list.filter((x) => x.empty > 0).map((x) => [x.place, x.empty])) };
+}
+function askRunes() {
+  if (!exact.settled()) return;
+  const { holes } = holesNow(), { runeTier: tier, focus, min, risk, keep, pins } = profile, whoNow = JSON.stringify([owner, holes, tier]);
+  // Вставил руну или сменил персонажа: старый выбор уже не про эти гнёзда.
+  if (plannedFor !== whoNow) { planned = { pick: "", chain: planned.chain }; plannedFor = whoNow; }
+  const { list } = candidates(judged(seen), pins), items = new Map(list.map((x) => [x.id, seen.find((s) => s.id === x.id).item]));
+  const chain = planned.chain.map((c) => list.find((x) => x.id === c.id && x.place === c.place)).filter(Boolean);
+  planned.chain = chain.map(({ id, place }) => ({ id, place }));
+  const k = JSON.stringify([holes, tier, focus, min, risk, keep, planned, list.map((x) => [x.id, x.place])]);
+  exact.askRunes(k, laterPenalty(), (compare) => runes.plan({ holes, tier, focus, min, risk, keep, pick: planned.pick, chain, rivals: list }, compare), (id) => items.get(id));
+}
+function runesShown() {
+  const r = exact.runes(), { list, holes } = holesNow();
+  const gone = r?.next?.concat(r.chain).some((x) => !seen.some((s) => s.id === x.id));
+  return { list, count: Object.values(holes).reduce((n, x) => n + x, 0), tier: profile.runeTier, tiers: Object.entries(runes.TIERS).map(([id, t]) => ({ id, name: t.name })), twoStages: laterPenalty() != null, stage: STAGES[profile.stage].name, result: gone ? null : r };
+}
+// Новая вещь с рунами: спрашиваем про ту, что на карточке, и только если пустые гнёзда есть у неё или у надетой.
+function askFit(item, place) {
+  const on = worn().find((w) => w.place === place), mine = runes.empty(item) || 0, theirs = (on && emptyIn(on)) || 0;
+  const sure = exact.get(item), { runeTier: tier, focus } = profile;
+  if (!place || !(mine || theirs) || !sure?.exact) return;
+  exact.askFit(item, JSON.stringify([place, mine, theirs, tier, focus]), laterPenalty(), (compare) => runes.fit({ id: 1, place, mine, theirs, tier, focus }, compare));
 }
 function setsShown() {
   const r = exact.sets();
@@ -305,7 +341,7 @@ function character() {
   const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   return {
-    guide: guide(), charm: charmHint(worn(), p), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: setsShown(), holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
+    guide: guide(), charm: charmHint(worn(), p), runes: runesShown(), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: setsShown(), holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(home, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
@@ -596,8 +632,14 @@ function draw(item) {
   const near = judged(seen.filter((s) => s.item.slot === item.slot)), found = near.find((x) => seen.find((s) => s.id === x.id)?.item === item);
   const on = named(worn()).find((w) => sameItem(w, item));
   const result = { ...(found || (on ? wornCard(on, item, near) : judge(item, current(), named(worn())))), wearKey: profile.wearKey, fresh: freshness() };
+  // Надетую вещь с новыми рунами соперницей самой себе не считаем.
+  const own = !on && !result.error && named(worn()).find((w) => w.slot === item.slot && sameBody(w, item));
+  if (own) Object.assign(result, { compare: null, runes: null, waiting: false, sure: null, advice: { label: "Это твоя вещь", why: `руны в ней изменились. Нажми ${profile.wearKey}, и я их учту`, tone: "good", go: false } });
   const place = result.compare?.place || on?.place;
-  show({ ...result, potential: result.error ? null : upgrade(item, result, place), source: item }, shownAt);
+  if (!on && result.compare?.exact) askFit(item, place);
+  // Надетая вещь с пустыми гнёздами: напоминаем, а что вставлять, считает вкладка «Руны».
+  const holes = on ? emptyIn(on) || 0 : 0;
+  show({ ...result, holes, potential: result.error ? null : upgrade(item, result, place), source: item }, shownAt);
 }
 // Надетая вещь: та же оценка и тот же совет, что в окне.
 const wornCard = (on, item, rivals) => wornView(item, on.place, judge(item, current(), [on]), rivals, exact.state().wornMissed?.[on.place], inSet(on.place), goalOf(current()));
@@ -745,6 +787,15 @@ ipcMain.handle("checkGame", (_, raw) => {
 ipcMain.handle("moveCard", (_, step, sample) => { if (step === "start") startMoving(sample); else stopMoving(step === "done"); });
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());
+ipcMain.handle("runes", () => askRunes());
+// Какой набор рун выбран и какие замены идут поверх него. Ничего не надевает и не вставляет.
+ipcMain.handle("runePlan", (_, { pick, add, drop } = {}) => {
+  if (typeof pick === "string") planned = { ...planned, pick };
+  if (add && Number.isInteger(add.id) && typeof add.place === "string") planned = { ...planned, chain: [...planned.chain.filter((c) => c.place !== add.place && c.id !== add.id), { id: add.id, place: add.place }] };
+  if (drop) planned = { ...planned, chain: planned.chain.filter((c) => c.id !== drop) };
+  askRunes();
+  pushCharacter();
+});
 ipcMain.handle("tree", () => exact.askTree());
 ipcMain.handle("gems", () => exact.askGems());
 ipcMain.handle("unwear", (_, place) => unwear(place));

@@ -18,8 +18,8 @@ header p{margin-top:4px;color:var(--dim)}
 #guide{margin-top:10px;display:flex;flex-wrap:wrap;gap:4px 26px;color:var(--dim)}
 #guide b{color:var(--text);font-weight:500}
 #guide .warn{flex-basis:100%}
-#tabs{display:flex;flex-wrap:wrap;gap:4px;margin:14px 0 18px;border-bottom:1px solid var(--bronze)}
-#tabs button{min-height:44px;padding:0 14px;border:0;border-bottom:3px solid transparent;background:none;color:var(--dim);font:700 20px/1 Philosopher,"Segoe UI",serif}
+#tabs{display:flex;flex-wrap:wrap;gap:0;margin:14px 0 18px;border-bottom:1px solid var(--bronze)}
+#tabs button{min-height:44px;padding:0 11px;border:0;border-bottom:3px solid transparent;background:none;color:var(--dim);font:700 20px/1 Philosopher,"Segoe UI",serif}
 #tabs button:hover{color:var(--text)}
 #tabs button[aria-selected=true]{color:var(--gold);border-bottom-color:var(--gold)}
 #tabs span{margin-left:8px;font:600 16px/1 "Fira Sans",sans-serif;color:#96d274}
@@ -177,3 +177,6 @@ footer{margin-top:20px;color:#a9a294}
 .target .buttons{gap:8px 18px}
 .btn:disabled{opacity:.45;cursor:default}
 @media(max-width:960px){.builds{grid-template-columns:minmax(0,1fr)}}
+#page-runes .stages{width:100%;border-collapse:collapse;margin-top:12px}.stages th{text-align:left;font-weight:400;padding:5px 8px 5px 26px;position:relative}.stages th,.stages td{vertical-align:top}.stages th svg{position:absolute;left:0;top:8px;width:18px;height:18px;color:var(--gold)}
+.stages td{text-align:right;padding:5px 0 5px 14px;white-space:nowrap}.stages td.when{color:var(--dim)}.stages tr+tr{border-top:1px solid var(--line)}.stages small{display:block;color:var(--dim);font-size:16px}.stages .low{color:#efc35c}.stages b.up{color:#96d274}.stages b.down{color:#e8836f}
+#page-runes .chosen{outline:1px solid var(--gold)}#page-runes p.good{color:#9fc98a}#page-runes p.warn{color:#efc35c}#page-runes .stale{opacity:.6}#page-runes h3{margin-top:16px}#page-runes label{display:block;margin-top:12px}

@@ -111,7 +111,7 @@ function mana(o) {
   const net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) - o.ManaPerSecondCost;
   return { net: Math.round(net * 10) / 10, seconds: net < 0 ? Math.round((o.ManaUnreserved ?? o.Mana ?? 0) / -net) : null };
 }
-const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), str: o.Str, dex: o.Dex, int: o.Int, fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, full: { fire: o.FireResistTotal, cold: o.ColdResistTotal, lightning: o.LightningResistTotal }, cap: { fire: o.FireResistMax ?? 75, cold: o.ColdResistMax ?? 75, lightning: o.LightningResistMax ?? 75 }, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), str: o.Str, dex: o.Dex, int: o.Int, fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
 // О чём предупредить даже на короткой карточке.
 function warnings(was, now) {
   const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);
@@ -159,11 +159,11 @@ const RETRY = 3000;
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 // first: вещь и место, на которые сейчас смотрят, их считаем раньше остальных.
 function createExact({ spawn, log, changed, first = () => ({}) }) {
-  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false;
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map();
   let again = null;
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
-    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false;
+    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map();
   }
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
@@ -226,6 +226,28 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
     if (r.error) { log({ engine: "комплекты не посчитаны", error: r.error }); if (setsWanted === w) { sets = { error: r.error }; setsWanted = null; changed(); } return; }
     part.forEach((s, i) => setsKnown.set(s.key, { ...setsKnown.get(s.key), [final ? "final" : "usual"]: r.list[i] }));
   }
+  // Руны и замены поверх них: генератор из runes.js просит наборы, одинаковые второй раз не считаем.
+  const PART = 8, PART_FINAL = 3; // последний расчёт впятеро дольше, а F4 не должен ждать порцию
+  const against = (o, b) => ({ ...swapped(o, b), ...(o.later && b.later ? { later: swapped({ ...o.later, HitDPS: o.later.CombinedDPS }, { ...b.later, HitDPS: b.later.CombinedDPS }) } : {}) });
+  async function nextQuest(w) {
+    const from = base, end = (value) => { quests = quests.filter((x) => x !== w); w.done(value); changed(w.item); };
+    if (!w.ask) {
+      const step = w.search.next(w.answers);
+      if (step.done) return end(step.value);
+      w.ask = step.value;
+      return;
+    }
+    const { list, final } = w.ask, keyOf = (s) => JSON.stringify([!!final, s.items.map((i) => [i.place, i.id]), Object.entries(s.runes).sort()]);
+    const part = list.filter((s) => !tried.has(keyOf(s))).slice(0, final ? PART_FINAL : PART);
+    if (!part.length) { w.answers = list.map((s) => tried.get(keyOf(s))); w.ask = null; return; }
+    const items = {};
+    for (const x of part.flatMap((s) => s.items)) items[x.id] ||= w.source(x.id);
+    const r = await c.ask({ cmd: "runes", final: !!final, later: w.later, items, sets: part.map((s) => ({ items: s.items.map((x) => ({ slot: x.place, key: String(x.id) })), runes: s.runes })) }, 30000);
+    if (base !== from || job || !quests.includes(w)) return;
+    if (r.error) { log({ engine: "руны не посчитаны", error: r.error }); return end({ error: r.error }); }
+    part.forEach((s, i) => tried.set(keyOf(s), r.list[i]));
+  }
+  const sourceOf = (item) => { const q = results.get(item)?.quality; return { ...toEnglish(item), ...(q ? { quality: q } : {}) }; };
   // Порция талантов за раз: вещь, на которую нажали, ждёт не дольше неё.
   async function nextTalents() {
     const from = base;
@@ -293,10 +315,10 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
     if (running) return;
     running = true;
     try {
-      while (job || (base && (items.some((s) => !results.has(s)) || wanted || setsWanted || roomWanted || treeWanted || gemsWanted))) {
+      while (job || (base && (items.some((s) => !results.has(s)) || wanted || quests.length || setsWanted || roomWanted || treeWanted || gemsWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false;
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map();
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -312,7 +334,7 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
         }
         const left = items.filter((s) => !results.has(s)), eye = first();
         const item = left.find((s) => s === eye.item) || left.findLast((s) => s.slot === eye.slot) || left.at(-1);
-        if (!item) { await (wanted ? nextUpgrade() : roomWanted ? nextRoom() : setsWanted ? nextSets() : gemsWanted ? nextGems() : nextTalents()); continue; }
+        if (!item) { const quest = quests.find((x) => x.item) || (!wanted && quests[0]); await (quest ? nextQuest(quest) : wanted ? nextUpgrade() : roomWanted ? nextRoom() : setsWanted ? nextSets() : gemsWanted ? nextGems() : nextTalents()); continue; }
         const source = toEnglish(item), now = results;
         const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };
         let got = { ...readSwap(item, source, r, absent), wornMissed, repeats };
@@ -362,6 +384,24 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
     // k: какие свойства примеряли. Список зависит от билда, а ответы стоят по порядку, поэтому от другого списка они не подходят.
     askUpgrade(item, place, list, parts = 0, k = "") { if (base && place && upgrades.get(item)?.key !== k && !(wanted?.item === item && wanted.key === k)) { wanted = { item, place, list, parts, key: k, got: [] }; run(); } },
     upgrade(item, k = "") { const u = !job && upgrades.get(item); return u && !u.none && u.key === k ? u : null; },
+    // Новая вещь с рунами. start(compare) отдаёт перебор, later: штраф следующего этапа или null.
+    askFit(item, k, later, start) {
+      if (!base || job || fits.get(item)?.key === k) return;
+      // Считаем только то, на что смотрят сейчас: прошлую недосчитанную вещь спросим снова, когда на неё нажмут.
+      for (const x of quests) if (x.item) fits.delete(x.item);
+      fits.set(item, { key: k });
+      quests = [...quests.filter((x) => !x.item), { item, later, search: start(against), source: () => sourceOf(item), ask: null, done: (value) => fits.set(item, { key: k, value }) }];
+      run();
+    },
+    fit: (item) => { const f = !job && fits.get(item)?.value; return f && !f.error ? f : null; },
+    askRunes(k, later, start, itemOf) {
+      if (!base || job || runesKey === k) return;
+      runesKey = k;
+      quests = [...quests.filter((x) => x.item), { later, search: start(against), source: (id) => sourceOf(itemOf(id)), ask: null, done: (value) => { runes = { key: k, ...value }; } }];
+      run();
+    },
+    // Старый ответ держим на экране, пока считается новый: окно об этом знает по busy.
+    runes: () => (job || !runes ? null : { ...runes, busy: runes.key !== runesKey }),
     // plan: что примерить на каждое место; find собирает находку из полезных свойств.
     askRoom(plan, find, k = "") { if (base && roomKey !== k + "!") { roomKey = k + "!"; roomWanted = { left: plan(), find, got: [] }; run(); } },
     // k отличает один подбор от другого, search() его начинает. Посчитанные комплекты помним, пока персонаж тот же.

@@ -79,6 +79,17 @@ function otherBlock(c) {
   const part = (name, n) => el("span", trend(n), null, `${name} `, el("b", "", percent(n)));
   return el("div", "block other", null, el("h3", "", c.where || `А если вместо «${c.name}»`), part("урон", c.exact.damage), part("живучесть", c.exact.life), c.note ? el("small", "", `Почему не сюда: ${c.note}`) : null);
 }
+// Руны в пустые гнёзда: что вставить и что выйдет, если вставить их и в надетую.
+function runesBlock(r) {
+  const f = r.runes, say = (list) => list.map((x) => (x.n > 1 ? `${x.n} × «${x.name}»` : `«${x.name}»`)).join(", ");
+  if (r.holes) return el("div", "block runes", null, el("h3", "", r.holes === 1 ? "Есть пустое гнездо" : `Пустых гнёзд: ${r.holes}`), el("span", "", "Какую руну вставить, посчитано в окне на вкладке «Руны»"));
+  if (!f || !(f.runes.length || f.worn.length)) return null;
+  const part = (name, n) => el("span", trend(n), null, `${name} `, el("b", "", percent(n)));
+  return el("div", "block other runes", null, el("h3", "", f.runes.length ? `С рунами: ${say(f.runes)}` : "Если вставить руны в надетую"), part("урон", f.e.damage), part("живучесть", f.e.life),
+    f.e.later && Math.abs(f.e.later.life - f.e.life) >= 1 ? el("span", trend(f.e.later.life), null, "после кампании живучесть ", el("b", "", percent(f.e.later.life))) : null,
+    f.worn.length ? el("small", "", `В надетой тоже есть пустые гнёзда, сравниваю её с рунами: ${say(f.worn)}`) : null,
+    f.runes.length ? el("small", "", "Вынуть руну нельзя, можно только заменить другой") : null);
+}
 const nextBlock = (x) => el("div", "block hope", null, el("b", "good", "Следующее улучшение"), el("span", "", x.next.text));
 // У путевого камня в коротком виде остаётся то, чего стоит бояться.
 const danger = (stats) => { const bad = stats.filter((s) => ["trash", "mid"].includes(s.grade) || s.label === "Не распознал"); return bad.length ? bad : stats; };
@@ -102,6 +113,7 @@ function drawCard(card, r) {
   if (r.worn === "new") add(a, el("div", "block", r.left && r.instead && !r.both ? `Снял «${r.left}»? Нажми ${r.wearKey} и на «${r.instead}»` : "Отменить можно в окне «Мой персонаж»"));
   if (r.need && !r.worn && r.advice?.why !== r.need.toLowerCase()) add(a, el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
   if (c) add(a, compareBlock(c, full, said.why), c.other && otherBlock(c.other));
+  if (!r.worn) add(a, runesBlock(r));
   // У валюты и карт пояснение предупреждает: сфера дорогая, свойство случайное, монстры сильнее тебя. Его не прячем.
   if (r.facts?.length && (full || r.loot)) add(a, factList(r));
   if (r.strip) add(b, statStrip(r.stats));

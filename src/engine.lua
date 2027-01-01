@@ -198,7 +198,7 @@ local function own(item)
 end
 local FIELDS = { "CombinedDPS", "TotalDPS", "FullDPS", "TotalEHP", "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Evasion", "EvadeChance",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "EffectiveMovementSpeedMod",
-	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
+	"FireResistMax", "ColdResistMax", "LightningResistMax", "FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
 	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Speed", "ProjectileCount", "CharmLimit", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
 local function pick(output)
 	local out = {}
@@ -242,11 +242,12 @@ local function plainly(f)
 	if not ok then error(r, 0) end
 	return r
 end
-local function against(kind)
+local function against(kind, penalty)
 	local config = build.configTab
 	local set = config.configSets and config.configSets[config.activeConfigSetId] or config
 	local e = { input = copyTable(set.input), placeholder = copyTable(set.placeholder) }
 	e.input.enemyIsBoss = kind
+	if penalty then e.input.resistancePenalty = penalty end
 	set.input, set.placeholder, config.input, config.placeholder = e.input, e.placeholder, e.input, e.placeholder
 	-- Уровень врага ставит первая сборка, остальное по нему считает вторая.
 	config:BuildModList()
@@ -397,6 +398,8 @@ end
 local commands = {}
 -- Разобранные вещи для комплектов: одна и та же встречается в сотнях, держим её до следующей загрузки персонажа.
 local kept = {}
+-- Вещи со вставленными рунами.
+local inserted = {}
 -- Главное умение, когда его никто не назвал: больше всего поддержек, а при равенстве больше урона. Без урона не берём.
 local function strongest(skills)
 	local was, best, most = build.mainSocketGroup, nil, 0
@@ -467,7 +470,7 @@ function commands.load(q)
 		unknown[name] = left
 	end
 	for _, name in ipairs({ "Weapon 1", "Weapon 2" }) do unknown[name] = unknown[spot(name)] end
-	kept = {}
+	kept, inserted = {}, {}
 	local given = giveRewards(q.rewards or {})
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }
@@ -603,6 +606,73 @@ function commands.sets(q)
 			local o = measure({ over })[1]
 			return { BossDPS = o.BossDPS, HitDPS = o.HitDPS, HitBossDPS = o.HitBossDPS }
 		end)
+	end
+	return { list = out }
+end
+
+-- Копия вещи с рунами в пустых гнёздах. Саму вещь и её прежние руны не трогаем.
+local function withRunes(key, item, names)
+	local id = key .. "|" .. table.concat(names, "|")
+	if inserted[id] ~= nil then return inserted[id] end
+	local broad, narrow = item:GetSocketedAugmentTypes()
+	local lines = { item:BuildRaw() }
+	inserted[id] = false
+	for _, name in ipairs(names) do
+		local rune, found = data.itemMods.Runes[name], false
+		for _, kind in ipairs(rune and (broad == narrow and { broad } or { broad, narrow }) or {}) do
+			local mod = rune[kind]
+			if mod then
+				if (mod.levelReq or 0) > build.characterLevel then return false end
+				for _, line in ipairs(mod) do lines[#lines + 1] = line found = true end
+			end
+		end
+		if not found then return false end
+	end
+	local copy = new("Item"):Item(table.concat(lines, "\n"))
+	copy.quality = item.quality
+	copy:BuildModList()
+	build.itemsTab:AddItem(copy, true)
+	inserted[id] = copy
+	return copy
+end
+-- Наборы из замен и рун. later: штраф следующего этапа, тогда считаем и его.
+function commands.runes(q)
+	for key, source in pairs(q.items) do
+		if not kept[key] then
+			kept[key] = makeItem(source)
+			build.itemsTab:AddItem(kept[key], true)
+		end
+	end
+	if q.later and not enemies.later then
+		enemies.later = against("None", q.later)
+		enter(enemies.usual)
+	end
+	local slots, out = build.itemsTab.slots, {}
+	for i, set in ipairs(q.sets) do
+		local put, bad = {}, false
+		for _, x in ipairs(set.items) do put[spot(x.slot)] = { key = "item" .. x.key, item = kept[x.key] } end
+		for place, names in pairs(set.runes) do
+			local slot = spot(place)
+			local p = put[slot] or { key = "worn:" .. slot, item = build.itemsTab.items[slots[slot].selItemId] }
+			local copy = p.item and withRunes(p.key, p.item, names)
+			if copy then put[slot] = { key = p.key, item = copy } else bad = true end
+		end
+		if bad then out[i] = { bad = true } else
+			local old, last = {}, nil
+			for slot, p in pairs(put) do
+				if last then old[slots[slot]] = slots[slot].selItemId slots[slot].selItemId = p.item.id else last = { repSlotName = slot, repItem = p.item } end
+			end
+			local ok, r = pcall(function()
+				local o
+				if q.final then o = measure({ last or {} })[1] else enter(enemies.usual) o = pick(enemies.usual.calc(last or {})) end
+				if q.later then enter(enemies.later) o.later = pick(enemies.later.calc(last or {})) end
+				return o
+			end)
+			for slot, id in pairs(old) do slot.selItemId = id end
+			enter(enemies.usual)
+			if not ok then error(r, 0) end
+			out[i] = r
+		end
 	end
 	return { list = out }
 end

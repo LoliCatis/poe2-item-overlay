@@ -142,9 +142,19 @@ function keepFor(advice, why, others) {
   return fit ? ["На потом", `${DANGER[advice] ? `${DANGER[advice]}: ${why}. В запас: ` : ""}${fit.sure ? "" : "похоже, "}пригодится билду «${fit.name}»: ${say({ damage: fit.damage || 0, life: fit.life || 0 }) || "там она лучше"}`] : null;
 }
 
+// Гнёзда пусты у новой вещи или у надетой: руны могут перевернуть совет. Слово по-прежнему одно, а причину называем.
+const LOSES = new Set(["Норм", "Хуже надетой", "Вероятно хуже", "Похоже, хуже"]);
+function withRunes(advice, why, f, view, profile) {
+  const kind = weighBoth(f.e, profile.focus, profile.min).kind, v = { ...view, exact: f.e };
+  if (LOSES.has(advice) && !/есть лучше/.test(why) && kind === "better" && f.runes.length && !contest(v, f.e, profile) && !risky(v, profile)) return ["Придержи", `с рунами станет лучше надетой: ${say(f.e)}`];
+  if (GO.has(advice) && f.worn.length && ["worse", "breaks"].includes(kind)) return ["Спорная замена", `сейчас лучше, но если вставить руны и в надетую, выиграет она: ${say(f.e)}`];
+  return [advice, why];
+}
+
 // full: известно всё надетое. unread: места, где вещь есть, но разобрать её не вышло. Без билда пустой слот значит только «ещё не отмечено».
 // exactOf: точный расчёт вещи, если он уже готов. othersOf: что она даст другим билдам игрока.
-function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf = () => []) {
+// fitOf: та же вещь с рунами в пустых гнёздах, если это уже посчитано.
+function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf = () => [], fitOf = () => null) {
   const slots = new Map();
   // Надетая вещь под тем именем и с тем текстом, что в игре, если её там уже видели.
   const known = { worn, full, game: (place) => { const w = worn.find((x) => x.place === place); return w && (seen.find((s) => sameItem(s.item, w))?.item || w); } };
@@ -167,6 +177,8 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
       let [advice, why] = x.item.slot === "jewel" ? adviseJewel(x, list, profile) : x.r.compare?.exact ? adviseExact(x, bestSure, profile) : advise(x, bestSure || best, full, worn);
       const last = seal([advice, why], { view: x.r.compare, old: known.game(x.r.compare?.place), sure: x.r.sure, profile });
       [advice, why] = last.advice;
+      const fit = fitOf(x.item), runes = fit && fit.place === x.r.compare?.place ? fit : null;
+      if (runes) [advice, why] = withRunes(advice, why, runes, x.r.compare, profile);
       const others = othersOf(x.item);
       [advice, why] = keepFor(advice, why, others) || [advice, why];
       // Запас для будущего билда: нужное ему свойство есть на этой вещи, а на надетой нет.
@@ -175,7 +187,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
       else if (x.r.compare?.owed?.length) why = keepOld(advice, why, goalOf(profile), known.game(x.r.compare.place));
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Спорная замена", "Недостаточно данных"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
-      return { ...x.r, sure: last.sure, others, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
+      return { ...x.r, sure: last.sure, others, runes, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
     }).sort((a, b) => a.order - b.order);
   });
 }
@@ -194,4 +206,8 @@ function rankFlasks(list, known, profile) {
   }).sort((a, b) => a.order - b.order || b.id - a.id);
 }
 
-module.exports = { remember, clean, rank };
+// Та же вещь, только руны в ней другие: игрок вставил их уже после отметки.
+const bare = (x) => ({ ...x, mods: x.mods.filter((m) => !m.rune) });
+const sameBody = (a, b) => a.mods.concat(b.mods).some((m) => m.rune) && sameItem(bare(a), bare(b));
+
+module.exports = { sameBody, remember, clean, rank };

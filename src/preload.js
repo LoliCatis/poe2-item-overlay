@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("api", {
   look: (slot) => ipcRenderer.invoke("look", slot),
   tree: () => ipcRenderer.invoke("tree"),
   gems: () => ipcRenderer.invoke("gems"),
+  runes: () => ipcRenderer.invoke("runes"),
+  runePlan: (x) => ipcRenderer.invoke("runePlan", x),
   sets: () => ipcRenderer.invoke("sets"),
   wear: (id, place) => ipcRenderer.invoke("wear", id, place),
   switchRing: (place) => ipcRenderer.invoke("switchRing", place),
