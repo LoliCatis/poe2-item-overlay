@@ -70,6 +70,7 @@ function parsePobItem(text) {
     else if (/\d/.test(rows[k])) item.unknown.push(rows[k]);
     k += used - 1;
   }
+  if (quality) item.props.quality = quality;
   // Основу ищем и внутри имени: у волшебных вещей она там.
   if (item.slot === "bow") Object.assign(item.props, bowProps(BOW_NAMES.find((b) => base.includes(b)), item.mods, quality));
   return item;

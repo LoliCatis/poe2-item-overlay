@@ -34,7 +34,7 @@ test("самоцвет разбирается и переводится для �
   assert.equal(parsePobItem("Rarity: MAGIC\nRuby Charm\nImplicits: 0").slot, null);
 });
 test("без движка самоцвет не сравниваем, с ним называем гнездо и вклад каждого свойства", () => {
-  assert.deepEqual(one(() => null).advice.label, "Пока не сравнить");
+  assert.deepEqual(one(() => null).advice.label, "Недостаточно данных");
   const r = one(exactOf(out("Jewel 1", 1, 0, { points: 0, has: "Old", near }), out("Jewel 2", 5, 0, { points: 0, near }), out("Jewel 3", 90, 0, { points: 6, near })));
   assert.deepEqual([r.advice.label, r.compare.place], ["Вставь", "Jewel 2"]);
   assert.match(r.compare.where, /Пустое гнездо рядом с талантом «[А-Я]/);

@@ -1,46 +1,96 @@
 @font-face{font-family:Philosopher;font-weight:700;src:url(fonts/philosopher-latin-700-normal.woff2)}
 @font-face{font-family:Philosopher;font-weight:700;src:url(fonts/philosopher-cyrillic-700-normal.woff2);unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:"Alegreya Sans";font-weight:500;src:url(fonts/alegreya-sans-latin-500-normal.woff2)}
-@font-face{font-family:"Alegreya Sans";font-weight:500;src:url(fonts/alegreya-sans-cyrillic-500-normal.woff2);unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-@font-face{font-family:"Alegreya Sans";font-weight:700;src:url(fonts/alegreya-sans-latin-700-normal.woff2)}
-@font-face{font-family:"Alegreya Sans";font-weight:700;src:url(fonts/alegreya-sans-cyrillic-700-normal.woff2);unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-:root{--ink:#0f0c0a;--panel:#1a1512;--raised:#282019;--bronze:#806440;--bone:#f1e7d3;--dim:#b5a68e;--c:#b5a68e}
-.top{--c:#62d0d8}.good{--c:#90ca6c}.mid{--c:#e6b94e}.trash{--c:#ec6a55}.unknown{--c:#b5a68e}
+@font-face{font-family:"Fira Sans";font-weight:400;src:url(fonts/fira-sans-latin-400-normal.woff2)}
+@font-face{font-family:"Fira Sans";font-weight:400;src:url(fonts/fira-sans-cyrillic-400-normal.woff2);unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Fira Sans";font-weight:500;src:url(fonts/fira-sans-latin-500-normal.woff2)}
+@font-face{font-family:"Fira Sans";font-weight:500;src:url(fonts/fira-sans-cyrillic-500-normal.woff2);unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Fira Sans";font-weight:600;src:url(fonts/fira-sans-latin-600-normal.woff2)}
+@font-face{font-family:"Fira Sans";font-weight:600;src:url(fonts/fira-sans-cyrillic-600-normal.woff2);unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+/* Графит, золото и бронза. Цвет оценки всегда один и тот же: --c. Отступы кратны четырём. */
+:root{--ink:#131519;--panel:#1b1e23;--raised:#252930;--line:#3a3e46;--bronze:#8c6d40;--gold:#d9b66a;--text:#efe9dc;--dim:#bdb6a8;--c:#bdb6a8}
+.top{--c:#6ad6de}.good,.up,.better{--c:#96d274}.mid{--c:#efc35c}.trash,.down,.worse{--c:#f58370}.unknown{--c:#c4bdaf}.worn,.same,.even{--c:#efe9dc}
+html{color-scheme:dark}
 *{box-sizing:border-box;margin:0;min-width:0}
-body{font:500 17px/1.25 "Alegreya Sans","Segoe UI",sans-serif;font-variant-numeric:lining-nums;color:var(--bone)}
-h1,h2,.verdict b{font-family:Philosopher,"Segoe UI",serif;font-weight:700}
+body{font:400 16px/1.35 "Fira Sans","Segoe UI",sans-serif;font-variant-numeric:lining-nums tabular-nums;color:var(--text)}
+h1,h2,h3,.word{font-family:Philosopher,"Segoe UI",serif;font-weight:700;line-height:1.1}
+b,strong{font-weight:600}
 svg{display:block;fill:currentColor}
-/* Ромбы: сколько закрашено, настолько хорошо */
-.pips{display:inline-flex;gap:5px}
-.pips i{width:9px;height:9px;transform:rotate(45deg);border:1px solid var(--c);opacity:.45}
+.pips{display:inline-flex;gap:5px;padding:0 3px;flex:none}
+.pips i{width:9px;height:9px;transform:rotate(45deg);border:1px solid var(--c);opacity:.5}
 .pips i.on{background:var(--c);opacity:1}
-.verdict{display:grid;grid-template-columns:58px minmax(0,1fr);gap:0 14px;align-items:center;padding:14px 16px;background:color-mix(in srgb,var(--c) 20%,var(--ink))}
-.verdict .medal{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:var(--c);color:var(--ink)}
-.medal svg{width:38px;height:38px}
-.verdict b{display:block;font-size:27px;line-height:1.05;color:var(--c)}
-.verdict .pips{margin:9px 0 0 3px}
-.why-not{display:block;margin-top:4px;font-weight:700}
-.verdict .own{display:flex;align-items:center;gap:10px;margin-top:5px;color:var(--dim)}
-.verdict .own .pips{margin:0;color:var(--c)}
-.stats{list-style:none;padding:4px 16px 10px}
-.stats li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:0 12px;align-items:center;padding:8px 0}
-.stats li>svg{width:28px;height:28px;color:var(--c)}
-.why{display:flex;flex-wrap:wrap;gap:1px 12px;margin-top:3px;font-size:15px;color:var(--dim)}
-.why span{white-space:nowrap}
-.why .roll{display:inline-flex;align-items:center;gap:8px;color:var(--c)}
-.why .roll .pips{margin-left:3px}
-.up{--c:#90ca6c}.down{--c:#ec6a55}
-.why .up,.why .down{color:var(--c)}
-.stats .mark{color:var(--c);font-weight:700}
-.strip{display:flex;gap:10px;padding:10px 16px}
+/* Вывод: что делать с вещью */
+.verdict{display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;align-items:center;padding:16px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 26%,transparent),color-mix(in srgb,var(--c) 7%,transparent))}
+.medal{width:44px;height:44px;margin:4px;transform:rotate(45deg);display:grid;place-items:center;border:1.5px solid var(--c);background:var(--ink);color:var(--c)}
+.medal svg{width:32px;height:32px;transform:rotate(-45deg)}
+.word{display:block;font-size:28px;color:var(--c);overflow-wrap:break-word}
+.why-not{display:block;margin-top:4px;font-weight:500}
+.own{display:flex;align-items:center;gap:8px;margin-top:4px;color:var(--dim)}
+.own .pips,.own b{color:var(--c)}
+/* Две главные цифры */
+.hero{display:grid;grid-template-columns:1fr 1fr;border-block:1px solid var(--line)}
+.hero>div{padding:10px 16px 12px}
+.hero>div+div{border-left:1px solid var(--line)}
+.hero span{display:block;color:var(--dim)}
+.hero strong{display:block;font-size:34px;line-height:1.1;color:var(--c)}
+.hero strong.none{font-size:22px;line-height:37px;font-weight:500}
+.hero small{display:block;margin-top:2px;font-size:16px;white-space:nowrap}
+.hero.small{border:0}.hero.small>div{padding:0 12px 0 0}.hero.small>div+div{border:0}.hero.small strong,.hero.small strong.none{font-size:20px;line-height:1.3}
+.block{padding:12px 16px}
+.block+.block{border-top:1px solid var(--line)}
+.block h3{font-size:18px;color:var(--gold);margin-bottom:6px}
+.block h3.said{color:var(--c);font-size:22px}
+.line{color:var(--c)}
+/* Что станет лучше и хуже: числа стоят колонками */
+.change{width:100%;border-collapse:collapse}
+.change caption{text-align:left;font-weight:600;color:var(--c);padding:0 0 2px}
+.change+.change{margin-top:10px}
+.change th{text-align:left;font-weight:400;padding:3px 8px 3px 26px;position:relative}
+.change th svg{position:absolute;left:0;top:6px;width:18px;height:18px;color:var(--c)}
+.change td{text-align:right;white-space:nowrap;padding:3px 0 3px 10px;color:var(--dim);width:1%}
+.change td.to{color:var(--text)}
+.change td.by{font-weight:600;color:var(--c);min-width:58px}
+.change .text td{text-align:left;white-space:normal;padding-left:0;color:var(--text)}
+.change+.warn{margin-top:8px}
+.warn{color:#efc35c}
+/* Свойства */
+.stats{list-style:none;padding:6px 16px}
+.stats li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:0 12px;align-items:start;padding:7px 0}
+.stats li>svg{width:26px;height:26px;color:var(--c)}
+.stats .mark{color:var(--c);font-weight:600}
+.sub{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;color:var(--dim)}
+.sub .roll{display:inline-flex;align-items:center;gap:6px;color:var(--c)}
+.sub .up,.sub .down{color:var(--c)}
+.junk{padding:0 16px 12px;color:var(--dim)}
+.strip{display:flex;flex-wrap:wrap;gap:12px;padding:12px 16px}
 .strip svg{width:26px;height:26px;color:var(--c)}
-/* Ненужное билду занимает меньше места и не спорит с важным */
-.stats .junk{padding:4px 0;font-size:16px;color:var(--dim)}
-.stats .junk>svg{width:20px;height:20px;margin-left:4px;opacity:.7}
-.stats .junk .mark{color:var(--dim);font-weight:500}
-.exact{--c:var(--bone);display:flex;flex-wrap:wrap;gap:2px 22px;margin-top:2px}.exact span{color:var(--dim)}.exact strong{margin-left:7px;font:700 24px/1.2 Philosopher,serif;color:var(--c,var(--bone))}
-table{border-collapse:collapse;width:100%;margin-top:6px;font-size:16px}caption{text-align:left;color:var(--dim);font-size:14px}
-th{text-align:left;font-weight:500;color:var(--dim);padding:2px 8px 2px 0}td{text-align:right;white-space:nowrap;padding:2px 3px;font-variant-numeric:tabular-nums}td.to{font-weight:700;color:var(--c,var(--bone))}
-.warn{margin-top:6px;color:#e6b94e}
-.ask:empty{display:none}.even{--c:var(--bone)}.verdict{align-items:start}
-.hope{padding:9px 16px;background:var(--raised);border-bottom:1px solid #4a3b29;font-size:16px}.hope b{color:var(--c);margin-right:8px}.hope span{color:var(--dim)}.hope ul{margin:4px 0;padding-left:20px}.hope li{padding:3px 0}.hope small{display:block;color:var(--dim);font-size:14px}
+.hope b{color:var(--c);display:block}
+.sure b{color:var(--c)}
+kbd{font:600 16px/1 "Fira Sans",sans-serif;padding:5px 8px;border:1px solid var(--bronze);background:var(--ink);color:var(--gold)}
+/* Карточка поверх игры. Прозрачность касается только фона, буквы всегда плотные. */
+.card{position:relative;width:440px;padding:7px;background:color-mix(in srgb,var(--panel) var(--o,96%),transparent)}
+.card::after{content:"";position:absolute;inset:0;pointer-events:none;border:32px solid transparent;border-image:url(frame.svg) 32 stretch}
+.card.wide{width:860px}
+.card.wide .cols{display:grid;grid-template-columns:1fr 1fr}
+.card.wide .col+.col{border-left:1px solid var(--line)}
+.col+.col{border-top:1px solid var(--line)}
+.card.wide .col+.col{border-top:0}
+.name{padding:11px 20px 9px;text-align:center;border-bottom:1px solid var(--line)}
+.name b{display:block;font:700 20px/1.15 Philosopher,"Segoe UI",serif;color:var(--gold)}
+.name b.unique{color:#e08a4f}.name b.magic{color:#9aa5f0}.name b.normal{color:var(--text)}
+.name span{color:var(--dim)}
+.need{display:flex;gap:12px;align-items:center;font-weight:500}
+.need svg{width:26px;height:26px;flex:none;color:#efc35c}
+.other{display:flex;flex-wrap:wrap;gap:0 20px}.other h3{flex-basis:100%}.other b{color:var(--c)}
+.foot{padding:12px 16px;border-top:1px solid var(--line);display:grid;gap:5px;color:var(--dim)}
+.keys{display:flex;flex-wrap:wrap;gap:6px 20px;color:var(--text)}
+.key{display:flex;align-items:center;gap:8px}
+.error{padding:16px;font-size:18px}
+.fire{--e:#d9582a}.cold{--e:#3b8ccc}.lightning{--e:#bb9a1c}.chaos{--e:#8d4bb0}
+[hidden]{display:none!important}
+/* На низком экране пояснения к статам убираем, сами статы остаются */
+.dense .sub,.dense .junk,.dense .extra{display:none}
+.dense .stats li{padding:5px 0}
+.dense .block,.dense .foot,.dense .hero>div{padding-block:8px}.dense .verdict{padding-block:10px}.dense .name{padding-block:8px 6px}
+/* Низкий экран: в коротком виде остаются слова-выводы без пояснений, буквы те же. */
+.brief .name span,.brief .hope span,.brief .sure span{display:none}
+.brief .strip{gap:10px;padding-block:8px}

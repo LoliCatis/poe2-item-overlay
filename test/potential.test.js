@@ -31,7 +31,7 @@ test("свободный суффикс: предлагаем сферу и то
   const list = o.adds.map((a) => ({ ...even, life: a.mods[0].ref === "#% to Cold Resistance" ? 9 : 0 }));
   const r = ask(cut(ringText, "иссушенного"), { self: even, list });
   assert.equal(r.label, "Можно улучшить");
-  assert.match(r.why, /Сфера возвышения.*в лучшем случае выдержишь \+9%/);
+  assert.match(r.why, /Сфера возвышения.*в лучшем случае живучесть \+9%/);
   assert.match(r.best[0].text, /холоду/);
   // Ничего не даёт или всё равно хуже надетой: тратить валюту незачем.
   assert.equal(ask(cut(ringText, "иссушенного"), { self: even, list: list.map(() => even) }).label, "Не вкладывайся");

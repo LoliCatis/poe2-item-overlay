@@ -134,6 +134,13 @@ local function makeItem(source)
 	end
 	local item = new("Item"):Item(table.concat(lines, "\n"))
 	if not item.base then error("PoB не знает основу этой вещи", 0) end
+	if source.implicit and item.base.implicit then
+		-- Свойства основы со средними значениями, как у обычной находки.
+		for line in item.base.implicit:gmatch("[^\n]+") do
+			lines[#lines + 1] = line:gsub("%((%-?[%d%.]+)%-(%-?[%d%.]+)%)", function(a, b) return tostring(math.floor((a + b) / 2)) end)
+		end
+		item = new("Item"):Item(table.concat(lines, "\n"))
+	end
 	-- PoB поднимает качество до предела, а сравнивать надо вещь такой, какая она сейчас.
 	if item.base.quality and source.quality then item.quality = source.quality end
 	item:BuildModList()
@@ -155,7 +162,7 @@ end
 local FIELDS = { "CombinedDPS", "TotalDPS", "FullDPS", "TotalEHP", "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Evasion", "EvadeChance",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "EffectiveMovementSpeedMod",
 	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
-	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
+	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Speed", "ProjectileCount", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
 local function pick(output)
 	local out = {}
 	for _, key in ipairs(FIELDS) do
@@ -340,6 +347,29 @@ function commands.talents(q)
 		out[i].BossDPS = bosses[i]
 	end
 	return { list = out }
+end
+
+-- Две замены сразу: первую вещь надеваем, вторую примеряем, потом возвращаем как было.
+function commands.pairs(q)
+	local first, place = makeItem(q.item), build.itemsTab.slots[q.slot]
+	local old, out = place.selItemId, {}
+	build.itemsTab:AddItem(first, true)
+	place.selItemId = first.id
+	local ok, err = pcall(function()
+		for _, kind in ipairs({ "boss", "usual" }) do
+			enter(enemies[kind])
+			for i, other in ipairs(q.list) do
+				local o = enemies[kind].calc({ repSlotName = other.slot, repItem = (makeItem(other.item)) }, nil, nil, kind == "boss")
+				if kind == "boss" then out[i] = o.CombinedDPS else local boss = out[i] out[i] = pick(o) out[i].BossDPS = boss end
+			end
+		end
+	end)
+	place.selItemId = old
+	build.itemsTab:DeleteItem(first)
+	if not ok then error(err, 0) end
+	local base = pick(enemies.usual.base)
+	base.BossDPS = enemies.boss.base.CombinedDPS
+	return { list = out, base = base }
 end
 
 -- Одна вещь в разных видах на одном месте: как есть, с качеством, с новым свойством.

@@ -63,6 +63,11 @@ function matches(item, own = {}) {
     return !game || Math.abs((own[k] || 0) - game) <= Math.max(k === "aps" ? 0.02 : 2, game * 0.03);
   });
 }
+function missingQuality(item, own = {}) {
+  const key = ["phys", "evasion", "armour", "es"].find((k) => item.props[k] && own[k]);
+  const q = key && !item.props.quality ? Math.round((item.props[key] / own[key] - 1) * 100) : 0;
+  return q > 0 && q <= 30 ? q : 0;
+}
 // Чего после замены не хватит остальным вещам и умениям, хотя сейчас хватает.
 function broken(o, base) {
   const out = [];
@@ -76,7 +81,13 @@ function broken(o, base) {
 // Один вывод из двух чисел. Размен считаем выгодным, если выигрыш втрое больше потери.
 // Что важнее игроку, стоит вдвое дороже. Сам порог не трогаем: он решает, когда спросить человека.
 const gain = (e, focus = "even") => (e.damage || 0) * FOCUS[focus].damage + (e.life || 0) * FOCUS[focus].life;
-function weigh(e, focus = "even") {
+// min: прибавка меньше этого процента не стоит смены вещи.
+function weigh(e, focus = "even", min = 1) {
+  const kind = weighAll(e, focus), up = Math.max(e.damage || 0, e.life || 0), down = Math.max(-e.damage || 0, -e.life || 0);
+  if (e.broken?.length || e.speed || up >= min || kind === "same") return kind;
+  return down < min ? "same" : "worse";
+}
+function weighAll(e, focus) {
   const { speed, broken: lost = [] } = e;
   const d = (e.damage ?? 0) * FOCUS[focus].damage, l = (e.life ?? 0) * FOCUS[focus].life;
   const up = Math.max(d, 0) + Math.max(l, 0), down = Math.max(-d, 0) + Math.max(-l, 0);
@@ -92,7 +103,7 @@ function mana(o) {
   const net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) - o.ManaPerSecondCost;
   return { net: Math.round(net * 10) / 10, seconds: net < 0 ? Math.round((o.ManaUnreserved ?? o.Mana ?? 0) / -net) : null };
 }
-const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, endure: o.TotalEHP, life: o.Life, mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
 // О чём предупредить даже на короткой карточке.
 function warnings(was, now) {
   const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);
@@ -114,6 +125,10 @@ function readSwap(item, source, r) {
   }));
   return { places, missed, exact: matches(item, r.own) };
 }
+function swapped(o, base) {
+  return { damage: pct(o.CombinedDPS, base.CombinedDPS), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), was: numbers(base), now: numbers(o), warn: warnings(numbers(base), numbers(o)),
+    speed: Math.round(((o.EffectiveMovementSpeedMod || 0) - (base.EffectiveMovementSpeedMod || 0)) * 100) };
+}
 
 // Таланты из дерева: что даёт каждый вместе с путём до него и что потеряешь, если снять.
 function talent(t, o, base, boss) {
@@ -123,7 +138,7 @@ function talent(t, o, base, boss) {
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = 0, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null;
+  let c = null, key = "", engineKey = "", base = null, skill = "", skills = [], wornMissed = 0, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, pairs = null, pairsKey = "", pairsWanted = null;
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
     const w = wanted, from = base, done = () => { if (wanted === w) wanted = null; changed(w.item); };
@@ -141,6 +156,30 @@ function createExact({ spawn, log, changed }) {
     if (w.got.length < w.list.length) return;
     upgrades.set(w.item, { self: against(self, base), list: w.got.slice(1 + w.parts).map((o) => against(o, self)) });
     done();
+  }
+  // По одному месту за раз: сначала польза каждого свойства, потом находка из лучших.
+  async function nextRoom() {
+    const w = roomWanted, { left, find, got } = w, from = base, plan = left.shift();
+    if (!plan) { room = got; roomWanted = null; return changed(); }
+    const ask = (items) => c.ask({ cmd: "variants", slot: plan.place, items }, 20000), put = (m) => ({ ...plan.blank, mods: m });
+    const against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP) });
+    const r = await ask([plan.blank, ...[...plan.adds.prefix, ...plan.adds.suffix].map(put)]);
+    if (base !== from || job || roomWanted !== w) return;
+    if (r.error || r.list[0].bad) return log({ engine: "место не посчитано", slot: plan.slot, error: r.error });
+    const last = await ask([find(plan, r.list.slice(1).map((o) => against(o, r.list[0])))]);
+    if (base !== from || job || roomWanted !== w || last.error || last.list[0].bad) return;
+    got.push({ place: plan.place, slot: plan.slot, ...against(last.list[0], base) });
+  }
+  async function nextPairs() {
+    const w = pairsWanted, from = base, step = w.left.shift();
+    if (!step) { pairs = w.got; pairsWanted = null; return changed(); }
+    const { a } = step, list = step.list.slice(0, 8);
+    if (step.list.length > 8) w.left.unshift({ a, list: step.list.slice(8) });
+    const source = (x) => toEnglish(w.item(x.id));
+    const r = await c.ask({ cmd: "pairs", slot: a.place, item: source(a), list: list.map((b) => ({ slot: b.place, item: source(b) })) }, 20000);
+    if (base !== from || job || pairsWanted !== w) return;
+    if (r.error) { log({ engine: "пары не посчитаны", error: r.error }); pairs = []; pairsWanted = null; return changed(); }
+    r.list.forEach((o, i) => w.got.push({ a, b: list[i], e: swapped(o, r.base) }));
   }
   // Порция талантов за раз: вещь, на которую нажали, ждёт не дольше неё.
   async function nextTalents() {
@@ -166,10 +205,10 @@ function createExact({ spawn, log, changed }) {
     if (running) return;
     running = true;
     try {
-      while (job || (base && (items.some((s) => !results.has(s)) || wanted || treeWanted))) {
+      while (job || (base && (items.some((s) => !results.has(s)) || wanted || pairsWanted || roomWanted || treeWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null;
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; pairs = null; pairsWanted = null; pairsKey = "";
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -182,10 +221,17 @@ function createExact({ spawn, log, changed }) {
           continue;
         }
         const item = items.findLast((s) => !results.has(s));
-        if (!item) { await (wanted ? nextUpgrade() : nextTalents()); continue; }
+        if (!item) { await (wanted ? nextUpgrade() : pairsWanted ? nextPairs() : roomWanted ? nextRoom() : nextTalents()); continue; }
         const source = toEnglish(item), now = results;
         const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };
-        const got = { ...readSwap(item, source, r), wornMissed };
+        let got = { ...readSwap(item, source, r), wornMissed };
+        // Старые записи не хранят качество. Если вещь разошлась с игрой ровно на него, подбираем и проверяем заново.
+        const quality = !got.error && !got.exact && !item.v && missingQuality(item, r.own);
+        if (quality && base) {
+          const again = readSwap(item, source, await c.ask({ cmd: "swap", item: { ...source, quality }, slots: PLACES[item.slot] }, 10000));
+          if (again.exact) got = { ...again, wornMissed };
+        }
+        if (now !== results) continue;
         now.set(item, got);
         // По этим числам видно, почему вещь не сошлась. Текста вещи в журнале нет.
         if (got.error || !got.exact) log({ engine: "вещь не посчитана", slot: item.slot, error: got.error, game: item.props, pob: r.own });
@@ -213,11 +259,22 @@ function createExact({ spawn, log, changed }) {
     },
     // list: варианты вещи, первым идёт она сама.
     askUpgrade(item, place, list, parts = 0) { if (base && place && !upgrades.has(item) && wanted?.item !== item) { wanted = { item, place, list, parts, got: [] }; run(); } },
-    upgrade: (item) => upgrades.get(item) || null,
+    upgrade: (item) => (!job && upgrades.get(item)) || null,
+    // plan: что примерить на каждое место; find собирает находку из полезных свойств.
+    askRoom(plan, find, k = "") { if (base && roomKey !== k + "!") { roomKey = k + "!"; roomWanted = { left: [...plan], find, got: [] }; run(); } },
+    // plan из pairs.js, item(id) отдаёт саму вещь. Считаем, когда посчитаны все вещи по одной.
+    askPairs(plan, item) {
+      const k = JSON.stringify(plan.map((p) => [p.a.id, p.a.place, p.list.length]));
+      if (base && pairsKey !== k) { pairsKey = k; pairsWanted = { left: [...plan], item, got: [] }; run(); }
+    },
+    // Персонаж сменился, а движок ещё отвечает на прошлый вопрос: старым числам уже не верим.
+    pairs: () => (job ? null : pairs),
+    settled: () => !!base && !job && items.every((s) => results.has(s)),
+    room: () => (job ? null : room),
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
-    tree: () => (tree && (tree.error || !tree.rest.length) ? tree : null),
-    get: (item) => results.get(item) || null,
-    state: () => ({ ready: !!base, base, skill, skills, problem, busy: !base && !problem && !!key }),
+    tree: () => (!job && tree && (tree.error || !tree.rest.length) ? tree : null),
+    get: (item) => (!job && results.get(item)) || null,
+    state: () => ({ ready: !!base && !job, base: job ? null : base, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
     stop: () => c?.stop(),
   };
 }

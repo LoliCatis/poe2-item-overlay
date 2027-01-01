@@ -2,117 +2,86 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
 <title>Мой персонаж</title>
 <link rel="stylesheet" href="ui.css">
-<style>
-body{background:var(--ink);padding:20px 24px 16px}
-header{display:flex;align-items:end;gap:18px;margin-bottom:18px}
-header>div{flex:1}
-h1{font-size:36px;line-height:1;overflow-wrap:anywhere}
-header p{margin-top:5px;color:var(--dim)}
-h2{font-size:22px;line-height:1.15}
-button,select,input{font:inherit;color:inherit}
-.btn{min-height:42px;padding:0 18px;border:1px solid var(--bronze);background:var(--raised);font-weight:700;cursor:pointer}
-.btn:hover{background:#372c21}
-:focus-visible{outline:2px solid var(--bone);outline-offset:2px}
-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
-/* Вещи лежат так же, как в инвентаре игры */
-#doll{display:grid;grid-template:"bow r3 helmet amulet quiver" 112px "bow r1 body r2 quiver" 136px "gloves gloves belt boots boots" 92px "jewel jewel jewel jewel jewel" 64px/1.15fr .9fr 1.25fr .9fr 1.15fr;gap:8px}
-.cell{border:1px solid #4a3b29;background:var(--panel);display:grid;place-content:center;justify-items:center;gap:8px;padding:6px;color:#85735c;font-size:15px;line-height:1.1}
-.cell svg{width:48px;height:48px}
-#doll [data-place=bow] svg,#doll [data-place=quiver] svg,#doll [data-place=body] svg{width:72px;height:72px}
-.cell.has{cursor:pointer;color:var(--c);border-color:color-mix(in srgb,var(--c) 55%,var(--ink));background:color-mix(in srgb,var(--c) 11%,var(--ink))}
-.cell.has:hover{background:color-mix(in srgb,var(--c) 20%,var(--ink))}
-.cell[aria-pressed=true]{border-color:var(--c);box-shadow:0 0 0 2px var(--c)}
-#stages{flex:none;display:flex}
-#stages .btn+.btn{border-left:0}
-#stages .btn[aria-pressed=true]{background:var(--bronze);color:#fff}
-header .old{color:#e6b94e}
-#orbs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:18px;text-align:center}
-.orb{width:66px;height:66px;margin:0 auto 7px;border-radius:50%;border:2px solid var(--bronze);position:relative;overflow:hidden;display:grid;place-items:center;background:var(--panel)}
-.orb i{position:absolute;inset:auto 0 0;background:var(--e)}
-.orb svg{width:34px;height:34px;position:relative;color:var(--bone);filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #000)}
-#orbs b{display:block;font-size:22px;line-height:1.05}
-#orbs small{font-size:15px;color:var(--dim)}
-.fire{--e:#c24a1c}.cold{--e:#2f79b5}.lightning{--e:#a98a12}.chaos{--e:#7d3c98}
-#nums{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:16px;color:var(--dim)}
-#nums b{color:var(--bone)}
-.plate{border:2px solid var(--bronze);background:var(--panel)}
-.plate .name{padding:12px 16px 0;color:var(--dim)}
-.first{display:block;margin-top:8px;font-weight:700}
-.title{display:flex;gap:8px;align-items:center;min-height:54px;padding:0 10px 0 16px}
-.title h2{flex:1}
-.title .btn{min-height:34px;padding:0 12px;font-size:15px}
-.buttons{display:flex;flex-wrap:wrap;gap:10px}
-.list{max-height:214px;overflow-y:auto;border-bottom:2px solid var(--bronze)}
-.row-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:7px 16px;border:0;border-left:4px solid transparent;background:none;text-align:left;cursor:pointer}
-.row-item small{display:block;font-size:15px;color:var(--dim)}
-.row-item b{color:var(--c);font-size:18px}
-.row-item:hover{background:var(--raised)}
-.row-item[aria-pressed=true]{background:var(--raised);border-left-color:var(--c)}
-.row-item:focus-visible{outline-offset:-2px}
-.worn{--c:var(--bone)}
-.foot{padding:0 16px 14px;color:var(--dim)}
-.cell .up{color:#62d0d8;font-weight:700;font-size:14px;text-align:center}
-.pane{padding:18px;display:grid;gap:14px}
-.pane ol{padding-left:22px;display:grid;gap:8px}
-.pane p{color:var(--dim)}
-summary{cursor:pointer;color:var(--dim)}details p{margin-top:6px}
-#why{margin-top:6px;color:#e6b94e}#why:empty{display:none}
-label{display:grid;gap:4px;color:var(--dim)}
-input,select{min-height:42px;padding:6px 10px;background:var(--ink);color:var(--bone);border:1px solid #6b563b;width:100%}
-.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
-.over{font-weight:500;color:var(--dim);font-size:.75em}.hands{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--raised)}.hands span{flex-basis:100%;font-weight:700;color:#e6b94e}.hands .btn{min-height:36px;padding:0 14px}.talents{padding-left:24px;margin:10px 0}.talents li{padding:9px 0;border-top:1px solid #33281d}ul.talents{list-style:none;padding-left:0}.talent{display:flex;justify-content:space-between;gap:12px}.talent b{font-size:18px}.talent span{color:var(--dim);white-space:nowrap}.talents small{display:block;color:var(--dim);font-size:15px;margin-top:3px}#tree h3{margin-top:16px}#treeBtn[aria-pressed=true]{background:var(--bronze);color:#fff}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.instead{margin-top:10px;font-weight:700}.trust{display:block;margin-top:8px;color:var(--dim);font-size:14px}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
-.check{display:flex;align-items:center;gap:10px;color:var(--bone)}
-.check input{width:20px;min-height:20px;accent-color:#e6b94e}
-#state{color:#e6b94e}#state:empty{display:none}
-footer{margin-top:18px;font-size:14px;color:#8d806c}
-[hidden]{display:none!important}
-@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
-</style>
+<link rel="stylesheet" href="settings.css">
 </head>
 <body>
-<header><div><h1 id="name"></h1><p id="from"></p><p id="source"></p></div><div id="stages" role="group" aria-label="Билд"></div><button class="btn" id="treeBtn" type="button">Дерево</button><button class="btn" id="toggle" type="button"></button></header>
-<main>
+<header>
+<img src="cat.svg" alt="" width="76" height="76">
+<div><h1 id="name"></h1><p id="from"></p></div>
+<div id="stages" role="group" aria-label="Этап билда"></div>
+</header>
+<div id="guide"></div>
+<nav id="tabs" role="tablist"></nav>
+
+<main id="page-hero" class="two">
 <div>
-<div id="doll"></div>
+<div id="doll" class="framed"></div>
 <div id="orbs"></div>
 <p id="nums"></p>
 </div>
-<div>
-<div class="plate" id="item"></div>
-<div class="plate pane" id="tree" hidden></div>
-<div class="plate pane" id="settings">
-<div id="empty">
+<div id="item" class="plate"></div>
+</main>
+
+<main id="page-plan"></main>
+<main id="page-history"></main>
+<main id="page-tree"></main>
+
+<main id="page-settings">
+<section class="plate" id="empty">
 <h2>Покажи, что на тебе надето</h2>
-<ol style="margin:10px 0">
+<ol>
 <li>В игре наведи курсор на свою надетую вещь.</li>
-<li>Нажми <b class="key"></b>, и вещь появится слева.</li>
+<li>Нажми <kbd class="key-wear"></kbd>, и вещь появится на вкладке «Персонаж».</li>
 <li>Повтори для остальных и впиши свои цифры внизу.</li>
 </ol>
 <details><summary>Или загрузить всё сразу из Path of Building</summary>
 <p id="why"></p>
 <p>Импортируй персонажа через Import/Export Build и сохрани билд в папку <b id="folder"></b></p>
 </details>
-</div>
-<label>Билд из Path of Building<select id="pobFile"></select></label>
+</section>
+<div class="settings">
+<section class="plate">
+<h2>Карточка в игре</h2>
+<label>Размер <output id="scaleOut"></output><input id="scale" type="range" min="80" max="160" step="5"></label>
+<label>Плотность фона <output id="opacityOut"></output><input id="opacity" type="range" min="60" max="100" step="2"></label>
+<label class="check"><input id="brief" type="checkbox">Короткая карточка</label>
+<div id="preview"><div class="card" id="sample"></div></div>
+</section>
+<div>
+<section class="plate">
+<h2>Советы</h2>
+<label>Чем наносишь урон<select id="skill"></select></label>
+<label>Что важнее при размене<select id="focus"></select></label>
+<label>Прибавка, ради которой стоит менять вещь <output id="minOut"></output><input id="min" type="range" min="1" max="10" step="1"></label>
+<fieldset id="keep"><legend>Не хочу терять</legend></fieldset>
+<p>Если вещь отнимает отмеченное, вместо «Надень» будет «Спорная замена».</p>
+</section>
+<section class="plate">
+<h2>Клавиши</h2>
 <div class="row"><label>Оценить вещь<select id="hotkey"></select></label>
 <label>Она на мне<select id="wearKey"></select></label>
 <label>Короче, подробнее<select id="viewKey"></select></label></div>
-<div class="row two"><label>Чем наносишь урон<select id="skill"></select></label>
-<label>Что важнее при размене<select id="focus"></select></label></div>
-<label class="check"><input id="brief" type="checkbox">Короткая карточка в игре</label>
-<div class="buttons"><button class="btn" id="pick" type="button">Выбрать папку с билдами</button> <button class="btn" id="clear" type="button"></button></div>
+</section>
+<section class="plate">
+<h2>Персонаж</h2>
+<label>Билд из Path of Building<select id="pobFile"></select></label>
+<div class="buttons"><button class="btn" id="pick" type="button">Выбрать папку с билдами</button></div>
 <label class="check"><input id="manual" type="checkbox">Вписать цифры вручную</label>
-<label class="check"><input id="saveUnknown" type="checkbox">Сохранять нераспознанные вещи в файл</label>
 <form id="form"><div class="grid" id="fields"></div><button class="btn">Сохранить цифры</button></form>
-<div id="state" role="status"></div>
+</section>
+<section class="plate">
+<h2>Данные</h2>
+<label class="check"><input id="saveUnknown" type="checkbox">Сохранять нераспознанные вещи в файл</label>
+<div class="buttons"><button class="btn" id="clear" type="button"></button></div>
+</section>
 </div>
 </div>
 </main>
+<div id="state" role="status"></div>
 <footer>Урон считает Path of Building, а если его нет, работает быстрая оценка по статам. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
-<script src="icons.js"></script><script src="ui.js"></script><script src="settings.js"></script>
+<script src="icons.js"></script><script src="ui.js"></script><script src="card.js"></script><script src="settings.js"></script>
 </body>
 </html>

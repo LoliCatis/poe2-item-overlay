@@ -14,9 +14,9 @@ const bow = (name, max, aps = "1.20") => parseItem(`Item Class: Bows\nRarity: Ra
 const all = (...items) => items.reduce((s, i) => remember(s, i), []);
 const advice = (list) => Object.fromEntries(list.map((x) => [x.name, x.advice.label]));
 
-test("из просмотренных одна «Надень», остальные объяснены", () => {
+test("без расчёта советуем осторожно, лучшая одна, остальные объяснены", () => {
   const list = rank(all(ring("Bad", 5, 6), ring("Best", 110, 35), ring("Fine", 90, 30), ring("Later", 119, 35, 80)), DEFAULT_PROFILE, b.worn);
-  assert.deepEqual(advice(list), { Later: "Придержи", Best: "Надень", Fine: "Норм", Bad: "Не нужна" });
+  assert.deepEqual(advice(list), { Later: "Придержи", Best: "Предварительно интересно", Fine: "Норм", Bad: "Похоже, хуже" });
   assert.equal(list.at(-1).name, "Bad");
 });
 test("перекованная вещь заменяет старую запись, номера не повторяются", () => {
@@ -30,19 +30,19 @@ test("надетую вещь в список не берём", () => {
 test("луки сравниваем по DPS, без своего DPS не советуем", () => {
   const seen = all(bow("Weak", 50), bow("Strong", 150));
   const bare = b.worn.map((w) => (w.slot === "bow" ? { ...w, props: {} } : w));
-  assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, bare)), { Strong: "Пока не сравнить", Weak: "Пока не сравнить" });
+  assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, bare)), { Strong: "Недостаточно данных", Weak: "Недостаточно данных" });
   const worn = b.worn.map((w) => (w.slot === "bow" ? { ...w, props: { ...w.props, phys: 50, ele: 0, aps: 1.2 } } : w));
-  assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, worn)), { Strong: "Надень", Weak: "Не нужна" });
+  assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, worn)), { Strong: "Предварительно интересно", Weak: "Похоже, хуже" });
 });
 test("без билда есть лучшая, испорченный файл не мешает", () => {
-  assert.deepEqual(advice(rank(all(ring("A", 110, 35), ring("B", 50, 20)), DEFAULT_PROFILE, [])), { A: "Лучшая", B: "Не нужна" });
+  assert.deepEqual(advice(rank(all(ring("A", 110, 35), ring("B", 50, 20)), DEFAULT_PROFILE, [])), { A: "Предварительно интересно", B: "Не нужна" });
   assert.deepEqual(clean([null, {}, { id: 1, item: { slot: "ring" } }]), []);
   assert.deepEqual(clean("x"), []);
   assert.equal(clean(JSON.parse(JSON.stringify(all(ring("A", 1, 1))))).length, 1);
 });
 test("неотмеченный слот не считаем пустым, пустой в билде считаем", () => {
   const helmet = parseItem("Item Class: Helmets\nRarity: Rare\nHat\nHelm\n--------\nItem Level: 70\n--------\n+110 to maximum Life\n+35% to Cold Resistance");
-  assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn)), { Hat: "Лучшая" });
+  assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn)), { Hat: "Предварительно интересно" });
   assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn, true)), { Hat: "Надень" });
 });
 test("вещь для билда после кампании придерживаем, а сам этап без важностей не виден", () => {
@@ -54,8 +54,8 @@ test("вещь для билда после кампании придержив�
     assert.equal(ready("farmer"), false);
     assert.equal(advice(rank(seen, DEFAULT_PROFILE, [])).Then, "Не нужна");
     STAGES.farmer.weights = { ring: { "# to maximum Mana": 10 } };
-    assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, [])), { Now: "Лучшая", Then: "На потом" });
-    assert.equal(advice(rank(seen, { ...DEFAULT_PROFILE, stage: "farmer" }, [])).Then, "Лучшая");
+    assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, [])), { Now: "Предварительно интересно", Then: "На потом" });
+    assert.equal(advice(rank(seen, { ...DEFAULT_PROFILE, stage: "farmer" }, [])).Then, "Предварительно интересно");
   } finally { STAGES.farmer.weights = before; }
 });
 test("надетая вещь с русским именем из игры не попадает в список второй раз", () => {
@@ -74,4 +74,15 @@ test("старая запись: разорванное свойство скл�
   assert.deepEqual([fixed.item.mods.length, fixed.item.unknown], [3, []]);
   const en = parsePobItem("Rarity: UNIQUE\nThe Knight-errant\nMail Sabatons\nItem Level: 12\nImplicits: 0\n10% increased Movement Speed\n61% increased Armour and Evasion\nAlternating every 5 seconds:\n100% increased Armour\n100% increased Evasion Rating");
   assert.equal(rank([fixed], DEFAULT_PROFILE, [{ ...en, place: "Boots" }]).length, 0);
+});
+
+test("пара с мелкой прибавкой ценой скорости атаки не показывается", () => {
+  const { bestPairs } = require("../src/pairs");
+  const was = { fire: 75, cold: 20, lightning: 75, rate: 2 }, now = { ...was, cold: 40, rate: 1.9 };
+  const side = (id) => ({ id, name: `вещь ${id}`, alone: 0, comfort: [], special: [] });
+  const pair = (damage, life) => [{ a: side(1), b: side(2), e: { damage, life, was, now, broken: [] } }];
+  const profile = { focus: "even", min: 2, keep: [] };
+  assert.deepEqual(bestPairs(pair(3, 1), profile), []);
+  assert.deepEqual(bestPairs(pair(9, 1), profile)[0].lost, ["скорость атаки"]);
+  assert.deepEqual(bestPairs(pair(9, 1), { ...profile, keep: ["speed"] }), []);
 });

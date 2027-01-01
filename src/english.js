@@ -22,10 +22,12 @@ function lines(mod) {
   const list = turned ? e.minus : [mod.ref, ...e.plus.filter((t) => t !== mod.ref.toLowerCase())];
   // «…found in Map» относится к картам, на вещи та же строка короче.
   list.sort((a, b) => / in map$/i.test(a) - / in map$/i.test(b));
-  return [...new Set(list.map((t) => {
+  // «+100% Surpassing chance…»: часть свойств PoB узнаёт только со знаком, поэтому даём и такой вариант.
+  const all = list.map((t) => {
     let i = 0;
     return t.replace(/([+-]?)#/g, (_, sign) => `${!sign && i === 0 && /^#%? to /.test(t) && values[0] > 0 ? "+" : sign}${values[i++] ?? 0}`);
-  }))];
+  });
+  return [...new Set([...all, ...all.filter((t) => /^\d/.test(t)).map((t) => `+${t}`)])];
 }
 const english = (name) => NAMES[name] || (/[а-я]/i.test(name) ? NAMES[LONGEST.find((n) => name.includes(n))] : name) || null;
 

@@ -55,7 +55,7 @@ function variants(item, o) {
 
 const text = (a) => a.mods.map((m) => russian(m.ref, m.values)).join(" и ");
 const sign = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
-const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${sign(e.damage)}`, Math.abs(e.life) >= 1 && `выдержишь ${sign(e.life)}`].filter(Boolean).join(", ");
+const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${sign(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${sign(e.life)}`].filter(Boolean).join(", ");
 
 // results: { self: вещь против надетой, list: [каждый вариант против самой вещи] } или null, если точного расчёта нет.
 function potential(item, r, profile, results) {

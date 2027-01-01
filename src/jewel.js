@@ -1,13 +1,14 @@
 "use strict";
 // Самоцветы. Весов из гайда для них нет, поэтому и вещь, и каждое свойство судим только по расчёту движка.
 const TIERS = require("./data/tiers.json");
-const NAMES = require("./data/passives.json");
+const { passive } = require("./passives");
 const { gain, weigh } = require("./exact");
 const { jewelBase } = require("./item");
 const { points } = require("./words");
+const { levelOf, WORDS } = require("./advice");
 
 const BETTER = ["better", "trade", "same", "worse", "breaks"];
-const near = (s) => `рядом с талантом «${NAMES[s.near?.id] || s.near?.name || "?"}»`;
+const near = (s) => `рядом с талантом «${passive(s.near)}»`;
 const TINY = 0.1; // меньше движок почти наверняка просто округляет
 
 // Свойство в процентах урона и живучести. Границы подобраны вручную: одно свойство обычно даёт 1–3%.
@@ -15,7 +16,7 @@ const partGrade = (g) => (g >= 2 ? "top" : g >= 1 ? "good" : g >= 0.3 ? "mid" : 
 const totalGrade = (g) => (g >= 6 ? "top" : g >= 3 ? "good" : g >= 1 ? "mid" : "trash");
 const LABEL = { top: "Отлично", good: "Хорошо", mid: "Так себе", trash: "Говно" };
 const tenth = (n) => `${n > 0 ? "+" : "−"}${String(Math.abs(Math.round(n * 10) / 10)).replace(".", ",")}%`;
-const say = (e) => [Math.abs(e.damage) >= TINY && `урон ${tenth(e.damage)}`, Math.abs(e.life) >= TINY && `выдержишь ${tenth(e.life)}`].filter(Boolean).join(", ");
+const say = (e) => [Math.abs(e.damage) >= TINY && `урон ${tenth(e.damage)}`, Math.abs(e.life) >= TINY && `живучесть ${tenth(e.life)}`].filter(Boolean).join(", ");
 
 // parts: самоцвет без каждого из свойств против целого. Сколько потерял без свойства, столько оно и даёт.
 function partStats(item, parts, focus) {
@@ -35,9 +36,9 @@ function partStats(item, parts, focus) {
 function applyJewel(r, exact, item, focus) {
   const unknown = item.unknown.map((text) => ({ text, grade: "unknown", label: "Не распознал", weight: 0 }));
   if (!exact) return { ...r, stats: [...partStats(item, [], focus), ...unknown] };
-  const note = exact.error ? "Точно посчитать не вышло" : exact.missed.length ? `Точно не посчитать, не понял свойство: ${exact.missed[0]}` : "";
+  const note = exact.error ? "точно посчитать не вышло" : exact.missed.length ? `не понял свойство: ${exact.missed[0]}` : "";
   const stats = [...partStats(item, note ? [] : exact.parts, focus), ...unknown];
-  if (note) return { ...r, stats, exactNote: note };
+  if (note) return { ...r, stats, sure: { level: "none", text: note } };
   const total = exact.parts && stats.reduce((n, s) => n + (s.gain || 0), 0);
   const graded = exact.parts ? { grade: totalGrade(total), label: LABEL[totalGrade(total)] } : {};
   const all = exact.places.filter((p) => p.socket).map((p) => {
@@ -52,23 +53,24 @@ function applyJewel(r, exact, item, focus) {
   // Обычному самоцвету всё равно, где лежать.
   const same = open.filter((v) => v.free && Math.abs(gain(v.exact, focus) - gain(best.exact, focus)) < TINY);
   if (best.free && same.length > 1) best.where = `Любое пустое гнездо, например ${best.where.slice("Пустое гнездо ".length)}`;
-  return { ...r, ...graded, stats, trust: exact.wornMissed ? `Точность средняя: на надетых вещах не понято свойств: ${exact.wornMissed}` : "Точность хорошая: все свойства поняты", compare: { ...best, other: null } };
+  return { ...r, ...graded, stats, sure: levelOf(item, exact), compare: { ...best, other: null } };
 }
 
 function adviseJewel(x, list, focus) {
   const { r } = x, v = r.compare;
   if (r.noSocket) return ["Придержи", "рядом с твоим деревом нет гнёзд"];
-  if (!v?.exact) return ["Пока не сравнить", r.exactNote ? r.exactNote[0].toLowerCase() + r.exactNote.slice(1) : "самоцветы считает Path of Building, нужен импортированный персонаж"];
+  if (!v?.exact) return ["Недостаточно данных", r.sure?.text || "самоцветы считает Path of Building, нужен импортированный персонаж"];
   const e = v.exact, g = gain(e, focus), total = (y) => gain(y.r.compare.exact, focus);
   if (v.points) return v.kind === "better" ? ["Придержи", `сначала открой гнездо: ${points(v.points)}`] : ["Не нужен", "билду почти ничего не даёт"];
   if (v.kind === "breaks") return ["Не вставляй", `не хватит ${e.broken.join(" и ")} для остального`];
-  if (v.kind === "trade") return ["Реши сам", say(e)];
+  if (v.kind === "trade") return ["Спорная замена", say(e)];
   if (v.kind === "worse") return ["Не нужен", v.free ? say(e) : "хуже вставленного"];
   if (v.free && g < TINY) return ["Не нужен", "на урон и живучесть не влияет"];
+  const put = r.sure.level === "high" ? "Вставь" : "Вероятно поможет";
   // Два самоцвета не спорят, пока им хватает разных гнёзд.
   const rival = list.filter((y) => y !== x && y.r.compare?.place === v.place && total(y) > g + TINY).sort((a, b) => total(b) - total(a))[0];
   if (rival) return ["Норм", `в это гнездо лучше: ${rival.item.name}`];
-  if (v.kind === "same") return v.free ? ["Вставь", "гнездо пустое, немного поможет"] : ["Норм", "примерно как вставленный"];
-  return ["Вставь", v.free ? "в пустое гнездо" : `вместо «${v.name}»`];
+  if (v.kind === "same") return v.free ? [put, "гнездо пустое, немного поможет"] : ["Норм", "примерно как вставленный"];
+  return [put, v.free ? "в пустое гнездо" : `вместо «${v.name}»`];
 }
 module.exports = { applyJewel, adviseJewel, partStats };

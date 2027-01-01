@@ -115,8 +115,8 @@ function resistWeights({ fire, cold, lightning, chaos }) {
 // Два этапа. penalty: сколько сопротивлений стихиям снимает игра, −50% в шестой главе и −60% после неё.
 // Пока у этапа нет своих важностей, работают важности прокачки.
 const STAGES = {
-  leveling: { name: "Прокачка", skill: "Lightning Arrow", penalty: -50, guide: GUIDE, weights: WEIGHTS },
-  farmer: { name: "После кампании", skill: "Lightning Arrow", penalty: -60, guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null },
+  leveling: { name: "Прокачка", title: "Lightning Arrow Deadeye leveling", author: "Fubgun", skill: "Lightning Arrow", penalty: -50, guide: GUIDE, weights: WEIGHTS },
+  farmer: { name: "После кампании", title: "Lightning Arrow Farmer", author: "Fubgun", skill: "Lightning Arrow", penalty: -60, guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null },
 };
 const ready = (stage) => !!STAGES[stage]?.weights;
 const weightsFor = (slot, profile) => ({ ...resistWeights(profile), ...(STAGES[ready(profile.stage) ? profile.stage : "leveling"].weights[slot]) });
@@ -124,7 +124,23 @@ const weightsFor = (slot, profile) => ({ ...resistWeights(profile), ...(STAGES[r
 // Что важнее при размене. Числа: во сколько раз процент урона дороже процента живучести.
 const FOCUS = { even: { name: "Поровну", damage: 1, life: 1 }, damage: { name: "Урон", damage: 2, life: 1 }, life: { name: "Живучесть", damage: 1, life: 2 } };
 
+// Что урон и живучесть не показывают. Потерю этого называем отдельно, а игрок может запретить терять любое из них.
+// field: что смотреть в расчёте движка, refs: свойства вещи. Скорость атаки уже есть в уроне, поэтому к нему её не прибавляем.
+const COMFORT = [
+  { id: "speed", name: "Скорость атаки", field: "rate", refs: ["#% increased Attack Speed"] },
+  { id: "run", name: "Скорость бега", field: "run", refs: ["#% increased Movement Speed"] },
+  { id: "arrows", name: "Число снарядов", field: "arrows", refs: ["Bow Attacks fire # additional Arrows", "Bow Attacks have #% Surpassing chance to fire an additional Projectile"] },
+  { id: "pierce", name: "Пробивание целей", unit: "%", refs: ["#% Surpassing chance to Pierce a target"] },
+  { id: "flight", name: "Скорость снарядов", unit: "%", refs: ["#% increased Projectile Speed"] },
+  { id: "lifekill", name: "Здоровье за убийство", refs: ["Gain # Life per enemy killed"] },
+  { id: "manakill", name: "Мана за убийство", refs: ["Gain # Mana per enemy killed"] },
+  { id: "rarity", name: "Редкость находок", unit: "%", refs: ["#% increased Rarity of Items found in Map", "#% increased Rarity of Items found"] },
+];
+
 const DEFAULT_PROFILE = {
+  scale: 100, opacity: 96, // вид карточки, в процентах
+  min: 2, // прибавку меньше этой считаем незаметной
+  keep: [], // что из COMFORT игрок не хочет терять
   focus: "even",
   skill: "", // пусто: берём из гайда, а если его в билде нет, то самое развитое умение
   stage: "leveling",
@@ -134,4 +150,4 @@ const DEFAULT_PROFILE = {
   hotkey: "F4", wearKey: "F5", viewKey: "F7", brief: false,
 };
 
-module.exports = { FOCUS, GUIDE, WEIGHTS, STAGES, ready, weightsFor, DEFAULT_PROFILE };
+module.exports = { FOCUS, COMFORT, GUIDE, WEIGHTS, STAGES, ready, weightsFor, DEFAULT_PROFILE };

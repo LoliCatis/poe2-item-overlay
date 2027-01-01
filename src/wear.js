@@ -1,11 +1,8 @@
 "use strict";
 // Надетые вещи, которые игрок отметил сам, без Path of Building.
 const { judge, givesOf, sameItem } = require("./judge");
+const { PLACES } = require("./exact");
 
-const PLACES = {
-  bow: ["Weapon 1"], quiver: ["Weapon 2"], helmet: ["Helmet"], body_armour: ["Body Armour"], gloves: ["Gloves"],
-  boots: ["Boots"], amulet: ["Amulet"], belt: ["Belt"], ring: ["Ring 1", "Ring 2"],
-};
 const PAIR = { "Ring 1": "Ring 2", "Ring 2": "Ring 1" };
 const fits = (item, place) => (item.slot === "jewel" ? /^Jewel \d+$/.test(place || "") : !!PLACES[item.slot]?.includes(place));
 const print = (item) => (item ? JSON.stringify([item.name, item.mods.map((m) => [m.ref, m.value])]) : null);

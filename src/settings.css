@@ -1,0 +1,135 @@
+/* Окно персонажа */
+body{background:var(--ink);padding:16px 24px;min-height:100vh;display:flex;flex-direction:column}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header{display:flex;align-items:center;gap:18px}
+header>div:nth-child(2){flex:1}
+header img{flex:none}
+h1{font-size:36px;color:var(--gold);overflow-wrap:anywhere}
+h2{font-size:22px;color:var(--gold)}
+h3{font-size:19px;color:var(--gold)}
+header p{margin-top:4px;color:var(--dim)}
+.btn{min-height:40px;padding:0 16px;border:1px solid var(--bronze);background:var(--raised);font-weight:500}
+.btn:hover{background:#323740}
+#stages{display:flex;flex:none}
+#stages .btn+.btn{border-left:0}
+.btn[aria-pressed=true]{background:#5d4929;border-color:var(--gold);color:#fff}
+#guide{margin-top:10px;display:flex;flex-wrap:wrap;gap:4px 26px;color:var(--dim)}
+#guide b{color:var(--text);font-weight:500}
+#guide .warn{flex-basis:100%}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;margin:14px 0 18px;border-bottom:1px solid var(--bronze)}
+#tabs button{min-height:44px;padding:0 20px;border:0;border-bottom:3px solid transparent;background:none;color:var(--dim);font:700 20px/1 Philosopher,"Segoe UI",serif}
+#tabs button:hover{color:var(--text)}
+#tabs button[aria-selected=true]{color:var(--gold);border-bottom-color:var(--gold)}
+#tabs span{margin-left:8px;font:600 16px/1 "Fira Sans",sans-serif;color:#96d274}
+main{flex:1}
+.two{display:grid;grid-template-columns:minmax(0,10fr) minmax(0,13fr);gap:24px;align-items:start}
+.plate{border:1px solid var(--line);background:var(--panel)}
+.framed{position:relative}
+/* Снаряжение лежит так же, как в инвентаре игры */
+#doll{display:grid;grid-template:"bow r3 helmet amulet quiver" 112px "bow r1 body r2 quiver" 136px "gloves gloves belt boots boots" 96px "jewel jewel jewel jewel jewel" 60px/1.15fr 1fr 1.25fr 1fr 1.15fr;gap:8px;padding:16px;background:var(--panel)}
+#doll::after{content:"";position:absolute;inset:0;pointer-events:none;border:32px solid transparent;border-image:url(frame.svg) 32 stretch}
+.cell{position:relative;border:1px solid var(--line);background:var(--ink);display:grid;place-content:center;justify-items:center;gap:8px;padding:6px;color:#a9a294;line-height:1.1}
+.cell svg{width:48px;height:48px}
+#doll [data-place=bow] svg,#doll [data-place=quiver] svg,#doll [data-place=body] svg{width:72px;height:72px}
+.cell.has{color:var(--c);border-color:color-mix(in srgb,var(--c) 50%,var(--ink));background:color-mix(in srgb,var(--c) 10%,var(--ink))}
+.cell.has:hover{background:color-mix(in srgb,var(--c) 20%,var(--ink))}
+.cell[aria-pressed=true]{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
+.cell .better{font-weight:600;text-align:center}
+.cell .first{position:absolute;top:0;left:0;min-width:26px;padding:5px 7px;background:var(--gold);color:var(--ink);font-weight:600;line-height:1}
+#doll [data-place=jewel]{grid-auto-flow:column;align-items:center;gap:14px}
+#doll [data-place=jewel] svg{width:32px;height:32px}
+.crest{grid-area:r3;place-self:center;opacity:.9}
+.legend{padding:10px 2px 0;color:var(--dim)}
+#orbs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px;text-align:center}
+.orb{width:60px;height:60px;margin:0 auto 6px;border-radius:50%;border:2px solid var(--bronze);position:relative;overflow:hidden;display:grid;place-items:center;background:var(--panel)}
+.orb i{position:absolute;inset:auto 0 0;background:var(--e)}
+.orb svg{width:32px;height:32px;position:relative;filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #000)}
+#orbs b{display:block;font-size:22px;line-height:1.1}
+#orbs .low b{color:#f58370}
+#orbs small{font-size:16px;color:var(--dim)}
+#orbs .over{font-weight:400;font-size:16px;color:var(--dim)}
+#nums{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:14px;color:var(--dim)}
+#nums b{color:var(--text);font-weight:600}
+/* Список вещей слота */
+.title{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px}
+.title h2{flex:1}
+.list{max-height:196px;overflow-y:auto;border-block:1px solid var(--line)}
+.row-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;width:100%;padding:8px 16px;border:0;border-left:3px solid transparent;background:none;text-align:left}
+.row-item small{display:block;font-size:16px;color:var(--dim)}
+.row-item>b{color:var(--c);text-align:right}
+.row-item:hover,.row-item[aria-pressed=true]{background:var(--raised)}
+.row-item[aria-pressed=true]{border-left-color:var(--gold)}
+.row-item:focus-visible{outline-offset:-2px}
+.row-item+.row-item{border-top:1px solid #292d34}
+.hands{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--raised);border-bottom:1px solid var(--line)}
+.hands span{flex-basis:100%;font-weight:500}
+.buttons{display:flex;flex-wrap:wrap;gap:10px}
+/* Было и стало рядом */
+.side{width:100%;border-collapse:collapse;table-layout:fixed}
+.side th{text-align:left;padding:10px 16px 8px;font:700 18px/1.15 Philosopher,"Segoe UI",serif;color:var(--gold);vertical-align:bottom;overflow-wrap:anywhere}
+.side th small{display:block;font:400 16px/1.3 "Fira Sans",sans-serif;color:var(--dim)}
+.side td{padding:8px 16px;border-top:1px solid #292d34;vertical-align:top}
+.side td+td,.side th+th{border-left:1px solid var(--line)}
+.side .none{color:#a9a294}
+.side .mark{display:block;color:var(--c)}
+.side .mark b{margin-right:8px}
+.side .junk-row{color:var(--dim)}
+.why-box summary,details summary{cursor:pointer;color:var(--gold);font-weight:500}
+.why-box dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;margin-top:10px}
+.why-box dt{color:var(--dim)}.why-box dd{margin:0}
+.hope ul{margin:6px 0;padding-left:20px}.hope small{display:block;font-size:16px;color:var(--dim)}
+/* Что менять */
+.stack{display:grid;gap:18px}
+.stack>section{padding:16px 20px}
+.stack p,.settings p,#page-settings p,.pane p{color:var(--dim);margin-top:4px}
+.plan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.finds{display:grid;gap:1px;margin:10px -20px 0}
+.pair{padding:12px 0}.pair+.pair{border-top:1px solid var(--line)}
+.pair ul{list-style:none;padding:0;margin-bottom:6px}.pair li{padding:2px 0}.pair li b{color:var(--gold);font-weight:600}
+.slots{display:grid;gap:2px;margin:12px -20px 0}
+.slot{display:grid;grid-template-columns:28px 32px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;padding:8px 20px;border:0;background:none;text-align:left}
+.slot:hover{background:var(--raised)}
+.slot>svg{width:32px;height:32px;color:var(--dim)}
+.slot .n{font:700 22px/1 Philosopher,serif;color:var(--gold)}
+.slot small{display:block;font-size:16px;color:var(--dim);overflow-wrap:anywhere}
+.slot .num{text-align:right;white-space:nowrap}.slot .num span{display:block}.slot .num b{color:#96d274}
+.weak{display:flex;gap:16px;align-items:center}.weak>svg{width:44px;height:44px;color:var(--e);flex:none}
+.cold svg{color:#7cc4ee}.fire svg{color:#f0813f}.lightning svg{color:#f2dc5d}.chaos svg{color:#c77fe0}
+#orbs .orb svg{color:#fff}
+/* История */
+.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:14px}
+.filters label{width:220px}
+.filters p{margin-left:auto;color:var(--dim)}
+.log{display:grid;grid-template-columns:36px minmax(0,1.1fr) minmax(0,1.3fr) auto auto;gap:16px;align-items:center;padding:9px 16px}
+.log+.log{border-top:1px solid #292d34}
+.log>svg{width:32px;height:32px;color:var(--dim)}
+.log small{display:block;font-size:16px;color:var(--dim)}
+.log b{color:var(--c)}.log .open{border:0;background:none;text-align:left;padding:0;font-weight:500}.log .open:hover{color:var(--gold)}
+.log time{color:var(--dim);white-space:nowrap}
+/* Дерево */
+.talents{padding-left:26px;margin:10px 0 0}.talents li{padding:10px 0;border-top:1px solid var(--line)}
+ul.talents{list-style:none;padding-left:0}
+.talent{display:flex;justify-content:space-between;gap:12px}.talent b{font-size:18px}.talent span{color:var(--dim);white-space:nowrap}
+.talents small{display:block;color:var(--dim);font-size:16px;margin-top:3px}.talents small.warn{color:#efc35c}
+.gains{display:flex;flex-wrap:wrap;gap:0 22px;margin-top:3px}.gains b{color:var(--c)}
+/* Настройки */
+.settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.settings section,#empty{padding:16px 20px;display:grid;gap:14px}
+.settings>div{display:grid;gap:18px}
+#empty{margin-bottom:18px}#empty ol{padding-left:22px;display:grid;gap:8px}
+label{display:grid;gap:4px;color:var(--dim)}
+label:has(output){grid-template-columns:1fr auto}label:has(output) input{grid-column:1/-1}
+label output{color:var(--text);font-weight:600}
+input,select{min-height:42px;padding:6px 10px;background:var(--ink);color:var(--text);border:1px solid #6b6557;width:100%}
+input[type=range]{min-height:28px;padding:0;border:0;background:none;accent-color:var(--gold)}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.check{display:flex;align-items:center;gap:10px;color:var(--text)}
+.check input{width:20px;min-height:20px;flex:none;accent-color:var(--gold)}
+fieldset{border:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}legend{color:var(--dim);margin-bottom:6px}
+#preview{overflow:auto;max-height:640px;padding:16px;background:repeating-linear-gradient(45deg,#3c4a3d,#3c4a3d 14px,#4a4436 14px,#4a4436 28px)}
+#state{position:fixed;right:24px;bottom:20px;padding:12px 18px;background:#5d4929;border:1px solid var(--gold)}#state:empty{display:none}
+footer{margin-top:20px;color:#a9a294}
+@media(max-width:960px){.two,.plan,.settings{grid-template-columns:minmax(0,1fr)}.log{grid-template-columns:36px minmax(0,1fr) auto}.log .why,.log time{display:none}}

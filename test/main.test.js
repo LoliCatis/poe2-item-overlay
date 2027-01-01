@@ -1,0 +1,131 @@
+"use strict";
+// main.js целиком, только Electron, клавиши Windows и движок подставные: на вопросы движка отвечает сам тест.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const Module = require("module");
+const { EventEmitter } = require("events");
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "overlay-")), home = path.join(root, "app"), pob = path.join(root, "pob");
+fs.mkdirSync(home);
+for (const f of ["Launch.lua", "Modules/CalcSetup.lua", "TreeData/1_0/x", "lua51.dll"]) { fs.mkdirSync(path.dirname(path.join(pob, f)), { recursive: true }); fs.writeFileSync(path.join(pob, f), ""); }
+fs.mkdirSync(path.join(root, "Builds"));
+fs.copyFileSync(path.join(__dirname, "pob-sample.xml"), path.join(root, "Builds", "Sample.xml"));
+fs.writeFileSync(path.join(home, "profile.json"), JSON.stringify({ pobFile: path.join(root, "Builds", "Sample.xml") }));
+
+const keys = {}, ipc = {}, sent = { result: [], character: [] }, asked = [];
+let clip = "", stamp = 1;
+class Window {
+  constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)) }; }
+  setAlwaysOnTop() {} setIgnoreMouseEvents() {} loadFile() {} on() {} focus() {} hide() {} showInactive() {} setBounds() {}
+  isVisible() { return true; }
+}
+const engine = Object.assign(new EventEmitter(), {
+  // Улучшения, пары и находки здесь не проверяем: на них движок сразу отвечает отказом.
+  postMessage: (q) => { if (["variants", "pairs", "tree"].includes(q.cmd)) setImmediate(() => reply(q, { error: "не в этом тесте" })); else asked.push(q); },
+  kill() {},
+});
+const display = { workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
+const electron = {
+  app: { isPackaged: false, getPath: () => path.join(root, "none"), getVersion: () => "test", requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on() {}, quit() {} },
+  BrowserWindow: Window, utilityProcess: { fork: () => engine }, Menu: { buildFromTemplate: () => ({}) },
+  Tray: class { setContextMenu() {} on() {} setToolTip() {} displayBalloon() {} },
+  clipboard: { readText: async () => clip }, globalShortcut: { register: (k, f) => { keys[k] = f; return true; }, unregister() {}, unregisterAll() {} },
+  dialog: {}, ipcMain: { on() {}, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
+  screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display },
+};
+const win = { activeTitle: () => "Path of Exile 2", pressCopy: () => { stamp++; }, clipboardStamp: () => stamp, clipboardHasText: () => true };
+const load = Module._load, real = { platform: process.platform, engine: process.env.POB_ENGINE };
+// Программа хранит всё в папке над src: подменяем её временной, чтобы не трогать настоящую.
+const source = path.join(__dirname, "..", "src");
+fs.cpSync(source, path.join(home, "src"), { recursive: true });
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const until = async (f) => { for (let i = 0; i < 400; i++) { const v = f(); if (v) return v; await tick(); } throw new Error("не дождался"); };
+// Ждёт вопрос движку и отвечает на него. Посторонние вопросы остаются без ответа.
+const question = (cmd) => until(() => { const i = asked.findIndex((q) => q.cmd === cmd); return i >= 0 && asked.splice(i, 1)[0]; });
+const reply = (q, r) => engine.emit("message", { ...r, id: q.id });
+const numbers = (dps, ehp) => ({ CombinedDPS: dps, BossDPS: dps, TotalEHP: ehp, Life: 1000, Mana: 300, Str: 100, Dex: 100, Int: 100, FireResist: 60, ColdResist: 60, LightningResist: 60, ChaosResist: 0, FireResistTotal: 60, ColdResistTotal: 60, LightningResistTotal: 60, ChaosResistTotal: 0, EffectiveMovementSpeedMod: 1 });
+const base = numbers(1000, 1000);
+const swap = (q, dps, ehp) => reply(q, { base, slots: Object.fromEntries(q.slots.map((s) => [s, numbers(dps, ehp)])), unknown: [] });
+const ring = (name, life) => `Item Class: Rings\nRarity: Rare\n${name}\nGold Ring\n--------\nRequires: Level 10\n--------\nItem Level: 70\n--------\n+${life} to maximum Life`;
+const press = async (key, text) => { clip = text; await keys[key](); };
+const card = () => sent.result.at(-1), row = (name) => ipc.character().seen.find((s) => s.name === name);
+const same = (name) => { assert.equal(card().name, name); assert.deepEqual(card().advice, row(name).advice); return card().advice.label; };
+const ready = async () => { reply(await question("load"), { base, skill: "Bow Shot", skills: ["Bow Shot"], unknown: [] }); };
+
+test.before(async () => {
+  Module._load = function (id, ...rest) { return id === "electron" ? electron : id === "./win" ? win : load.call(this, id, ...rest); };
+  Object.defineProperty(process, "platform", { value: "win32" });
+  process.env.POB_ENGINE = pob;
+  const { setInterval: every, setTimeout: later } = global;
+  // Слежение за окном игры не должно держать тест живым.
+  global.setInterval = (...a) => every(...a).unref();
+  global.setTimeout = (f, ms, ...a) => { const t = later(f, ms, ...a); if (ms >= 100) t.unref(); return t; };
+  require(path.join(home, "src", "main.js"));
+  await until(() => keys.F4);
+});
+test.after(() => {
+  Module._load = load;
+  Object.defineProperty(process, "platform", { value: real.platform });
+  if (real.engine == null) delete process.env.POB_ENGINE; else process.env.POB_ENGINE = real.engine;
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("пока движок считает, твёрдого совета нет ни на карточке, ни в окне", async () => {
+  await press("F4", ring("First", 40));
+  assert.equal(same("First"), "Считаю…");
+  reply(await question("start"), {});
+  await ready();
+  const q = await question("swap");
+  await tick();
+  assert.equal(same("First"), "Считаю…");
+  swap(q, 1200, 1000);
+  await until(() => card().compare?.exact);
+  assert.equal(same("First"), "Надень");
+  assert.equal(Math.round(card().compare.exact.damage), 20);
+});
+test("поздний ответ движка не попадает на другую вещь", async () => {
+  await press("F4", ring("Second", 50));
+  const second = await question("swap");
+  await press("F4", ring("Third", 60));
+  swap(second, 1500, 1000);
+  const third = await question("swap");
+  assert.equal(same("Third"), "Считаю…");
+  assert.equal(Math.round(row("Second").compare.exact.damage), 50);
+  swap(third, 700, 1000);
+  await until(() => card().compare?.exact);
+  assert.equal(same("Third"), "Хуже надетой");
+  assert.equal(Math.round(card().compare.exact.damage), -30);
+});
+test("F5 сразу снимает старые советы, даже если движок занят другим вопросом", async () => {
+  await press("F4", ring("Fourth", 70));
+  const late = await question("swap");
+  await press("F5", ring("Second", 50));
+  assert.equal(card().worn, "new");
+  assert.ok(ipc.character().worn.some((w) => w.name === "Second"));
+  assert.equal(row("Second"), undefined);
+  for (const name of ["First", "Third", "Fourth"]) assert.equal(row(name).advice.label, "Считаю…", name);
+  // Ответ посчитан ещё со старым кольцом, он никому не нужен.
+  swap(late, 5000, 5000);
+  const again = await question("load");
+  assert.ok(Object.values(again.worn).some((w) => w.head.includes("Second") || JSON.stringify(w).includes("+50 to maximum Life")));
+  assert.equal(row("Fourth").compare?.exact, undefined);
+  reply(again, { base, skill: "Bow Shot", skills: ["Bow Shot"], unknown: [] });
+  for (let i = 0; i < 4; i++) swap(await question("swap"), 900, 1000);
+  await until(() => row("First").compare?.exact && row("Third").compare?.exact && row("Fourth").compare?.exact);
+  assert.equal(row("First").advice.label, "Хуже надетой");
+});
+test("смена умения и этапа пересчитывает советы заново", async () => {
+  ipc.save({ skill: "Lightning Arrow" });
+  assert.equal(row("First").advice.label, "Считаю…");
+  const q = await question("load");
+  assert.equal(q.skills[0], "Lightning Arrow");
+  ipc.save({ stage: "farmer" });
+  assert.equal(ipc.character().guide.borrowed, true);
+  reply(q, { base, skill: "Lightning Arrow", skills: [], unknown: [] });
+  assert.equal((await question("load")).penalty, -60);
+  assert.equal(row("First").advice.label, "Считаю…");
+});

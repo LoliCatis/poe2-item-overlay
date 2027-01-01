@@ -6,13 +6,15 @@ const { parseItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
 const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active } = require("./wear");
 const { remember, clean, rank } = require("./seen");
-const { createExact, findEngine } = require("./exact");
+const { createExact, findEngine, gain } = require("./exact");
 const { toEnglish } = require("./english");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
 const { options, variants, potential } = require("./potential");
 const { adviseTree } = require("./tree");
-const { FOCUS, DEFAULT_PROFILE, STAGES, ready } = require("./build");
+const { roomPlan, bestFind } = require("./room");
+const { pairPlan, bestPairs } = require("./pairs");
+const { FOCUS, COMFORT, DEFAULT_PROFILE, STAGES, ready } = require("./build");
 
 const GAME = "Path of Exile 2";
 const SELF_TEST = process.argv.includes("--self-test");
@@ -46,6 +48,9 @@ function cleanProfile(raw) {
   out.stage = STAGES[raw?.stage] ? raw.stage : DEFAULT_PROFILE.stage;
   out.brief = raw?.brief === true;
   out.focus = FOCUS[raw?.focus] ? raw.focus : DEFAULT_PROFILE.focus;
+  // Вид карточки и строгость советов.
+  for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100], min: [1, 10] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
+  out.keep = Array.isArray(raw?.keep) ? COMFORT.map((c) => c.id).filter((id) => raw.keep.includes(id)) : DEFAULT_PROFILE.keep;
   out.skill = typeof raw?.skill === "string" ? raw.skill.slice(0, 80) : "";
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
@@ -149,13 +154,33 @@ const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
 // Имена в билде английские. Если вещь уже смотрели в игре, показываем её русское имя.
 const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, name: seen.find((s) => sameItem(s.item, w))?.item.name || w.name }));
 
+// Какой билд стоит за советом. Своих важностей у этапа может не быть, и об этом говорим прямо.
+function guide() {
+  const { name, title, author } = STAGES[profile.stage];
+  return { stage: name, title, author, skill: exact.state().skill || "", borrowed: !ready(profile.stage), focus: FOCUS[profile.focus].name };
+}
+const pending = (item) => { const s = exact.state(); return s.busy || (s.ready && !exact.get(item)); };
+// Пока движок считает, вывода нет: иначе на миг показался бы один совет, а потом другой.
+function judged(list, p = current()) {
+  return rank(list, p, named(worn()), !!build, exact.get).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
+}
+// Долгие вопросы движку: что слабее всего и какие находки хороши вместе. Нужны только открытому окну.
+function askMore(p, seenNow) {
+  if (!settings || !exact.settled()) return;
+  const focus = profile.focus, byId = (id) => seen.find((s) => s.id === id).item;
+  exact.askPairs(pairPlan(seenNow, focus), byId);
+  exact.askRoom(roomPlan(worn(), p), (plan, each) => bestFind(plan, each, focus), focus);
+}
 function character() {
-  const p = current();
+  const p = current(), found = judged(seen, p);
+  askMore(p, found);
+  const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
   return {
+    guide: guide(), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, pairs: exact.pairs() && bestPairs(exact.pairs(), profile).filter((x) => x.items.every((i) => seen.some((s) => s.id === i.id))),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), noGuide: !ready(profile.stage), focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
-    worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, named(worn()), !!build, exact.get), latest,
+    worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
     exact: (({ ready: on, busy, skill, skills, problem }) => ({ on, busy, skill, skills, problem }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level),
   };
 }
@@ -233,7 +258,7 @@ const webPreferences = { preload: path.join(__dirname, "preload.js"), contextIso
 
 function createOverlay() {
   overlay = new BrowserWindow({
-    width: 400, height: 300, show: false, frame: false, transparent: true, resizable: false,
+    width: 440, height: 300, show: false, frame: false, transparent: true, resizable: false,
     focusable: false, skipTaskbar: true, hasShadow: false, webPreferences,
   });
   overlay.setAlwaysOnTop(true, "screen-saver");
@@ -243,7 +268,7 @@ function createOverlay() {
 
 function openSettings() {
   if (settings) return settings.focus();
-  settings = new BrowserWindow({ width: 960, height: Math.min(770, screen.getPrimaryDisplay().workArea.height), minWidth: 420, title: "Мой персонаж", autoHideMenuBar: true, backgroundColor: "#0f0c0a", webPreferences });
+  settings = new BrowserWindow({ width: Math.min(1280, screen.getPrimaryDisplay().workArea.width), height: Math.min(860, screen.getPrimaryDisplay().workArea.height), minWidth: 560, minHeight: 480, title: "Мой персонаж", autoHideMenuBar: true, backgroundColor: "#131519", webPreferences });
   settings.loadFile(path.join(__dirname, "settings.html"));
   settings.on("closed", () => { settings = null; });
 }
@@ -251,8 +276,9 @@ function openSettings() {
 function show(result, at) {
   last = result;
   shownAt = at || screen.getCursorScreenPoint();
-  overlay.webContents.send("result", { ...result, viewKey: profile.viewKey, brief: profile.brief, stage: profile.stage === "leveling" ? "" : STAGES[profile.stage].name });
+  send();
 }
+const send = () => overlay.webContents.send("result", { ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, brief: profile.brief, scale: profile.scale, opacity: profile.opacity });
 function hide() {
   shownAt = null;
   if (overlay.isVisible()) overlay.hide();
@@ -260,10 +286,10 @@ function hide() {
 
 // Подсказка игры шириной до 700 точек и рисуется рядом с курсором.
 // Окно встаёт к дальнему краю экрана, чтобы её не закрывать.
-function place(height) {
+function place(width, height) {
   if (!shownAt) return;
   const area = screen.getDisplayNearestPoint(shownAt).workArea;
-  const w = 400, h = Math.min(height, area.height);
+  const w = Math.min(width, area.width - 24), h = Math.min(height, area.height);
   const onRight = shownAt.x > area.x + area.width / 2;
   const x = onRight ? area.x + 12 : area.x + area.width - w - 12;
   const y = shownAt.y - h / 2;
@@ -323,9 +349,8 @@ function judgeItem(item) {
 }
 // Карточка вещи из списка просмотренных. Когда готов точный расчёт, рисуем её ещё раз.
 function draw(item) {
-  const found = rank(seen, current(), named(worn()), !!build, exact.get).find((x) => seen.find((s) => s.id === x.id)?.item === item);
-  const { ready: on, busy, skill } = exact.state();
-  const result = found ? { ...found, wearKey: profile.wearKey, fresh: freshness(), exact: { on, busy: busy || (on && !exact.get(item)), skill } } : judge(item, current(), named(worn()));
+  const found = judged(seen).find((x) => seen.find((s) => s.id === x.id)?.item === item);
+  const result = found ? { ...found, wearKey: profile.wearKey, fresh: freshness() } : judge(item, current(), named(worn()));
   const place = result.compare?.place || worn().find((w) => sameItem(w, item))?.place;
   show({ ...result, potential: result.error ? null : upgrade(item, result, place), source: item }, shownAt);
 }
@@ -349,7 +374,7 @@ function toggleView() {
   profile.brief = !profile.brief;
   store();
   pushCharacter();
-  overlay.webContents.send("result", { ...last, viewKey: profile.viewKey, brief: profile.brief, stage: profile.stage === "leveling" ? "" : STAGES[profile.stage].name });
+  send();
 }
 function wearItem(item) {
   const result = judge(item, current(), named(worn()));
@@ -414,7 +439,7 @@ function createTray() {
   tray.setToolTip("Оценка вещей PoE 2");
 }
 
-ipcMain.on("size", (_, h) => { if (Number.isFinite(h)) place(Math.ceil(h)); });
+ipcMain.on("size", (_, s) => { if (Number.isFinite(s?.w) && Number.isFinite(s?.h)) place(Math.ceil(s.w), Math.ceil(s.h)); });
 ipcMain.handle("character", () => character());
 ipcMain.handle("save", (_, raw) => {
   disarm();

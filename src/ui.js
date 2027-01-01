@@ -7,7 +7,7 @@ function el(tag, cls, text, ...kids) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text != null) e.textContent = text;
-  e.append(...kids);
+  e.append(...kids.filter((k) => k != null && k !== false));
   return e;
 }
 function icon(name) {
@@ -22,12 +22,13 @@ function pips(grade) {
   const n = RANK[grade];
   return el("span", "pips", null, ...(n ? [1, 2, 3, 4].map((i) => el("i", i <= n ? "on" : "")) : []));
 }
+const upper = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 // Порядок важен: сверху более точные признаки.
 const STAT_ICONS = [
   [/all Elemental Res|Fire and Cold|Fire and Lightning|Cold and Lightning/, "all"],
   [/Flask/, "flask"], [/Fire/, "fire"], [/Cold/, "cold"], [/Lightning/, "lightning"], [/Chaos/, "chaos"],
-  [/Movement Speed/, "move"], [/Attack Speed|Cast Speed/, "speed"],
+  [/Movement Speed/, "move"], [/Attack Speed|Cast Speed|Skill Speed/, "speed"],
   [/Projectile|Arrow|Bow|Pierce/, "arrow"], [/Accuracy/, "accuracy"], [/Physical|Damage/, "physical"],
   [/Evasion|Deflection/, "evasion"], [/Armour/, "armour"], [/Energy Shield/, "es"],
   [/Stun/, "stun"], [/Spirit/, "spirit"], [/Life/, "life"], [/Mana/, "mana"], [/Rarity/, "rarity"],
@@ -35,59 +36,85 @@ const STAT_ICONS = [
 ];
 const statIcon = (ref) => (STAT_ICONS.find(([re]) => re.test(ref || "")) || [0, "other"])[1];
 
-// Главный вывод всегда один. Есть совет по вещи, значит крупно он, а качество статов поясняет его мелко.
+// --- Числа ---
+const number = (n) => Math.round(n).toLocaleString("ru").replace(/\s/g, "\u00a0");
+const exactly = (n, d = 1) => String(Math.round(n * 10 ** d) / 10 ** d).replace(".", ",").replace("-", "−");
+const percent = (n) => { const v = Math.round(n || 0); return v ? `${v > 0 ? "+" : "−"}${Math.abs(v)}%` : "так же"; };
+const trend = (n) => (Math.round(n || 0) > 0 ? "up" : Math.round(n || 0) < 0 ? "down" : "even");
+const signed = (n, d = 0) => `${n > 0 ? "+" : "−"}${d ? exactly(Math.abs(n), d) : number(Math.abs(n))}`;
+
+// --- Вывод ---
+// Он всегда один. Есть совет по вещи, значит крупно он, а качество статов поясняет его мелко.
 const STATS_WORD = { trash: "говно", mid: "средние", good: "хорошие", top: "отличные" };
 function verdict(r, ...extra) {
   const a = r.advice, known = r.grade !== "unknown";
-  const under = !known ? [] : a ? [el("div", `own ${r.grade}`, `Статы ${STATS_WORD[r.grade]}`, pips(r.grade))] : [pips(r.grade)];
+  const under = !known ? null : a ? el("div", "own", null, el("span", "", "Статы:"), el("b", r.grade, STATS_WORD[r.grade]), el("span", r.grade, null, pips(r.grade))) : pips(r.grade);
   return el("div", `verdict ${a ? a.tone : r.grade}`, null, el("span", "medal", null, icon(r.slot)),
-    el("div", "", null, el("b", "", a ? a.label : r.label), ...(a?.why ? [el("span", "why-not", a.why)] : []), ...under, ...extra));
+    el("div", "", null, el("span", "word", a ? a.label : r.label), a?.why ? el("span", "why-not", upper(a.why)) : null, under, ...extra));
 }
+// Две главные цифры: урон и живучесть.
+function hero(e, small) {
+  const cell = (name, n, a, b) => el("div", trend(n), null, el("span", "", name), el("strong", Math.round(n || 0) ? "" : "none", percent(n)),
+    a != null && b != null && !small ? el("small", "", `${number(a)} → ${number(b)}`) : null);
+  return el("div", `hero${small ? " small" : ""}`, null, cell("Урон", e.damage, e.was?.damage, e.now?.damage), cell("Живучесть", e.life, e.was?.endure, e.now?.endure));
+}
+// Что изменится, строками: название, было, станет, разница. Урон и живучесть уже показаны крупно.
+const RESIST = { fire: "Огонь", cold: "Холод", lightning: "Молния", chaos: "Хаос" };
+const COMFORT_ICON = { speed: "speed", run: "move", arrows: "arrow", pierce: "arrow", flight: "arrow", lifekill: "life", manakill: "mana", rarity: "rarity" };
+function changes(v) {
+  const rows = [], e = v.exact;
+  const add = (ic, name, from, to, by, good = to - from) => { if (from != null && to != null && good) rows.push({ icon: ic, name, from, to, by, good }); };
+  const whole = (ic, name, a, b) => { if (a != null && b != null && Math.round(a) !== Math.round(b)) add(ic, name, number(a), number(b), signed(b - a), b - a); };
+  if (e?.was) {
+    const { was, now } = e, boss = was.boss > 0 ? (now.boss / was.boss - 1) * 100 : 0;
+    if (Math.abs(boss) >= 0.5) add("physical", "Урон по боссу", number(was.boss), number(now.boss), `${signed(boss, 1)}%`, boss);
+    whole("life", "Здоровье", was.life, now.life);
+    whole("mana", "Мана", was.pool, now.pool);
+    if (was.mana && now.mana && Math.abs(now.mana.net - was.mana.net) >= 0.5) add("mana", "Мана при стрельбе", exactly(was.mana.net), exactly(now.mana.net), `${signed(now.mana.net - was.mana.net, 1)}/с`, now.mana.net - was.mana.net);
+    if (was.evade != null && now.evade != null && Math.round(was.evade) !== Math.round(now.evade)) add("evasion", "Шанс уклониться", `${Math.round(was.evade)}%`, `${Math.round(now.evade)}%`, signed(now.evade - was.evade), now.evade - was.evade);
+  }
+  for (const x of v.resists || []) add(x.key, RESIST[x.key], `${x.from}%`, `${x.to}%`, signed(x.to - x.from), x.to - x.from);
+  for (const x of v.extra || v.comfort || []) {
+    if (x.from === x.to) continue;
+    const digits = x.id === "speed" && x.unit !== "%" ? 2 : 1, name = x.name || { speed: "Скорость атаки", run: "Скорость бега", arrows: "Число снарядов", pierce: "Пробивание целей", flight: "Скорость снарядов", lifekill: "Здоровье за убийство", manakill: "Мана за убийство", rarity: "Редкость находок" }[x.id];
+    add(COMFORT_ICON[x.id], x.id === "speed" && x.unit !== "%" ? "Атак в секунду" : name, exactly(x.from, digits) + (x.unit || ""), exactly(x.to, digits) + (x.unit || ""),
+      x.id === "speed" && x.from ? `${signed((x.to / x.from - 1) * 100, 1)}%` : signed(x.to - x.from, digits) + (x.unit || ""), x.to - x.from);
+  }
+  return rows;
+}
+function changeTables(v) {
+  const rows = changes(v), group = (title, tone, list, texts = []) => (list.length || texts.length ? el("table", `change ${tone}`, null, el("caption", "", title),
+    ...list.map((r) => el("tr", "", null, el("th", "", null, icon(r.icon), r.name), el("td", "", r.from), el("td", "to", r.to), el("td", "by", r.by))),
+    ...texts.map((t) => { const td = el("td", "", t); td.colSpan = 4; return el("tr", "text", null, td); })) : null);
+  const gone = [...(v.special || []).map((s) => `Пропадёт особое свойство: ${s}`), ...(!v.exact && v.lost ? v.lost.map((s) => `Потеряешь: ${s}`) : [])];
+  return [group("Станет лучше", "up", rows.filter((r) => r.good > 0)), group("Станет хуже", "down", rows.filter((r) => r.good < 0), gone)];
+}
+const warnings = (v) => [v.weak, ...(v.exact?.warn || []).filter((w) => !/^По боссу/.test(w)), v.falls?.length && `Опасно низко станет: ${v.falls.join(", ")}`].filter(Boolean).map((w) => el("div", "warn", w));
+
+// --- Свойства ---
 // Слово справа отвечает, хорош ли стат. Под текстом видно почему: как выпал, нужен ли, что меняется.
-function statList(stats) {
-  return el("ul", "stats", null, ...stats.map((s) => {
-    const text = el("div", "", s.text);
+// Ненужное собрано одним абзацем внизу, чтобы не мешало.
+function statList(stats, delta = true) {
+  const main = stats.filter((s) => s.weight || !s.ref || s.grade === "unknown"), junk = stats.filter((s) => !main.includes(s));
+  const list = el("ul", "stats", null, ...main.map((s) => {
+    const text = el("div", "", null, s.text);
     if (s.weight) {
-      const why = el("div", "why");
-      if (s.quality) why.append(el("span", `roll ${s.quality}`, null, pips(s.quality), s.tier ? `T${s.tier}` : ""));
-      why.append(el("span", "", s.use));
-      const diff = s.deltaText || s.range;
-      if (diff) why.append(el("span", s.delta > 0 ? "up" : s.delta < 0 ? "down" : "", diff));
-      text.append(why);
+      const diff = (delta && s.delta && s.deltaText) || s.range;
+      text.append(el("div", "sub", null, s.quality ? el("span", `roll ${s.quality}`, null, pips(s.quality), s.tier ? `T${s.tier}` : "") : null,
+        el("span", "", s.use), diff ? el("span", delta && s.delta > 0 ? "up" : delta && s.delta < 0 ? "down" : "", diff) : null));
     }
-    return el("li", `${s.grade}${s.weight ? "" : " junk"}`, null, icon(statIcon(s.ref)), text, el("span", "mark", s.label));
+    return el("li", s.grade, null, icon(statIcon(s.ref)), text, el("span", "mark", s.label));
   }));
+  return [main.length ? list : null, junk.length ? el("p", "junk", `Билду не нужно: ${junk.map((s) => s.text).join("; ")}`) : null];
 }
 // Короткий вид: те же статы одной строкой значков, ненужные пропущены.
-function statStrip(stats) {
-  return el("div", "strip", null, ...stats.filter((s) => s.weight).map((s) => {
-    const i = el("span", s.grade, null, icon(statIcon(s.ref)));
-    i.title = s.text;
-    return i;
-  }));
-}
-// Итог замены по расчёту Path of Building. Коротко: проценты. Подробно: было, стало и разница.
-const number = (n) => Math.round(n).toLocaleString("ru").replace(/\s/g, "\u00a0");
-const percent = (n) => { const v = Math.round(n || 0); return v ? `${v > 0 ? "+" : "−"}${Math.abs(v)}%` : "так же"; };
-const trend = (n) => (Math.round(n || 0) > 0 ? "up" : Math.round(n || 0) < 0 ? "down" : "");
-function exactLine(e, brief) {
-  const part = (name, n) => el("span", trend(n), name, el("strong", "", percent(n)));
-  const box = el("div", "", null, el("div", "exact", null, part("Урон", e.damage), ...(brief && "boss" in e && e.boss != null ? [part("По боссу", e.boss)] : []), part("Выдержишь урона", e.life), ...(e.speed ? [part("Бег", e.speed)] : [])));
-  if (!brief && e.was) {
-    const row = (name, a, b, unit = "") => (a == null || b == null ? null : el("tr", trend(b - a) || "even", null, el("th", "", name), el("td", "", `${unit ? sign(a) : number(a)}${unit}`), el("td", "", "→"), el("td", "to", `${unit ? sign(b) : number(b)}${unit}`)));
-    const sign = (n) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${String(Math.abs(n)).replace(".", ",")}`;
-    box.append(el("table", "", null, ...[
-      row("Урон в секунду", e.was.damage, e.now.damage), row("То же по боссу", e.was.boss, e.now.boss),
-      row("Выдержишь урона", e.was.endure, e.now.endure), row("Здоровье", e.was.life, e.now.life),
-      row("Мана при стрельбе", e.was.mana?.net, e.now.mana?.net, " в с"),
-    ].filter(Boolean)));
-  }
-  for (const w of e.warn || []) box.append(el("div", "warn", w));
-  return box;
-}
+const statStrip = (stats) => el("div", "strip", null, ...stats.filter((s) => s.weight).map((s) => { const i = el("span", s.grade, null, icon(statIcon(s.ref))); i.title = s.text; return i; }));
+
+// --- Достоверность и билд ---
+const SURE = { high: ["Точность высокая", "good"], medium: ["Точность средняя", "mid"], low: ["Точность низкая", "down"], none: ["Не посчитано", "unknown"] };
+const sureLine = (s) => (s ? el("div", "sure", null, el("b", SURE[s.level][1], SURE[s.level][0]), el("span", "", `: ${s.text}`)) : null);
+const guideLine = (g) => [`Билд: ${g.title}, автор ${g.author}`, `этап «${g.stage}»`, g.skill].filter(Boolean).join(", ");
+const BORROWED = "Своих важностей статов у этого этапа пока нет, взяты с прокачки";
+
 // Пора надевать: дальше игрок нажмёт F5.
-const puts = (r) => ["Надень", "Вставь"].includes(r.advice?.label);
-// Особые свойства надетой вещи пропадут вместе с ней. В точном расчёте это уже учтено.
-function specialLine(c) {
-  return c.special?.length ? [el("div", "warn", `Особое свойство пропадёт: ${c.special.join("; ")}${c.exact ? " (в числах учтено)" : ""}`)] : [];
-}
+const puts = (r) => !!r.advice?.go;

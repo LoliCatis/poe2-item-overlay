@@ -1,6 +1,6 @@
 "use strict";
 const TIERS = require("./data/tiers.json");
-const { weightsFor } = require("./build");
+const { weightsFor, COMFORT } = require("./build");
 const { russian, jewelBase } = require("./item");
 
 const GRADES = ["trash", "mid", "good", "top"];
@@ -102,17 +102,20 @@ function rate(item, sums, profile) {
 }
 
 const CYRILLIC = /[а-я]/i;
+// PoB называет похищение маны иначе, а бонус руны для других классов игра в тексте вещи не повторяет.
+const SAME_REF = { "Leeches #% of Physical Damage as Mana": "Leech #% of Physical Attack Damage as Mana", "Leeches #% of Physical Damage as Life": "Leech #% of Physical Attack Damage as Life" };
+const plain = (mods) => sumMods(mods.filter((m) => !m.ref.startsWith("Bonded:")).map((m) => (SAME_REF[m.ref] ? { ...m, ref: SAME_REF[m.ref] } : m)));
 // Та же вещь, только если совпали и статы, и их значения: её могли перековать после импорта.
 function sameItem(a, b) {
   if (a.slot !== b.slot) return false;
-  const x = sumMods(a.mods), y = sumMods(b.mods);
+  const x = plain(a.mods), y = plain(b.mods);
   const nameA = a.pobName || a.name, nameB = b.pobName || b.name;
   if (nameA !== nameB) {
     // В билде имена английские, в игре русские: одну вещь узнаём по свойствам.
     if (CYRILLIC.test(nameA) === CYRILLIC.test(nameB) || a.rarity !== b.rarity) return false;
     const both = [...x].filter(([ref]) => y.has(ref));
     const extra = x.size + y.size - 2 * both.length;
-    return both.length >= Math.min(2, x.size) && both.length > 0 && extra <= (both.length >= 4 ? 2 : both.length >= 3 ? 1 : 0)
+    return both.length >= Math.min(2, x.size) && both.length > 0 && extra <= (both.length >= 6 ? 3 : both.length >= 4 ? 2 : both.length >= 3 ? 1 : 0)
       && both.every(([ref, s]) => Math.abs(s.value - y.get(ref).value) <= 0.5);
   }
   return x.size === y.size && [...x].every(([ref, s]) => y.has(ref) && Math.abs(s.value - y.get(ref).value) <= 0.5);
@@ -144,7 +147,7 @@ function versus(item, sums, profile, worn) {
       const from = Math.min(RESIST_CAP, profile[key]), to = Math.min(RESIST_CAP, Math.round(bare[key] + given(sums, refs)));
       return { key, name, from, to };
     }).filter((r) => r.from !== r.to);
-    return { worn: w, bare, now, before, gain: now.score - before, diff, view: { name: w.name, place: w.place, lost, special: special(w, sums), resists, ...words(item, w, now.score, before, unique(item) || unique(w)) } };
+    return { worn: w, bare, now, before, gain: now.score - before, diff, view: { name: w.name, place: w.place, comfort: COMFORT.map(({ id, refs }) => ({ id, from: given(old, refs), to: given(sums, refs) })).filter((x) => x.from || x.to), lost, special: special(w, sums), resists, ...words(item, w, now.score, before, unique(item) || unique(w)) } };
   }).sort((x, y) => (unique(x.worn) - unique(y.worn)) || y.gain - x.gain || x.before - y.before);
 }
 function words(item, w, score, before, unique) {
@@ -205,7 +208,7 @@ function judge(item, profile, worn = []) {
   const dpsText = dps && !(cmp && bowDps(cmp.worn)) ? `DPS ${dps}` : "";
 
   const unique = item.rarity === "unique";
-  if (unique) notes.push("Уникальная вещь: её особые свойства считай сам");
+  if (unique) notes.push("Уникальная вещь: её особые свойства могли посчитаться не полностью");
   let compare = null;
   if (mine) compare = { verdict: "same", text: "Это сейчас на тебе" };
   // Второе кольцо показываем рядом: что будет, если сменить его.
