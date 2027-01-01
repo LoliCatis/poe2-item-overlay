@@ -7,7 +7,7 @@ const { parseItem } = require("../src/item");
 const { judge } = require("../src/judge");
 const { options, variants, potential } = require("../src/potential");
 const { DEFAULT_PROFILE: P } = require("../src/build");
-const ringText = fs.readFileSync(path.join(__dirname, "ring-ru.txt"), "utf8");
+const ringText = fs.readFileSync(path.join(__dirname, "ring-ru.txt"), "utf8").replace(/\r/g, ""); // git на Windows ставит \r\n
 const cut = (t, name) => t.replace(new RegExp(`\\{ (Префикс|Суффикс) "${name}"[^\\n]*\\n[^\\n]*\\n?`), "");
 const ask = (text, results = null) => { const i = parseItem(text); return potential(i, judge(i, P), P, results); };
 
