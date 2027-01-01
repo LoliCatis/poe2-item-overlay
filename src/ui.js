@@ -39,10 +39,26 @@ function verdict(r, ...extra) {
   return el("div", `verdict ${r.grade}`, null, el("span", "medal", null, icon(r.slot)),
     el("div", "", null, el("b", "", r.label), ...(r.grade === "unknown" ? [] : [pips(r.grade)]), ...extra));
 }
+// Слово справа отвечает, хорош ли стат. Под текстом видно почему: как выпал, нужен ли, что меняется.
 function statList(stats) {
   return el("ul", "stats", null, ...stats.map((s) => {
     const text = el("div", "", s.text);
-    if (s.weight && s.hint) text.append(el("small", "", s.hint));
-    return el("li", `${s.grade}${s.weight ? "" : " junk"}`, null, icon(statIcon(s.ref)), text, el("span", "mark", null, el("span", "", s.label), pips(s.grade)));
+    if (s.weight) {
+      const why = el("div", "why");
+      if (s.quality) why.append(el("span", `roll ${s.quality}`, null, pips(s.quality), s.tier ? `T${s.tier}` : ""));
+      why.append(el("span", "", s.use));
+      const diff = s.deltaText || s.range;
+      if (diff) why.append(el("span", s.delta > 0 ? "up" : s.delta < 0 ? "down" : "", diff));
+      text.append(why);
+    }
+    return el("li", `${s.grade}${s.weight ? "" : " junk"}`, null, icon(statIcon(s.ref)), text, el("span", "mark", s.label));
+  }));
+}
+// Короткий вид: те же статы одной строкой значков, ненужные пропущены.
+function statStrip(stats) {
+  return el("div", "strip", null, ...stats.filter((s) => s.weight).map((s) => {
+    const i = el("span", s.grade, null, icon(statIcon(s.ref)));
+    i.title = s.text;
+    return i;
   }));
 }

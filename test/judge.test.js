@@ -65,3 +65,18 @@ test("лучшие статы дают высокий балл, ненужные
     assert.ok(lo.score < 45, `${slot} ${lo.score}`);
   }
 });
+test("качество, польза и разница с надетой считаются отдельно, тир берётся только из текста игры", () => {
+  const ring = (...m) => parseItem(["Класс предмета: Кольца", "Редкость: Редкий", "Око", "Золотое кольцо", "--------", "Уровень предмета: 65", "--------", ...m].join("\n"));
+  const worn = ring("+40 к максимуму здоровья");
+  const r = judge(ring('{ Префикс "Ярый" (Уровень: 2) — Здоровье }', "+90(85-99) к максимуму здоровья"), P, [worn]);
+  const life = stat(r, "# to maximum Life");
+  assert.equal(life.tier, 2);
+  assert.equal(life.use, "важно");
+  assert.equal(life.quality, "good");
+  assert.equal(life.delta, 50);
+  assert.equal(stat(judge(worn, P), "# to maximum Life").tier, null);
+});
+test("стат, который билду не нужен, не называется плохим", () => {
+  const junk = judge(parseItem(s.bowEn), P).stats.find((x) => !x.weight);
+  assert.equal(junk.label, "Не нужно");
+});

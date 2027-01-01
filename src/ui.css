@@ -22,10 +22,16 @@ svg{display:block;fill:currentColor}
 .stats{list-style:none;padding:4px 16px 10px}
 .stats li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:0 12px;align-items:center;padding:8px 0}
 .stats li>svg{width:28px;height:28px;color:var(--c)}
-.stats small{display:block;font-size:15px;color:var(--dim)}
-.stats .mark{display:grid;justify-items:end;gap:6px;color:var(--c);font-weight:700}
-.stats .mark .pips{margin-right:3px}
+.why{display:flex;flex-wrap:wrap;gap:1px 12px;margin-top:3px;font-size:15px;color:var(--dim)}
+.why span{white-space:nowrap}
+.why .roll{display:inline-flex;align-items:center;gap:8px;color:var(--c)}
+.why .roll .pips{margin-left:3px}
+.up{--c:#90ca6c}.down{--c:#ec6a55}
+.why .up,.why .down{color:var(--c)}
+.stats .mark{color:var(--c);font-weight:700}
+.strip{display:flex;gap:10px;padding:10px 16px}
+.strip svg{width:26px;height:26px;color:var(--c)}
 /* Ненужное билду занимает меньше места и не спорит с важным */
 .stats .junk{padding:4px 0;font-size:16px;color:var(--dim)}
 .stats .junk>svg{width:20px;height:20px;margin-left:4px;opacity:.7}
-.stats .junk .pips{display:none}
+.stats .junk .mark{color:var(--dim);font-weight:500}

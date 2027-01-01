@@ -33,8 +33,8 @@ test("недописанный и чужой файл не читаем", () => 
 test("сравнение с надетым нагрудником", () => {
   const r = judge(parseItem(s.chestRu), { ...DEFAULT_PROFILE }, b.worn);
   assert.equal(r.compare.verdict, "better");
-  assert.match(r.stats.find((x) => x.ref === "# to maximum Life").hint, /на 85 больше/);
-  assert.match(r.stats.find((x) => x.ref === "#% increased Evasion Rating").hint, /на 18 меньше/);
+  assert.match(r.stats.find((x) => x.ref === "# to maximum Life").deltaText, /\+85/);
+  assert.match(r.stats.find((x) => x.ref === "#% increased Evasion Rating").deltaText, /−18/);
   // Холод 24: снимаем 17, добавляем 34.
   assert.deepEqual(r.compare.resists, [{ key: "cold", name: "холод", from: 24, to: 41 }]);
 });

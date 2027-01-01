@@ -5,6 +5,8 @@ const { russian } = require("./item");
 
 const GRADES = ["trash", "mid", "good", "top"];
 const STAT_LABEL = { top: "Отлично", good: "Хорошо", mid: "Так себе", trash: "Говно", unknown: "Не распознал" };
+// Польза свойства билду отдельно от того, насколько удачно оно выпало.
+const usefulness = (weight) => (weight >= 6 ? "важно" : weight >= 3 ? "полезно" : weight > 0 ? "мелочь" : "не нужно");
 const ITEM_LABEL = { top: "Топ", good: "Хорошая вещь", mid: "Средняя вещь", trash: "Говно" };
 
 const armourType = ({ armour, evasion, es }) =>
@@ -151,14 +153,14 @@ function judge(item, profile, worn = []) {
 
   const stats = r.rows.map(({ s, weight, top, quality, grade }) => ({
     text: s.count > 1 ? russian(s.ref, s.values) : s.text,
-    ref: s.ref, grade, label: STAT_LABEL[grade], weight,
-    why: !weight ? "билду не нужен" : !top ? "полезен билду" : `${show(s.value)} из ${show(top.value)}`,
-    hint: (s.count > 1 ? "в сумме " : "")
-      + (cmp?.diff ? versusText(cmp.diff.get(s.ref), s.value) : top ? `${show(s.value)} из ${show(top.value)} возможных` : "полезно билду"),
-    fill: top && weight ? Math.max(0, Math.round(quality * 100)) : 0,
+    ref: s.ref, grade, label: weight ? STAT_LABEL[grade] : "Не нужно", weight,
+    // Три отдельные оценки: как выпало, нужно ли билду, что меняется против надетой.
+    quality: top ? GRADES[quality >= 0.8 ? 3 : quality >= 0.55 ? 2 : quality >= 0.35 ? 1 : 0] : null,
+    tier: s.count === 1 && s.tier || null, use: usefulness(weight), range: top ? `${show(s.value)} из ${show(top.value)}` : "",
+    delta: cmp ? Math.round(cmp.diff.get(s.ref) * 10) / 10 : null, deltaText: cmp ? signed(cmp.diff.get(s.ref)) : "",
   }));
   stats.sort((a, b) => GRADES.indexOf(b.grade) - GRADES.indexOf(a.grade) || b.weight - a.weight);
-  for (const text of item.unknown) stats.push({ text, grade: "unknown", label: STAT_LABEL.unknown, why: "", hint: "", weight: 0, fill: 0 });
+  for (const text of item.unknown) stats.push({ text, grade: "unknown", label: STAT_LABEL.unknown, weight: 0 });
 
   const notes = [];
   const q = item.requires;
@@ -192,12 +194,7 @@ const bowDps = (item) => {
   const p = item.props;
   return item.slot === "bow" && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps) : 0;
 };
-// diff равен самому значению, если на надетой вещи такого стата нет.
-function versusText(diff, value) {
-  if (Math.abs(diff) < 0.05) return "столько же, как у надетой";
-  if (diff === value) return "на надетой такого нет";
-  return `на ${show(Math.abs(diff))} ${diff > 0 ? "больше" : "меньше"}, чем у надетой`;
-}
+const signed = (n) => (Math.abs(n) < 0.05 ? "столько же" : `${n > 0 ? "+" : "−"}${show(Math.abs(n))} к надетой`);
 
 // Надетые вещи для окна персонажа, слабые сверху.
 function inspect(worn, profile) {

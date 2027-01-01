@@ -137,10 +137,11 @@ function draw(c) {
   $("manual").checked = c.profile.manual;
   $("manual").parentElement.hidden = !b;
   $("form").hidden = !!b && !c.profile.manual;
-  for (const id of ["hotkey", "wearKey"]) {
+  for (const id of ["hotkey", "wearKey", "viewKey"]) {
     $(id).replaceChildren(...c.hotkeys.map((k) => new Option(k, k)));
     $(id).value = c.profile[id];
   }
+  $("brief").checked = c.profile.brief;
   $("saveUnknown").checked = c.profile.saveUnknown;
   $("pobFile").replaceChildren(new Option(c.builds.length ? "Свежий персонаж" : "Билдов пока нет", ""), ...c.builds.map((x) => new Option(x.name, x.file)));
   $("pobFile").value = c.builds.some((x) => x.file === c.profile.pobFile) ? c.profile.pobFile : "";
@@ -151,7 +152,8 @@ async function save(change) {
   $("state").textContent = r.ok ? "Сохранено" : `Не сохранилось: ${r.error}. Перенеси папку туда, где есть право записи`;
 }
 $("toggle").addEventListener("click", () => { settingsOpen = !settingsOpen; $("state").textContent = ""; draw(last); });
-for (const id of ["hotkey", "wearKey"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+for (const id of ["hotkey", "wearKey", "viewKey"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+$("brief").addEventListener("change", (e) => save({ brief: e.target.checked }));
 $("saveUnknown").addEventListener("change", (e) => save({ saveUnknown: e.target.checked }));
 $("pobFile").addEventListener("change", (e) => save({ pobFile: e.target.value }));
 $("manual").addEventListener("change", (e) => save({ manual: e.target.checked }));

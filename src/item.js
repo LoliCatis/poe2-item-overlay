@@ -106,7 +106,7 @@ function parseItem(text) {
   const advanced = /^\{.+\}$/m.test(text);
   let seenLevel = false;
   for (const section of sections) {
-    let inMod = false;
+    let inMod = false, tier = 0;
     for (const line of section) {
       if (/^(Unidentified|Неопознано)/.test(line)) { item.unidentified = true; continue; }
       const req = line.match(/^(?:Requires|Требуется): (.+)$/);
@@ -129,12 +129,17 @@ function parseItem(text) {
         else item.props[key] = num(prop[2]);
         continue;
       }
-      if (/^\{.+\}$/.test(line)) { inMod = true; continue; }
+      if (/^\{.+\}$/.test(line)) {
+        inMod = true;
+        // Тир пишет сама игра, сами его не угадываем.
+        tier = parseInt((line.match(/\((?:Tier|Уровень): (\d+)\)/) || [])[1], 10) || 0;
+        continue;
+      }
       if (line.startsWith("(")) continue;
       const marked = MARK.test(line);
       if (!(inMod || marked || (!advanced && seenLevel))) continue;
       const hit = matchLine(line);
-      if (hit) item.mods.push(hit);
+      if (hit) item.mods.push(tier ? { ...hit, tier } : hit);
       else if (inMod || marked || /\d/.test(line)) item.unknown.push(line.replace(/(\d)\(-?\d[^)]*\)/g, "$1"));
     }
   }

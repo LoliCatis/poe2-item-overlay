@@ -31,9 +31,14 @@ function cleanProfile(raw) {
     const v = raw && raw[key];
     if (Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, Math.round(v)));
   }
-  if (raw && HOTKEYS.includes(raw.hotkey)) out.hotkey = raw.hotkey;
-  if (raw && HOTKEYS.includes(raw.wearKey)) out.wearKey = raw.wearKey;
-  if (out.wearKey === out.hotkey) out.wearKey = HOTKEYS.find((k) => k !== out.hotkey && k >= "F5") || "F5";
+  // Каждой клавише своё действие: при совпадении поздняя уходит на свободную.
+  const used = [];
+  for (const id of ["hotkey", "wearKey", "viewKey"]) {
+    if (raw && HOTKEYS.includes(raw[id])) out[id] = raw[id];
+    if (used.includes(out[id])) out[id] = HOTKEYS.find((k) => !used.includes(k) && k !== DEFAULT_PROFILE.viewKey);
+    used.push(out[id]);
+  }
+  out.brief = raw?.brief === true;
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
@@ -60,7 +65,7 @@ function setSeen(next) {
   pushCharacter();
 }
 let overlay, settings, tray;
-let armed = [], busy = false, shownAt = null;
+let armed = [], busy = false, shownAt = null, last = null;
 const failed = new Set();
 
 // --- Персонаж из Path of Building ---
@@ -180,8 +185,9 @@ function openSettings() {
 }
 
 function show(result) {
+  last = result;
   shownAt = screen.getCursorScreenPoint();
-  overlay.webContents.send("result", result);
+  overlay.webContents.send("result", { ...result, viewKey: profile.viewKey, brief: profile.brief });
 }
 function hide() {
   shownAt = null;
@@ -249,6 +255,14 @@ function judgeItem(item) {
   }
   show(result.compare?.text === "Это сейчас на тебе" || result.error ? result : { ...result, wearKey: profile.wearKey, fresh: freshness() });
 }
+// Меняет вид уже показанной карточки. Игру и буфер не трогает.
+function toggleView() {
+  if (!shownAt || busy) return;
+  profile.brief = !profile.brief;
+  store();
+  pushCharacter();
+  overlay.webContents.send("result", { ...last, viewKey: profile.viewKey, brief: profile.brief });
+}
 function wearItem(item) {
   const result = judge(item, current(), worn());
   if (result.error) return show(result);
@@ -261,7 +275,7 @@ function disarm() {
   armed = [];
 }
 function arm() {
-  for (const [key, run] of [[profile.hotkey, onKey(judgeItem)], [profile.wearKey, onKey(wearItem)]]) {
+  for (const [key, run] of [[profile.hotkey, onKey(judgeItem)], [profile.wearKey, onKey(wearItem)], [profile.viewKey, toggleView]]) {
     if (armed.includes(key) || failed.has(key)) continue;
     if (globalShortcut.register(key, run)) { armed.push(key); continue; }
     failed.add(key);
