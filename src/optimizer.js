@@ -32,7 +32,7 @@ const MODES = [
 function candidates(ranked, pins = []) {
   // Не хватает характеристик: решает движок, их может дать другая вещь. А уровень вещами не поднять.
   const all = ranked.filter((r) => r.slot !== "jewel" && !r.early && r.compare?.exact?.was?.fire != null && r.sure?.level !== "low")
-    .flatMap((r) => [r.compare, r.compare.other].filter((v) => v?.exact && !pins.includes(v.place)).map((v) => ({ id: r.id, name: r.name, slot: r.slot, place: v.place, old: v.name, comfort: v.comfort || [], special: v.special || [], sure: v.sure || r.sure, e: v.exact, dear: losses(v, v.exact).some((n) => !["редкость находок", "бонус к уровню камней"].includes(n)) })));
+    .flatMap((r) => [r.compare, r.compare.other].filter((v) => v?.exact && !pins.includes(v.place)).map((v) => ({ id: r.id, name: r.name, slot: r.slot, place: v.place, old: v.name, comfort: v.comfort || [], special: v.special || [], sure: v.sure || r.sure, asks: r.asks || [], e: unaided([r], v.exact), dear: losses(v, v.exact).some((n) => !["редкость находок", "бонус к уровню камней"].includes(n)) })));
   const rules = [(e) => e.damage + e.life, (e) => e.damage, (e) => e.life, closed, (e) => lowest(e.now) - lowest(e.was)], out = [];
   const lacks = Object.keys(ATTRS).filter((k) => all.some((x) => x.e.broken.some((b) => b.endsWith(ATTRS[k]))));
   for (const place of new Set(all.map((x) => x.place))) {
@@ -71,6 +71,20 @@ function trust(items) {
 }
 // Урон берём меньший из двух: со всеми эффектами и обычным выстрелом.
 const careful = (e) => ({ ...e, damage: Math.min(e.damage, e.hit ?? e.damage) });
+// Вещь не помогает надеть саму себя. Движок смотрит на итог, поэтому её прибавку к характеристикам вычитаем.
+function unaided(items, e) {
+  const out = [...e.broken];
+  for (const { key, need, own } of items.flatMap((i) => i.asks || [])) {
+    const lack = need - (e.now[key] - own);
+    if (lack > 0 && !out.some((b) => b.endsWith(ATTRS[key]))) out.push(`${Math.ceil(lack)} ${ATTRS[key]}`);
+  }
+  return out.length === e.broken.length ? e : { ...e, broken: out };
+}
+// Обычный выстрел для всего комплекта узнаём в конце. До этого прикидываем по отдельным вещам, насколько он отстаёт.
+function foresee(items, e) {
+  const lag = items.reduce((n, { e: x }) => n * (x?.hit != null && x.damage > -100 ? (100 + x.hit) / (100 + x.damage) : 1), 1);
+  return { ...e, damage: Math.min(e.damage, (100 + e.damage) * lag - 100) };
+}
 const keyOf = (items) => items.map((x) => `${x.place}=${x.id}`).sort().join("|");
 
 // Генератор: отдаёт список комплектов на расчёт и получает ответы в том же порядке.
@@ -80,7 +94,7 @@ function* search(list, { keep = [], hold = [], risk = 10 } = {}) {
     const fresh = sets.filter((s) => !known.has(s.key));
     if (!fresh.length) return;
     const got = yield { list: fresh };
-    fresh.forEach((s, i) => known.set(s.key, { ...s, e: got[i] }));
+    fresh.forEach((s, i) => known.set(s.key, { ...s, e: foresee(s.items, unaided(s.items, got[i])) }));
   }
   const start = { key: "", items: [] }, tops = [];
   // Кому не хватает характеристик и кто их даёт: такие пары пробуем сразу, по одной обе могли бы отсеяться.
@@ -101,15 +115,21 @@ function* search(list, { keep = [], hold = [], risk = 10 } = {}) {
       front = [...mine.values()].sort((a, b) => b.rate - b.bad - (a.rate - a.bad) || a.key.localeCompare(b.key)).slice(0, BEAM).filter((s) => !grown.has(s.key));
     }
     const fine = (s) => !breach(s.items, s.e, rules) && s.rate >= LEAST && !contest(together(s.items), s.e, { keep: rules.keep }, true);
-    tops.push({ mode, rate, fine, left: [...mine.values()].filter(fine).sort((a, b) => b.rate - a.rate), best: null });
+    tops.push({ failed: new Map(), mode, rate, fine, left: [...mine.values()].filter(fine).sort((a, b) => b.rate - a.rate), best: null });
   }
   // Босса и обычный выстрел считаем только для лучших. Границы потерь действуют и на них, поэтому первый может не пройти.
   const final = new Map();
   for (let round = 0; round < ROUNDS && tops.some((t) => !t.best && t.left.length); round++) {
     const turn = tops.filter((t) => !t.best).map((t) => [t, t.left.splice(0, TRIES)]), fresh = [...new Map(turn.flatMap(([, l]) => l).filter((s) => !final.has(s.key)).map((s) => [s.key, s])).values()];
     const got = fresh.length ? yield { list: fresh, final: true } : [];
-    fresh.forEach((s, i) => final.set(s.key, got[i]));
+    fresh.forEach((s, i) => final.set(s.key, unaided(s.items, got[i])));
     for (const [t, l] of turn) t.best = l.map((s) => { const x = { ...s, e: careful(final.get(s.key)) }; return { ...x, rate: t.rate(x) }; }).filter(t.fine).sort((a, b) => b.rate - a.rate)[0] || null;
+    // Не прошли: сначала пробуем комплекты без тех вещей, на которых споткнулись чаще всего.
+    for (const [t, l] of turn) if (!t.best) {
+      for (const i of l.flatMap((s) => s.items)) t.failed.set(i.id, (t.failed.get(i.id) || 0) + 1);
+      const blame = (s) => Math.max(...s.items.map((i) => t.failed.get(i.id) || 0));
+      t.left.sort((a, b) => blame(a) - blame(b) || b.rate - a.rate);
+    }
   }
   const shown = [...new Map(tops.filter((t) => t.best).map((t) => [t.best.key, t.best])).values()];
   const out = shown.map((s) => {

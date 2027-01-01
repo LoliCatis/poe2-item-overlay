@@ -219,13 +219,15 @@ function judge(item, profile, worn = []) {
   // Второе кольцо показываем рядом: что будет, если сменить его.
   else if (cmp) compare = { ...cmp.view, other: options[1]?.view || null };
   return {
-    name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, dpsValue: dps, need, early: q.level > profile.level, notes, stats, compare,
+    name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, dpsValue: dps, need, early: q.level > profile.level, asks: asksOf(item, sums), notes, stats, compare,
     score: unique || blind ? null : r.score, blind,
     grade: unique || blind ? "unknown" : r.grade,
     label: unique ? "Уникальная" : blind ? "Не посчитал" : ITEM_LABEL[r.grade],
   };
 }
 
+// Сколько характеристик вещь требует и сколько даёт сама: надеть её надо раньше, чем она что-то даст.
+const asksOf = (item, sums) => Object.entries(ATTRIBUTES).filter(([key]) => item.requires[key]).map(([key, refs]) => ({ key, need: item.requires[key], own: given(sums, refs) }));
 const bowDps = (item) => {
   const p = item.props;
   return item.slot === "bow" && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps) : 0;

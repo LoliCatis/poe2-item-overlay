@@ -123,3 +123,27 @@ test("вещь, которой не хватает ловкости, участ�
   assert.ok(names.includes(boots.id) && names.includes(ring.id));
   assert.deepEqual([early, skipped], [1, 0]);
 });
+test("своя прибавка не помогает надеть вещь, а прибавка другой вещи помогает", () => {
+  const plate = thing("body_armour", { life: 12 }), ring = thing("ring", { life: 3 }), by = new Map([[plate.id, plate], [ring.id, ring]]);
+  const str = { [plate.id]: 25, [ring.id]: 10 }, full = (items) => { const e = measure(items); return { ...e, was: { ...e.was, str: 101 }, now: { ...e.now, str: 101 + items.reduce((n, i) => n + str[i.id], 0) } }; };
+  const go = (...list) => {
+    const rows = ranked(...list).map((r) => ({ ...r, asks: r.id === plate.id ? [{ key: "str", need: 105, own: 25 }] : [], compare: { ...r.compare, exact: full([by.get(r.id)]) } })), g = search(candidates(rows).list);
+    let step = g.next();
+    while (!step.done) step = g.next(step.value.list.map((s) => full(s.items.map((i) => by.get(i.id)))));
+    return ids(best(step.value, "Баланс"));
+  };
+  assert.equal(go(plate), undefined);
+  assert.deepEqual(go(plate, ring), [plate.id, ring.id]);
+});
+test("сомнительный лук не съедает все проверки: честный комплект находится и за ним", () => {
+  const bow = thing("bow", { damage: 60 }), rest = ["belt", "amulet", "gloves", "boots", "helmet"].flatMap((p) => [thing(p, { life: 4 }), thing(p, { life: 3 })]);
+  for (const told of [true, false]) { // известно ли заранее, что обычный выстрел с ним слабее
+    const by = new Map([bow, ...rest].map((x) => [x.id, x])), rows = ranked(bow, ...rest);
+    if (told) rows[0].compare.exact.hit = -30;
+    const g = search(candidates(rows).list);
+    let step = g.next();
+    while (!step.done) step = g.next(step.value.list.map((s) => { const e = measure(s.items.map((i) => by.get(i.id))); return step.value.final ? { ...e, hit: s.items.some((i) => i.id === bow.id) ? -30 : e.damage } : e; }));
+    const found = ids(best(step.value, "Баланс"));
+    assert.ok(found && !found.includes(bow.id), String(told));
+  }
+});
