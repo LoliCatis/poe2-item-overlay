@@ -16,8 +16,10 @@ const { levelOf, quickLevel, contest, comfort, holes, risky, seal, WORDS, TONE }
 // Редкую вещь узнаём по имени: после перековки это она же, старая запись не нужна.
 const again = (a, b) => (a.rarity === "rare" && b.rarity === "rare" ? a.slot === b.slot && a.name === b.name && a.base === b.base : sameItem(a, b));
 
+// Номер записи не повторяется никогда, даже после «Забыть» и перезапуска: по номерам хранятся посчитанные комплекты и улучшения.
+let lastId = 0;
 function remember(seen, item, time = Date.now()) {
-  const id = Math.max(0, ...seen.map((s) => s.id)) + 1;
+  const id = lastId = Math.max(Date.now(), lastId + 1, ...seen.map((s) => s.id + 1));
   return [...seen.filter((s) => !again(s.item, item)), { id, time, item }].slice(-LIMIT);
 }
 
@@ -57,13 +59,15 @@ function applyExact(r, exact, item, profile, known) {
     // Сопротивления движок знает точнее: с деревом, пределом и всем надетым.
     const resists = e?.was?.fire == null ? v.resists : ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to);
     const { kind, split } = e ? weighBoth(e, focus, min) : {};
-    return e && { ...v, resists, other: undefined, unsure: undefined, exact: e, kind, split, ...holes(e), extra: comfort(v, e), contest: kind === "better" || (split && kind === "trade") ? contest(v, e, profile) : "", verdict: EXACT_VERDICT[kind] };
+    return e && { ...v, sure: levelOf(item, exact, v.place, known.game(v.place)), resists, other: undefined, unsure: undefined, exact: e, kind, split, ...holes(e), extra: comfort(v, e), contest: kind === "better" || (split && kind === "trade") ? contest(v, e, profile) : "", verdict: EXACT_VERDICT[kind] };
   });
   if (!views.length || views.some((v) => !v)) return { ...r, sure: quickLevel() };
   views.sort((a, b) => EXACT_ORDER.indexOf(a.kind) - EXACT_ORDER.indexOf(b.kind) || !!a.contest - !!b.contest || gain(b.exact, focus) - gain(a.exact, focus));
   const [v, other = null] = views, loses = ["worse", "breaks"].includes(v.kind);
   // Непонятое на снимаемой вещи делает замену только хуже, поэтому вывод «хуже» оно не ослабляет.
-  const sure = v.unread && levelOf(item, exact).level !== "low" ? { level: "medium", text: "надетую вещь я не разобрал, какие её свойства пропадут, не знаю" } : levelOf(item, exact, loses ? null : v.place, known.game(v.place));
+  const blind = { level: "medium", text: "надетую вещь я не разобрал, какие её свойства пропадут, не знаю" };
+  for (const x of views) if (x.unread && x.sure.level === "high") x.sure = blind;
+  const sure = v.unread && levelOf(item, exact).level !== "low" ? blind : levelOf(item, exact, loses ? null : v.place, known.game(v.place));
   return { ...r, sure, compare: { ...v, other } };
 }
 // Места, где сравнивать не с чем: свободные и те, где лежит вещь, которую не удалось разобрать.

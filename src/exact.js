@@ -111,7 +111,7 @@ function mana(o) {
   const net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) - o.ManaPerSecondCost;
   return { net: Math.round(net * 10) / 10, seconds: net < 0 ? Math.round((o.ManaUnreserved ?? o.Mana ?? 0) / -net) : null };
 }
-const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), str: o.Str, dex: o.Dex, int: o.Int, fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
 // О чём предупредить даже на короткой карточке.
 function warnings(was, now) {
   const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);

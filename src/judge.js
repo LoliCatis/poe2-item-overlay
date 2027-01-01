@@ -216,7 +216,7 @@ function judge(item, profile, worn = []) {
   // Второе кольцо показываем рядом: что будет, если сменить его.
   else if (cmp) compare = { ...cmp.view, other: options[1]?.view || null };
   return {
-    name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, dpsValue: dps, need, notes, stats, compare,
+    name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, dpsValue: dps, need, early: q.level > profile.level, notes, stats, compare,
     score: unique ? null : r.score,
     grade: unique ? "unknown" : r.grade,
     label: unique ? "Уникальная" : ITEM_LABEL[r.grade],

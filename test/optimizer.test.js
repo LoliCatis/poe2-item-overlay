@@ -90,3 +90,36 @@ test("вещь, которая поднимает самую слабую сти
   const cold = thing("belt", { cold: 15, fire: -25, damage: -3, life: -3 });
   assert.ok(candidates(ranked(...strong, cold)).list.some((x) => x.id === cold.id));
 });
+test("граница потерь действует и на обычный выстрел: вместо лучшего на вид берём следующий честный", () => {
+  const trap = thing("bow", { damage: 15 }), fair = thing("bow", { damage: 9 }), by = new Map([[trap.id, trap], [fair.id, fair]]);
+  const { list } = candidates(ranked(trap, fair)), g = search(list);
+  let step = g.next();
+  while (!step.done) step = g.next(step.value.list.map((s) => { const x = by.get(s.items[0].id); return { ...measure([x]), ...(step.value.final ? { hit: x === trap ? -30 : 9 } : {}) }; }));
+  assert.deepEqual(step.value.list.map((x) => ids(x)), [[fair.id]]);
+});
+test("сомнение в вещи и потеря особого свойства видны у комплекта", () => {
+  const bow = thing("bow", { damage: 30 }), belt = thing("belt", { life: 9 }), [a, b] = ranked(bow, belt);
+  a.compare.sure = { level: "medium", text: "не понято свойство надетого" };
+  a.compare.special = ["Твои стрелы раздваиваются"];
+  const by = new Map([[bow.id, bow], [belt.id, belt]]), g = search(candidates([a, b]).list);
+  let step = g.next();
+  while (!step.done) step = g.next(step.value.list.map((s) => measure(s.items.map((i) => by.get(i.id)))));
+  const both = best(step.value, "Баланс");
+  assert.equal(both.items.length, 2);
+  assert.deepEqual([both.sure.level, both.special], ["medium", ["Твои стрелы раздваиваются"]]);
+  assert.match(both.sure.text, /не понято свойство надетого/);
+  assert.equal(best(solve([thing("belt", { life: 9 })]), "Баланс").sure.level, "high");
+});
+test("вещь, которой не хватает ловкости, участвует: её может дать другая. Чего не хватает по уровню, считаем отдельно", () => {
+  const boots = thing("boots", { life: 14, dex: -5 }), ring = thing("ring", { dex: 10, life: -1 });
+  const crowd = ["belt", "amulet", "gloves", "bow", "helmet"].map((p) => thing(p, { life: 3 })), by = new Map([boots, ring, ...crowd].map((x) => [x.id, x]));
+  const full = (items) => { const e = measure(items), dex = items.reduce((n, i) => n + (i.s.dex || 0), 0); return { ...e, was: { ...e.was, dex: 100 }, now: { ...e.now, dex: 100 + dex } }; };
+  const rows = ranked(boots, ring, ...crowd).map((r) => ({ ...r, need: r.id === boots.id ? "требуется 5 ловкости" : "", compare: { ...r.compare, exact: full([by.get(r.id)]) } }));
+  const high = { ...ranked(thing("belt", { life: 50 }))[0], need: "требуется 80 уровень", early: true };
+  const { list, early, skipped } = candidates([...rows, high]), g = search(list);
+  let step = g.next();
+  while (!step.done) step = g.next(step.value.list.map((s) => full(s.items.map((i) => by.get(i.id)))));
+  const names = ids(best(step.value, "Баланс"));
+  assert.ok(names.includes(boots.id) && names.includes(ring.id));
+  assert.deepEqual([early, skipped], [1, 0]);
+});

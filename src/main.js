@@ -183,10 +183,10 @@ function askMore(p) {
 // Комплекты ищем, только когда открыта их вкладка: это несколько секунд работы процессора.
 function askSets() {
   if (!exact.settled()) return;
-  const { keep, hold, pins, risk } = profile, { list, skipped } = candidates(judged(seen), pins);
+  const { keep, hold, pins, risk } = profile, { list, skipped, early } = candidates(judged(seen), pins);
   // Записи могут пропасть, пока идёт подбор, поэтому вещи берём сейчас.
   const items = new Map(list.map((x) => [x.id, seen.find((s) => s.id === x.id).item]));
-  exact.askSets(JSON.stringify([list.map((x) => [x.id, x.place]), skipped, keep, hold, pins, risk]), { start: () => search(list, { keep, hold, risk }), item: (id) => items.get(id) }, { skipped });
+  exact.askSets(JSON.stringify([list.map((x) => [x.id, x.place]), skipped, early, keep, hold, pins, risk]), { start: () => search(list, { keep, hold, risk }), item: (id) => items.get(id) }, { skipped, early });
 }
 function setsShown() {
   const r = exact.sets();
