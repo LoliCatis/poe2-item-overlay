@@ -94,7 +94,8 @@ function adviseGems(raw, keep = []) {
     const held = g.supports.map((s) => current(s, g.base)), options = [], blind = [];
     // Сначала замены без потерь, потом те, о которых расчёт знает больше: условие он не учёл. Поддержка по условию работает не всегда, поэтому берём середину между худшим и лучшим. Ломающие соседнюю поддержку всегда в конце.
     const rank = (o) => (o.clean ? 1e3 : 0) - (o.broken.length || o.risk ? 1e3 : 0) + (o.sure + o.gain) / 2 - o.costs.length * 3 - (o.when ? 30 : 0);
-    const all = g.tries.filter((t) => !robs(t, g.base, keep)).map((t) => option(t, g, held, raw)).filter((o) => !o.lack.length && o.gain >= WORTH && o.sure >= 1 && !(o.risk && o.gain < FEW)).sort((a, b) => rank(b) - rank(a) || b.gain - a.gain);
+    // Поддержка по условию на боссе срабатывает почти всегда: если с ней замена не даёт и трёх процентов, это не замена.
+    const all = g.tries.filter((t) => !robs(t, g.base, keep)).map((t) => option(t, g, held, raw)).filter((o) => !o.lack.length && o.gain >= WORTH && o.sure >= (o.best ? WORTH : 1) && !(o.risk && o.gain < FEW)).sort((a, b) => rank(b) - rank(a) || b.gain - a.gain);
     for (const o of all) if (!o.unseen.length && !o.limited && options.length < SHOW && !options.some((x) => x.family === o.family)) options.push(o);
     // Пользы заменяемой поддержки расчёт не видит или новой не даёт стрелять подряд: сравнить нечего, поэтому это не совет, а справка. По одной на место.
     for (const o of all) if (!!o.unseen.length !== !!o.limited && !o.broken.length && !o.risk && !blind.some((x) => x.instead === o.instead || x.family === o.family) && !options.some((x) => x.family === o.family)) blind.push(o);

@@ -15,7 +15,7 @@ fs.mkdirSync(path.join(root, "Builds"));
 fs.copyFileSync(path.join(__dirname, "pob-sample.xml"), path.join(root, "Builds", "Sample.xml"));
 fs.writeFileSync(path.join(home, "profile.json"), JSON.stringify({ pobFile: path.join(root, "Builds", "Sample.xml") }));
 
-const keys = {}, ipc = {}, sent = { result: [], character: [] }, asked = [];
+const keys = {}, ipc = {}, on = {}, sent = { result: [], character: [] }, asked = [];
 let clip = "", stamp = 1;
 class Window {
   constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)) }; }
@@ -33,7 +33,7 @@ const electron = {
   BrowserWindow: Window, utilityProcess: { fork: () => engine }, Menu: { buildFromTemplate: () => ({}) },
   Tray: class { setContextMenu() {} on() {} setToolTip() {} displayBalloon() {} },
   clipboard: { readText: async () => clip }, globalShortcut: { register: (k, f) => { keys[k] = f; return true; }, unregister() {}, unregisterAll() {} },
-  dialog: {}, ipcMain: { on() {}, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
+  dialog: {}, ipcMain: { on: (name, f) => { on[name] = f; }, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
   screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display, getDisplayMatching: () => display },
 };
 const win = { activeTitle: () => "Path of Exile 2", pressCopy: () => { stamp++; }, clipboardStamp: () => stamp, clipboardHasText: () => true };
@@ -44,6 +44,7 @@ fs.cpSync(source, path.join(home, "src"), { recursive: true });
 
 const REWARD = /Гарухан|Ядро пламени/;
 const tick = () => new Promise((r) => setTimeout(r, 5));
+const nap = async (ms) => { for (const end = Date.now() + ms; Date.now() < end;) await tick(); };
 const until = async (f) => { for (let i = 0; i < 400; i++) { const v = f(); if (v) return v; await tick(); } throw new Error("не дождался"); };
 // Ждёт вопрос движку и отвечает на него. Посторонние вопросы остаются без ответа.
 const question = (cmd) => until(() => { const i = asked.findIndex((q) => q.cmd === cmd); return i >= 0 && asked.splice(i, 1)[0]; });
@@ -298,6 +299,18 @@ test("надетая вещь: карточка отвечает, что с не
 // Вещь из импорта, а игра показывает её по-русски и уже с новым гнездом или руной.
 const shell = (sockets, rune = "") => ["Класс предмета: Нательные доспехи", "Редкость: Редкий", "Грозовой панцирь", "Клёпаный жилет", "--------", "Уклонение: 100", "--------", ...(sockets ? [`Гнезда: ${sockets} `, "--------"] : []),
   "Уровень предмета: 66", "--------", ...(rune ? [rune, "--------"] : []), "+12% к сопротивлению огню", "+75 к максимуму здоровья", "45% увеличение уклонения", "+17% к сопротивлению холоду"].join("\n");
+test("карточка в пути: окно персонажа ждёт, пока она не появится", async () => {
+  const size = on.size;
+  // Ждём, пока окно персонажа обновится после прошлых тестов.
+  await nap(1200);
+  const was = sent.character.length;
+  await press("F4", ring("Solid Loop", 60));
+  await nap(300);
+  assert.equal(sent.character.length, was);
+  size(null, { w: 440, h: 300, fonts: 0, draw: 3 });
+  await until(() => sent.character.length > was);
+  assert.match(fs.readFileSync(path.join(home, "log.txt"), "utf8").trim().split("\n").findLast((l) => /"card"/.test(l)), /"fonts":0,"draw":3/);
+});
 test("F5 на вещи из импорта замечает новое гнездо и новую руну, F4 предупреждает до F5", async () => {
   const was = ipc.character().build.file, file = path.join(root, "Builds", "Runes.xml");
   fs.writeFileSync(file, fs.readFileSync(path.join(root, "Builds", "Sample.xml"), "utf8").replace("<Import ", '<Import lastCharacterHash="runes" ').replace("{rune}", ""));

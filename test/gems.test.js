@@ -27,8 +27,10 @@ test("польза старой поддержки не видна или быв
   assert.match(unseen.verdict.text, /сравнить нельзя/);
   // В лучшем случае старая даёт 17%, новая 20%: настоящая разница меньше трёх процентов.
   const often = of(group([held(2, "Innervate", 1, { best: 17 })], [swap(2, "Deliberation", 1.2)]));
-  assert.equal(often.verdict.tone, "doubt");
-  assert.ok(often.options[0].sure < 3 && often.options[0].gain > 19);
+  assert.equal(often.options.length, 0, "на цели под шоком выигрыша почти нет, это не замена");
+  const more = of(group([held(2, "Innervate", 1, { best: 17 })], [swap(2, "Deliberation", 1.3)]));
+  assert.equal(more.verdict.tone, "go", "и в худшем случае +11%, платить нечем");
+  assert.ok(Math.round(more.options[0].sure) === 11 && Math.round(more.options[0].gain) === 30);
   // Старая в лучшем случае сильнее новой: такой размен не показываем.
   assert.equal(of(group([held(2, "Innervate", 1, { best: 30 })], [swap(2, "Deliberation", 1.2)])).options.length, 0);
 });

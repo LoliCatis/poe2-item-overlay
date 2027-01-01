@@ -84,4 +84,14 @@ function peakOf(marks, build) {
 }
 const higher = (a, b) => (a && b ? Object.fromEntries(STATS.map((k) => [k, Math.max(a[k], b[k])])) : a || b);
 
-module.exports = { peakOf, higher, PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active };
+// Что запомнить вместе с отметкой r: пик и вещи, которые до этого лежали на её месте, с пиком на тот момент.
+// Вернул одну из них, значит новая вещь была примеркой, и её сопротивления в счёт не идут.
+function levelled(marks, build, r, item, now) {
+  const last = active(marks, build).find(([p]) => p === r.place)?.[1], past = last?.past || (last?.back?.old ? [{ item: last.back.old, peak: last.peak }] : []);
+  const at = past.findIndex((x) => sameItem(x.item, item));
+  if (at >= 0) return { peak: past[at].peak, past: past.slice(0, at) };
+  const peak = higher(peakOf(marks, build), now);
+  return { peak, past: r.old ? [...past, { item: r.old, peak }].slice(-4) : [] };
+}
+
+module.exports = { levelled, peakOf, higher, PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active };

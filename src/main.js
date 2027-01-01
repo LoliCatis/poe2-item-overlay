@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { parseItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
-const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active, peakOf, higher } = require("./wear");
+const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active, peakOf, levelled } = require("./wear");
 const { remember, clean, rank, sameBody, GO, LOSES } = require("./seen");
 const { createExact, findEngine, gain } = require("./exact");
 const { toEnglish, russianName } = require("./english");
@@ -291,7 +291,7 @@ function askSets() {
 // Пустые гнёзда надетого. Запись из игры новее файла: после импорта гнездо могли добавить или занять.
 const since = (place) => (active(marks, build?.worn || []).find(([p]) => p === place)?.[1].time ?? build?.time) || 0;
 // Прочитанная позже отметки и файла та же вещь, но с другими рунами: её вставили, а F5 ещё не нажали.
-const altered = (w) => seen.find((s) => s.time > since(w.place) && !sameItem(s.item, w) && sameBody(s.item, w))?.item;
+const altered = (w) => { const from = since(w.place); return seen.find((s) => s.item.slot === w.slot && s.time > from && !sameItem(s.item, w) && sameBody(s.item, w))?.item; };
 function looked(w) {
   const it = altered(w) || seen.find((s) => s.item.v >= 3 && sameItem(s.item, w))?.item;
   if (!it) return w;
@@ -406,10 +406,10 @@ function showCharacter() {
   charTimer = setTimeout(() => {
     charTimer = null;
     if (!settings || settings.isMinimized()) return;
-    if (busy) return showCharacter();
+    if (busy || onItsWay()) return showCharacter();
     charAt = Date.now();
     settings.webContents.send("character", character());
-  }, Math.max(busy ? 60 : 0, charAt + EVERY - Date.now()));
+  }, Math.max(busy || onItsWay() ? 60 : 0, charAt + EVERY - Date.now()));
 }
 
 // --- Точный расчёт движком Path of Building ---
@@ -499,10 +499,9 @@ function wear(item, place = null) {
   }
   const now = worn(), busyBoth = (PLACES[item.slot] || []).every((p) => now.some((w) => w.place === p));
   const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, known(), exact.get)[0]?.compare?.place : null;
-  const peak = higher(peakOf(marks, build?.worn || []), bareSums());
   // Место ищем по посчитанной записи, а запоминаем прочитанную только что: в ней новые гнёзда.
   const r = mark(marks, fresh, build?.worn || [], current(), place || shown);
-  if (r && peak) r.marks[r.place].peak = peak;
+  if (r) Object.assign(r.marks[r.place], levelled(marks, build?.worn || [], r, fresh, bareSums()));
   journal({ worn: r ? r.place : "уже отмечена", both: r?.both ? true : undefined });
   if (!r) return false;
   const byHand = !build || profile.manual;
@@ -549,7 +548,12 @@ function show(result, at) {
   if (!result.waiting) clock("ready");
 }
 let lastSent = "";
+// Карточка отправлена, но ещё не на экране. Пока это так, тяжёлую перерисовку окна персонажа не начинаем:
+// иначе ответ карточки о размере ждёт её в очереди, и карточка появляется на полсекунды позже.
+let awaited = 0;
+const onItsWay = () => Date.now() - awaited < 1000;
 function send() {
+  awaited = Date.now();
   const data = packed();
   lastSent = JSON.stringify(data);
   overlay.webContents.send("result", data);
@@ -573,6 +577,7 @@ function place(width, height) {
   // Двигать и показывать прозрачное окно поверх игры дорого: без нужды не трогаем.
   if (["x", "y", "width", "height"].some((k) => now[k] !== next[k])) overlay.setBounds(next);
   if (!overlay.isVisible()) overlay.showInactive();
+  awaited = 0;
   clock("shown");
 }
 // Своё место: карточка становится обычным окном, которое можно перетащить мышью, пока игрок не скажет «Готово».
@@ -779,7 +784,7 @@ function createTray() {
   tray.setToolTip("Оценка вещей PoE 2");
 }
 
-ipcMain.on("size", (_, s) => { if (Number.isFinite(s?.w) && Number.isFinite(s?.h)) place(Math.ceil(s.w), Math.ceil(s.h)); });
+ipcMain.on("size", (_, s) => { if (Number.isFinite(s?.w) && Number.isFinite(s?.h)) { if (timing && timing.fonts == null) Object.assign(timing, { fonts: s.fonts, draw: s.draw }); place(Math.ceil(s.w), Math.ceil(s.h)); } });
 ipcMain.handle("character", () => character());
 ipcMain.handle("look", (_, slot) => { eye = PLACES[slot] ? slot : ""; });
 ipcMain.handle("save", (_, raw) => {

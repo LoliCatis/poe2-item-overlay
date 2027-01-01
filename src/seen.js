@@ -1,6 +1,6 @@
 "use strict";
 // Вещи, на которых игрок нажал клавишу: какую надеть, какую оставить, какая не нужна.
-const { judge, sameItem } = require("./judge");
+const { judge, sameItem, kept } = require("./judge");
 const { takeMod } = require("./item");
 
 const { weighBoth, gain, PLACES } = require("./exact");
@@ -208,7 +208,7 @@ function rankFlasks(list, known, profile) {
 }
 
 // Та же вещь, только руны в ней другие: игрок вставил их уже после отметки.
-const bare = (x) => ({ ...x, mods: x.mods.filter((m) => !m.rune) });
-const sameBody = (a, b) => a.slot === b.slot && a.mods.concat(b.mods).some((m) => m.rune) && sameItem(bare(a), bare(b));
+const unruned = kept((mods) => mods.filter((m) => !m.rune)), bare = (x) => ({ ...x, mods: unruned(x.mods) });
+const sameBody = (a, b) => a.slot === b.slot && (unruned(a.mods).length < a.mods.length || unruned(b.mods).length < b.mods.length) && sameItem(bare(a), bare(b));
 
 module.exports = { GO, LOSES, sameBody, remember, clean, rank };

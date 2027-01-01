@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("api", {
   onResult: (cb) => ipcRenderer.on("result", (_, r) => cb(r)),
-  size: (w, h) => ipcRenderer.send("size", { w, h }),
+  size: (w, h, more) => ipcRenderer.send("size", { ...more, w, h }),
   character: () => ipcRenderer.invoke("character"),
   onCharacter: (cb) => ipcRenderer.on("character", (_, c) => cb(c)),
   moveCard: (step, sample) => ipcRenderer.invoke("moveCard", step, sample),

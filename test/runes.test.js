@@ -50,6 +50,21 @@ test("мелкие потери от настоящих замен склады�
   assert.equal(peakOf(unmark(m, "Belt").marks, []), null);
   assert.equal(peakOf(m, [{ ...one, place: "Belt" }]), null, "вещь пришла с импортом");
 });
+test("примерил вещь и вернул прежнюю: сопротивления примерки в счёт потерь не идут", () => {
+  const { mark, peakOf, levelled } = require("../src/wear"), at = (fire) => ({ fire, cold: 75, lightning: 75 });
+  const belt = (name, fire) => parseItem(`Item Class: Belts\nRarity: Rare\n${name}\nLinen Belt\n--------\nItem Level: 70\n--------\n+${fire}% to Fire Resistance`);
+  const own = belt("Own", 5), a = belt("A", 31), b = belt("B", 20), ring = parseItem("Item Class: Rings\nRarity: Rare\nR\nGold Ring\n--------\nItem Level: 70\n--------\n+10 to maximum Life");
+  const put = (marks, item, sums, build) => { const r = mark(marks, item, build, P); Object.assign(r.marks[r.place], levelled(marks, build, r, item, sums)); return r.marks; };
+  for (const build of [[], [{ ...own, place: "Belt" }]]) {
+    let m = build.length ? {} : put({}, own, at(69), []);
+    m = put(put(m, a, at(69), build), b, at(95), build);
+    assert.equal(peakOf(m, build).fire, 95, "сменил сильную вещь на третью: это уже потеря");
+    m = put(m, own, at(84), build);
+    assert.equal(peakOf(m, build)?.fire ?? 69, 69);
+    m = put(m, ring, at(69), build);
+    assert.equal(peakOf(m, build).fire, 69);
+  }
+});
 test("окно само называет набор, который сильнее после кампании", () => {
   // Сейчас до предела не хватает огня, а после кампании ещё и молнии с холодом.
   const { value } = drive(runes.plan({ ...ask, rivals: [] }, compare)), first = value.variants[0], gain = (v) => v.e.later.life;

@@ -316,7 +316,7 @@ function drawGems(c) {
     bar.style.width = `${Math.max(0, h.all ?? h.best ?? 0) / top * 100}%`;
     return el("li", "", null, el("div", "talent", null, el("b", "", h.name), el("span", h.all > 0 ? "up" : "", what)), judged ? el("div", "bar", null, bar) : null, judged && h.all != null ? null : el("small", "", `${h.text}${judged && h.all == null && !h.best ? " Это не значит, что камень бесполезен: урон считается по одному врагу, а пользу против толпы и удобство расчёт не видит." : ""}`));
   };
-  const option = (o) => el("li", "", null, el("div", "talent", null, el("b", "", o.name), el("span", "up", `урон ${two(o)}`)),
+  const option = (o) => el("li", "", null, el("div", "talent", null, el("b", "", o.name), el("span", "up", o.best && Math.round(o.sure) < Math.round(o.gain) ? `урон от ${percent(o.sure)} до ${percent(o.gain)}` : `урон ${two(o)}`)),
     el("small", "", `Вместо «${o.instead}». Нужен камень поддержки уровня ${o.tier}.`),
     o.costs.length ? el("small", "warn", `Цена: ${o.costs.join("; ")}.`) : null,
     o.best ? el("small", "warn", `«${o.instead}» само даёт до ${percent(o.best)}, когда срабатывает. Тогда выигрыш всего около ${percent(o.sure)}.`) : null,
