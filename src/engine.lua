@@ -521,6 +521,159 @@ function commands.variants(q)
 	return { list = out }
 end
 
+-- Умения и поддержки. Число гнёзд в файле не хранится, поэтому пробуем только замену одной поддержки на другую.
+local GEM_KEYS = { "Speed", "ManaCost", "ManaPerSecondCost", "ProjectileCount", "ChainMax", "ForkCountMax", "PierceCount", "AreaOfEffectRadiusMetres", "ProjectileSpeedMod", "Duration",
+	"CritChance", "MovementSpeedWhileUsingSkill", "ShockChance", "IgniteChance", "FreezeBuildupAvg", "ChillEffectMod", "PoisonChance", "BleedChance", "TotalEHP", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt", "SpiritUnreserved" }
+local function supportOf(gem)
+	local e = gem.enabled and gem.gemData and gem.gemData.grantedEffect
+	return e and e.support and e or nil
+end
+-- От чего зависит польза поддержки: условия, которые движок знает, и свойства, которых он не знает.
+local function terms(e)
+	local when, odd = {}, false
+	for _, set in ipairs(e.statSets or {}) do
+		local names = {}
+		for _, s in ipairs(set.constantStats or {}) do names[#names + 1] = s[1] end
+		for _, s in ipairs(set.stats or {}) do names[#names + 1] = s end
+		for _, name in ipairs(names) do
+			local map = set.statMap and set.statMap[name] or build.data.skillStatMap[name]
+			if not map then odd = true end
+			for _, m in ipairs(map or {}) do
+				for _, tag in ipairs(m) do
+					if type(tag) == "table" and tag.type == "Condition" and tag.var and not tag.neg then when[tag.var] = true end
+					if type(tag) == "table" and (tag.type == "Multiplier" or tag.type == "StatThreshold" or tag.type == "ActorCondition") then odd = true end
+				end
+			end
+		end
+	end
+	return when, odd
+end
+-- Делает умение группы главным на время расчёта.
+local function asMain(index, f)
+	local was = build.mainSocketGroup
+	build.mainSocketGroup = index
+	findTimed()
+	enter(enemies.usual)
+	local ok, r = pcall(f)
+	build.mainSocketGroup = was
+	findTimed()
+	enter(enemies.usual)
+	if not ok then error(r, 0) end
+	return r
+end
+local function shot(full) return enemies.usual.calc({}, nil, nil, not full) end
+local function both()
+	local o, out = shot(true), {}
+	for _, key in ipairs(GEM_KEYS) do
+		local v = o[key]
+		if type(v) == "number" and v == v and v < 1e300 and v > -1e300 then out[key] = v end
+	end
+	out.all = o.CombinedDPS or 0
+	out.hit = plainly(function() return shot().CombinedDPS end) or 0
+	return out
+end
+local function without(gem, f)
+	gem.enabled = false
+	local ok, r = pcall(f)
+	gem.enabled = true
+	if not ok then error(r, 0) end
+	return r
+end
+-- Тот же расчёт, но условие поддержки выполнено: сколько она даёт в лучшем случае.
+local function supposing(when, f)
+	local config = build.configTab
+	local was = config.modList
+	local list = new("ModList")
+	list:AddList(was)
+	for var in pairs(when) do list:NewMod("Condition:" .. var, "FLAG", true, "overlay") end
+	config.modList = list
+	local ok, r = pcall(f)
+	config.modList = was
+	if not ok then error(r, 0) end
+	return r
+end
+function commands.gems()
+	local out = {}
+	for i, group in ipairs(build.skillsTab.socketGroupList) do
+		local active, supports = nil, {}
+		for n, gem in ipairs(group.gemList) do
+			local e = gem.enabled and gem.gemData and gem.gemData.grantedEffect
+			if e and e.support then supports[#supports + 1] = n elseif e and not active then active = gem end
+		end
+		if group.enabled and active and #supports > 0 then
+			out[#out + 1] = asMain(i, function()
+				local base = both()
+				local g = { group = i, name = active.nameSpec, level = active.level, shown = active.displayEffect and active.displayEffect.level or active.level, base = base, supports = {}, tries = {}, attack = active.gemData.Tier == 0 and active.gemData.reqStr + active.gemData.reqDex + active.gemData.reqInt == 0 or nil }
+				for k, n in ipairs(supports) do
+					local gem = group.gemList[n]
+					local when, odd = terms(gem.gemData.grantedEffect)
+					local s = { at = n, name = gem.nameSpec, tier = gem.gemData.Tier, lineage = gem.gemData.grantedEffect.isLineage and true or nil, text = gem.gemData.grantedEffect.description, odd = odd or nil }
+					s.without = without(gem, both)
+					if next(when) and base.all > 0 then
+						s.best = supposing(when, function()
+							local with, no = shot().CombinedDPS, without(gem, function() return shot().CombinedDPS end)
+							return no > 0 and (with / no - 1) * 100 or nil
+						end)
+					end
+					g.supports[k] = s
+				end
+				if base.all > 0 then
+					for id, d in pairs(build.data.gems) do
+						local e = d.grantedEffect
+						-- Поддержки рода и те, что нельзя сделать из неогранённого камня, не предлагаем: их не выбрать, их надо найти.
+						if e.support and not e.isLineage and not e.legacy and (d.Tier or 0) > 0 then
+							for _, skill in ipairs(group.displaySkillList or {}) do
+								if calcLib.canGrantedEffectSupportActiveSkill(e, skill) then g.tries[#g.tries + 1] = id break end
+							end
+						end
+					end
+					table.sort(g.tries)
+				end
+				return g
+			end)
+		end
+	end
+	for _, g in ipairs(out) do g.main = g.group == build.mainSocketGroup end
+	return { groups = out }
+end
+-- Две одинаковые поддержки или две одного семейства вместе не работают.
+local function clash(a, b)
+	if a.id == b.id then return true end
+	for _, x in ipairs(type(a.gemFamily) == "table" and a.gemFamily or {}) do
+		for _, y in ipairs(type(b.gemFamily) == "table" and b.gemFamily or {}) do if x == y then return true end end
+	end
+	return false
+end
+-- list: { at, id }. quick: только урон, чтобы быстро отсеять сотни поддержек.
+function commands.supports(q)
+	local group = build.skillsTab.socketGroupList[q.group]
+	return asMain(q.group, function()
+		local out = {}
+		for i, t in ipairs(q.list) do
+			local gem, d = group.gemList[t.at], build.data.gems[t.id]
+			local e, busy = d.grantedEffect, nil
+			for n, other in ipairs(group.gemList) do
+				local o = n ~= t.at and supportOf(other)
+				if o and clash(o, e) then busy = n end
+			end
+			-- busy: место поддержки, с которой она не уживётся. Такую можно поставить только вместо той.
+			if busy or gem.gemData == d then out[i] = { busy = busy, same = gem.gemData == d } else
+				local was, shown, level = gem.gemData, gem.displayEffect, gem.level
+				gem.gemData, gem.displayEffect, gem.level = d, nil, 1
+				local ok, r = pcall(q.quick and function() return { all = shot().CombinedDPS or 0 } end or both)
+				gem.gemData, gem.displayEffect, gem.level = was, shown, level
+				if not ok then error(r, 0) end
+				if not q.quick then
+					local when, odd = terms(e)
+					r.name, r.tier, r.text, r.family, r.odd = d.name, d.Tier, e.description, type(e.gemFamily) == "table" and e.gemFamily[1] or nil, odd or next(when) ~= nil or nil
+				end
+				out[i] = r
+			end
+		end
+		return { list = out }
+	end)
+end
+
 function HANDLE(text)
 	local q = json.decode(text)
 	local ok, r = pcall(commands[q.cmd], q)

@@ -153,11 +153,11 @@ const RETRY = 3000;
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map();
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false;
   let again = null;
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
-    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map();
+    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false;
   }
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
@@ -233,14 +233,57 @@ function createExact({ spawn, log, changed }) {
     }
     if (!tree.rest.length) { treeWanted = false; changed(); }
   }
+  // Поддержки. Сначала быстро, по одному урону, отсеиваем почти две сотни подходящих, потом лучшие пробуем вместо каждой стоящей.
+  const SCREEN = 20, FINAL = 10, TRY = 8;
+  async function nextGems() {
+    const from = base, fail = (r) => { gemsWanted = false; gems = { error: r.error }; log({ engine: "поддержки не посчитаны", error: r.error }); changed(); };
+    const list = (x) => (Array.isArray(x) ? x : []);
+    if (!gems) {
+      const r = await c.ask({ cmd: "gems" }, 30000);
+      if (base !== from || job) return;
+      if (r.error) return fail(r);
+      const groups = list(r.groups).map((g) => ({ ...g, main: g.name === skill, supports: list(g.supports), tries: [], helps: list(detail?.effects).find((e) => e.name === g.name)?.more ?? null, ids: list(g.tries) }));
+      // Умения, нужные ради метки или усиления, по собственному урону не судим.
+      gems = { groups, work: groups.filter((g) => g.base.all > 0 && (g.main || (g.helps == null && !g.attack))).sort((a, b) => b.main - a.main).map((g) => {
+        const give = (s) => (s.without.all > 0 ? g.base.all / s.without.all : 1), weak = [...g.supports].sort((a, b) => give(a) - give(b))[0];
+        g.judged = true;
+        return { g, give, quick: g.ids.map((id) => ({ at: weak.at, id })), found: [], full: null };
+      }) };
+    }
+    const w = gems.work[0];
+    if (!w) { gemsWanted = false; for (const g of gems.groups) delete g.ids; return changed(); }
+    const ask = (part, quick) => c.ask({ cmd: "supports", group: w.g.group, quick, list: part }, 30000);
+    if (w.quick.length) {
+      const part = w.quick.splice(0, SCREEN), r = await ask(part, true);
+      if (base !== from || job) return;
+      if (r.error) return fail(r);
+      r.list.forEach((o, i) => {
+        if (o.busy && !part[i].again && w.g.supports.some((s) => s.at === o.busy)) w.quick.push({ at: o.busy, id: part[i].id, again: true });
+        else if (o.all > 0) w.found.push({ id: part[i].id, worth: (o.all / w.g.base.all) * w.give(w.g.supports.find((s) => s.at === part[i].at)) });
+      });
+      return;
+    }
+    if (!w.full) {
+      const least = Math.min(...w.g.supports.map(w.give));
+      w.full = w.found.filter((f) => f.worth > least * 1.01).sort((a, b) => b.worth - a.worth || (a.id < b.id ? -1 : 1)).slice(0, TRY).flatMap((f) => w.g.supports.map((s) => ({ at: s.at, id: f.id })));
+    }
+    const part = w.full.splice(0, FINAL);
+    if (part.length) {
+      const r = await ask(part, false);
+      if (base !== from || job) return;
+      if (r.error) return fail(r);
+      r.list.forEach((o, i) => { if (o.all > 0) w.g.tries.push({ at: part[i].at, ...o }); });
+    }
+    if (!w.full.length) gems.work.shift();
+  }
   async function run() {
     if (running) return;
     running = true;
     try {
-      while (job || (base && (items.some((s) => !results.has(s)) || wanted || setsWanted || roomWanted || treeWanted))) {
+      while (job || (base && (items.some((s) => !results.has(s)) || wanted || setsWanted || roomWanted || treeWanted || gemsWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map();
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false;
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -255,7 +298,7 @@ function createExact({ spawn, log, changed }) {
           continue;
         }
         const item = items.findLast((s) => !results.has(s));
-        if (!item) { await (wanted ? nextUpgrade() : roomWanted ? nextRoom() : setsWanted ? nextSets() : nextTalents()); continue; }
+        if (!item) { await (wanted ? nextUpgrade() : roomWanted ? nextRoom() : setsWanted ? nextSets() : gemsWanted ? nextGems() : nextTalents()); continue; }
         const source = toEnglish(item), now = results;
         const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };
         let got = { ...readSwap(item, source, r), wornMissed };
@@ -321,6 +364,8 @@ function createExact({ spawn, log, changed }) {
     room: () => (job ? null : room),
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
     tree: () => (!job && tree && (tree.error || !tree.rest.length) ? tree : null),
+    askGems() { if (base && !job && !gems && !gemsWanted) { gemsWanted = true; run(); } },
+    gems: () => (!job && gems && !gemsWanted ? gems : null),
     get: (item) => (!job && results.get(item)) || null,
     state: () => ({ ready: !!base && !job, base: job ? null : base, detail: job ? null : detail, used: job || !base ? null : used, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
     stop: () => c?.stop(),

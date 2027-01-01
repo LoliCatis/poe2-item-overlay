@@ -127,6 +127,12 @@ ul.talents{list-style:none;padding-left:0}
 .talents small{display:block;color:var(--dim);font-size:16px;margin-top:3px}.talents small.warn{color:#efc35c}
 .rewards .talent .bonus{color:inherit;white-space:normal;text-align:right}.rewards small.helps{color:#9fc98a}.rewards .buttons{margin-top:8px}
 .gains{display:flex;flex-wrap:wrap;gap:0 22px;margin-top:3px}.gains b{color:var(--c)}
+/* Умения */
+.gem h3{margin-top:18px}.gem .talents{margin-top:4px}.gem .talent .up{color:#96d274}.gem .talent span{white-space:normal;text-align:right}
+.gem p.say{margin-top:12px;padding:10px 14px;border-left:3px solid var(--say,#6b6557);background:var(--raised);color:var(--text)}
+.gem.go{--say:#96d274}.gem.good{--say:#96d274}.gem.doubt{--say:#efc35c}
+.bar{height:6px;margin-top:6px;background:var(--ink)}.bar i{display:block;height:100%;background:#96d274}.bar i.maybe{background:repeating-linear-gradient(90deg,#96d274 0 4px,transparent 4px 8px)}
+#page-gems details .stack{margin-top:12px}
 /* Настройки */
 .settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
 .settings section,#empty{padding:16px 20px;display:grid;gap:14px}

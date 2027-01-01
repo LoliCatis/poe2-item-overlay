@@ -10,7 +10,7 @@ const CELLS = {
   f1: ["life_flask", "Flask 1"], c1: ["charm", "Charm 1"], c2: ["charm", "Charm 2"], c3: ["charm", "Charm 3"], f2: ["mana_flask", "Flask 2"],
 };
 const FLASKS = { life_flask: "flask", mana_flask: "flask", charm: "other" };
-const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["sets", "Комплект"], ["history", "История"], ["tree", "Дерево"], ["rewards", "Награды"], ["builds", "Билды"], ["settings", "Настройки"]];
+const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["sets", "Комплект"], ["history", "История"], ["gems", "Умения"], ["tree", "Дерево"], ["rewards", "Награды"], ["builds", "Билды"], ["settings", "Настройки"]];
 const ASCENDANCY = { Deadeye: "Снайпер" };
 const FIRST = 3; // столько мест помечаем цифрами на снаряжении
 let last = null, tab = "hero", picked = null, pickedId = null, whyOpen = false, hopes = {};
@@ -296,6 +296,42 @@ function drawTree(c) {
     el("section", "plate", null, el("h2", "", "Насколько это свежее"), el("p", "", `Дерево из файла от ${when(c.build.time)}. Взял новые очки после этого, импортируй персонажа в Path of Building ещё раз. Смену правил и таланты восхождения не советую, их решай сам.`)))));
 }
 
+// --- Умения и поддержки ---
+let gemOpen = false;
+function drawGems(c) {
+  const page = $("page-gems"), tell = (text) => page.replaceChildren(el("div", "stack", null, el("section", "plate", null, el("h2", "", "Умения"), el("p", "", text))));
+  if (!c.exact.on) return tell(c.exact.busy ? "Запускаю расчёт…" : "Поддержки считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
+  const r = c.gems;
+  if (!r) { window.api.gems(); return tell("Пробую подходящие поддержки по одной, обычно это секунд десять…"); }
+  if (r.error) return tell("Поддержки посчитать не вышло. Причина записана в log.txt рядом с программой.");
+  if (!r.groups.length) return tell("В файле персонажа нет умений с поддержками.");
+  const two = (x) => percent(x.all) + (Math.abs(x.all - x.hit) >= 1.5 ? `, обычным выстрелом ${percent(x.hit)}` : "");
+  const top = Math.max(1, ...r.groups.flatMap((g) => g.held.map((h) => h.all || h.best || 0)));
+  const held = (h, judged) => {
+    const bar = el("i", h.all == null ? "maybe" : ""), what = h.all != null ? two(h) : h.best ? `до ${percent(h.best)}, когда срабатывает` : judged ? "в уроне не видно" : "";
+    bar.style.width = `${Math.max(0, h.all ?? h.best ?? 0) / top * 100}%`;
+    return el("li", "", null, el("div", "talent", null, el("b", "", h.name), el("span", h.all > 0 ? "up" : "", what)), judged ? el("div", "bar", null, bar) : null, judged && h.all != null ? null : el("small", "", h.text));
+  };
+  const option = (o) => el("li", "", null, el("div", "talent", null, el("b", "", o.name), el("span", "up", `урон ${two(o)}`)),
+    el("small", "", `Вместо «${o.instead}». Нужен камень поддержки уровня ${o.tier}.`),
+    o.costs.length ? el("small", "warn", `Цена: ${o.costs.join("; ")}.`) : null,
+    o.best ? el("small", "warn", `«${o.instead}» само даёт до ${percent(o.best)}, когда срабатывает. Тогда выигрыш всего около ${percent(o.sure)}.`) : null,
+    o.unseen ? el("small", "warn", `Пользу «${o.instead}» расчёт не видит, реши по описанию выше.`) : null,
+    el("small", "", `${o.when ? "Работает по условию. " : ""}${o.text}`));
+  const card = (g) => el("section", `plate gem ${g.verdict.tone}`, null,
+    el("h2", "", g.name), el("p", "", `${g.main ? "Главное умение, уровень" : "Уровень"} ${g.shown}${g.shown !== g.level ? `: сам камень ${g.level}, остальное от вещей и талантов` : ""}`),
+    el("p", "say", g.verdict.text),
+    el("h3", "", g.judged ? "Что дают поддержки" : "Поддержки"), el("ul", "talents", null, ...g.held.map((h) => held(h, g.judged))),
+    g.options.length ? el("h3", "", "На что заменить") : null, g.options.length ? el("ul", "talents", null, ...g.options.map(option)) : null);
+  const judged = r.groups.filter((g) => g.judged), rest = r.groups.filter((g) => !g.judged), more = el("details", "", null, el("summary", "", `Без советов: ${rest.map((g) => g.name).join(", ")}`), el("div", "stack", null, ...rest.map(card)));
+  more.open = gemOpen;
+  more.addEventListener("toggle", () => { gemOpen = more.open; });
+  page.replaceChildren(el("div", "plan", null, el("div", "stack", null, ...judged.slice(0, 1).map(card),
+    el("section", "plate", null, el("h2", "", "Как читать"), el("p", "", "Процент показывает, насколько поддержка поднимает урон этого умения по одному врагу. Пользу против толпы, длительность и удобство он не учитывает."),
+      el("p", "", "Сколько у камня гнёзд и какие камни у тебя есть, в файле не записано, поэтому предлагаю только замену. Поддержки рода не предлагаю: их не сделать из неогранённого камня."))),
+  el("div", "stack", null, ...judged.slice(1).map(card), rest.length ? more : null)));
+}
+
 // --- Награды кампании ---
 function drawRewards(c) {
   const page = $("page-rewards"), r = c.rewards;
@@ -468,6 +504,7 @@ function draw(c) {
   if (tab === "plan") drawPlan(c);
   if (tab === "sets") drawSets(c);
   if (tab === "history") drawHistory(c);
+  if (tab === "gems") drawGems(c);
   if (tab === "tree") drawTree(c);
   if (tab === "rewards") drawRewards(c);
   if (tab === "builds") drawBuilds(c);

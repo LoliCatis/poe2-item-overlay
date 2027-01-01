@@ -15,6 +15,7 @@ const { options, variants, potential, print } = require("./potential");
 const { adviseTree } = require("./tree");
 const { roomPlan, bestFind, worthOf } = require("./room");
 const builder = require("./builds");
+const { adviseGems } = require("./gems");
 const { rewards, cleanTold, forEngine } = require("./rewards");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
@@ -273,7 +274,7 @@ function character() {
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
-      detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level),
+      detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), gems: adviseGems(exact.gems(), profile.keep),
   };
 }
 const pushCharacter = () => {
@@ -599,6 +600,7 @@ ipcMain.handle("reward", (_, id, pick) => {
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());
 ipcMain.handle("tree", () => exact.askTree());
+ipcMain.handle("gems", () => exact.askGems());
 ipcMain.handle("unwear", (_, place) => unwear(place));
 ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? [] : seen.filter((s) => s.id !== id)));
 function setProfile(next) {
@@ -655,6 +657,11 @@ async function selfTest() {
     console.log("ENGINE", JSON.stringify({ ms: Date.now() - from, state: exact.state(), r }));
     if (!r?.exact || r.missed.length || !(r.places[0].damage > 0)) throw new Error("Точный расчёт не сработал");
     if (!exact.get(quiver) || exact.get(quiver).error || exact.get(quiver).missed.length) throw new Error("Пробивание не понято");
+    exact.askGems();
+    while (!exact.gems() && Date.now() - from < 120e3) await sleep(50);
+    const gems = adviseGems(exact.gems(), []);
+    console.log("GEMS", JSON.stringify(gems?.error || gems?.groups.map((g) => [g.name, g.held.length, g.options.length])));
+    if (!gems?.groups?.some((g) => g.held[0]?.all > 0 && g.options.length)) throw new Error("Поддержки не посчитаны");
   }
   if (win) {
     win.activeTitle();

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Русские названия камней и уникальных вещей: src/data/gems.json и src/data/uniques.json.
-Берём из https://github.com/repoe-fork/poe2 (data и data/Russian: base_items/*Skill Gem.json, uniques.json).
+"""Русские названия камней и уникальных вещей, описания поддержек: gems.json, uniques.json и supports.json в src/data.
+Берём из https://github.com/repoe-fork/poe2 (data и data/Russian: base_items/*Skill Gem.json, skill_gems.json, uniques.json).
 Запуск: build-gems.py <data>"""
-import json, sys
+import json, re, sys
 from pathlib import Path
 
 data, out = Path(sys.argv[1]), Path(__file__).parent.parent / "src" / "data"
@@ -18,3 +18,10 @@ for kind in ("Active", "Meta", "Support"):
 save("gems.json", gems)
 russian = load("Russian/uniques.json")
 save("uniques.json", {u["name"]: russian[k]["name"] for k, u in load("uniques.json").items() if k in russian})
+# Официальное описание поддержки: по нему видно условия, которых расчёт не знает. Ключ английский, как в Path of Building.
+russian, texts = load("Russian/skill_gems.json"), {}
+for key, gem in load("skill_gems.json").items():
+    if gem["gem_type"] != "support" or key not in russian: continue
+    text = re.sub(r"\[(?:[^|\]]*\|)?([^\]]*)\]", r"\1", russian[key].get("support_text") or "")
+    texts.setdefault(gem["base_item"]["display_name"], " ".join(text.split()))
+save("supports.json", texts)
