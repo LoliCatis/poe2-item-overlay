@@ -75,24 +75,3 @@ test("старая запись: разорванное свойство скл�
   const en = parsePobItem("Rarity: UNIQUE\nThe Knight-errant\nMail Sabatons\nItem Level: 12\nImplicits: 0\n10% increased Movement Speed\n61% increased Armour and Evasion\nAlternating every 5 seconds:\n100% increased Armour\n100% increased Evasion Rating");
   assert.equal(rank([fixed], DEFAULT_PROFILE, [{ ...en, place: "Boots" }]).length, 0);
 });
-
-test("пара с мелкой прибавкой ценой скорости атаки не показывается", () => {
-  const { bestPairs } = require("../src/pairs");
-  const was = { fire: 75, cold: 20, lightning: 75, rate: 2 }, now = { ...was, cold: 40, rate: 1.9 };
-  const side = (id) => ({ id, name: `вещь ${id}`, alone: 0, comfort: [], special: [] });
-  const pair = (damage, life) => [{ a: side(1), b: side(2), e: { damage, life, was, now, broken: [] } }];
-  const profile = { focus: "even", min: 2, keep: [] };
-  assert.deepEqual(bestPairs(pair(3, 1), profile), []);
-  assert.deepEqual(bestPairs(pair(9, 1), profile)[0].lost, ["скорость атаки"]);
-  assert.deepEqual(bestPairs(pair(9, 1), { ...profile, keep: ["speed"] }), []);
-});
-test("пара-размен показана вместе с ценой, граница живучести из настроек", () => {
-  const { bestPairs } = require("../src/pairs");
-  // Числа пары, которую правило цены однажды спрятало.
-  const was = { fire: 79, cold: 27, lightning: 81, chaos: 10, life: 1500, rate: 2, boss: 1000 }, now = { ...was, cold: 40, boss: 925 };
-  const side = (id) => ({ id, name: `вещь ${id}`, alone: 0, comfort: [], special: [] });
-  const list = (damage, life) => [{ a: side(1), b: side(2), e: { damage, life, was, now, broken: [] } }], profile = { focus: "even", min: 2, keep: [] };
-  assert.deepEqual(bestPairs(list(-6.9, 10.8), profile)[0].price, ["урон по боссу −7,5%"]);
-  assert.equal(bestPairs(list(60, -12), profile).length, 0);
-  assert.equal(bestPairs(list(60, -12), { ...profile, risk: 20 }).length, 1);
-});

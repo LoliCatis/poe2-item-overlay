@@ -134,7 +134,8 @@ const COMFORT = [
   { id: "flight", name: "Скорость снарядов", unit: "%", refs: ["#% increased Projectile Speed"] },
   { id: "lifekill", name: "Здоровье за убийство", refs: ["Gain # Life per enemy killed"] },
   { id: "manakill", name: "Мана за убийство", refs: ["Gain # Mana per enemy killed"] },
-  { id: "gems", name: "Уровень камней умений", refs: ["Spell", "Attack", "Projectile", "Elemental", "Fire", "Cold", "Lightning", "Chaos", "Physical", "Melee", "Minion", "Mark", "Curse"].map((kind) => `# to Level of all ${kind} Skills`) },
+  { id: "charms", name: "Места под обереги", field: "charms", refs: ["Has # Charm Slot"] },
+  { id: "gems", name: "Бонус к уровню камней", refs: ["Spell", "Attack", "Projectile", "Elemental", "Fire", "Cold", "Lightning", "Chaos", "Physical", "Melee", "Minion", "Mark", "Curse"].map((kind) => `# to Level of all ${kind} Skills`) },
   { id: "rarity", name: "Редкость находок", unit: "%", refs: ["#% increased Rarity of Items found in Map", "#% increased Rarity of Items found"] },
 ];
 
@@ -143,6 +144,7 @@ const DEFAULT_PROFILE = {
   min: 2, // прибавку меньше этой считаем незаметной
   risk: 10, // при такой потере живучести не советуем ничего
   keep: [], // что из COMFORT игрок не хочет терять
+  pins: [], hold: [], // условия подбора комплекта: места, которые не трогать, и что не терять
   focus: "even",
   skill: "", // пусто: берём из гайда, а если его в билде нет, то самое развитое умение
   stage: "leveling",

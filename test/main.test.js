@@ -23,8 +23,8 @@ class Window {
   isVisible() { return true; }
 }
 const engine = Object.assign(new EventEmitter(), {
-  // Улучшения, пары и находки здесь не проверяем: на них движок сразу отвечает отказом.
-  postMessage: (q) => { if (["variants", "pairs", "tree"].includes(q.cmd)) setImmediate(() => reply(q, { error: "не в этом тесте" })); else asked.push(q); },
+  // Улучшения и находки здесь не проверяем: на них движок сразу отвечает отказом.
+  postMessage: (q) => { if (["variants", "tree"].includes(q.cmd)) setImmediate(() => reply(q, { error: "не в этом тесте" })); else asked.push(q); },
   kill() {},
 });
 const display = { workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
@@ -117,6 +117,29 @@ test("F5 сразу снимает старые советы, даже если 
   for (let i = 0; i < 4; i++) swap(await question("swap"), 900, 1000);
   await until(() => row("First").compare?.exact && row("Third").compare?.exact && row("Fourth").compare?.exact);
   assert.equal(row("First").advice.label, "Хуже надетой");
+});
+test("комплект считается по запросу окна, меняется с условиями и не переживает F5", async () => {
+  ipc.save({ min: 1 });
+  await press("F4", ring("Fifth", 80));
+  swap(await question("swap"), 1200, 1100);
+  await until(() => row("Fifth").compare?.exact);
+  assert.ok(!asked.some((q) => q.cmd === "sets"), "пока вкладка закрыта, движок не нагружаем");
+  const answer = async () => { const q = await question("sets"); reply(q, { list: q.sets.map(() => (q.boss ? { BossDPS: 1200 } : numbers(1200, 1100))) }); return q; };
+  ipc.sets();
+  while (await until(() => ipc.character().sets || asked.some((q) => q.cmd === "sets")) === true) await answer();
+  const first = ipc.character().sets;
+  assert.deepEqual(first.list[0].items.map((i) => i.name), ["Fifth"]);
+  assert.equal(Math.round(first.list[0].e.damage), 20);
+  // Кольцо стоит на обоих местах: закрепляем их, и подбирать больше нечего.
+  ipc.save({ pins: ["Ring 1", "Ring 2"] });
+  ipc.sets();
+  await until(() => ipc.character().sets?.list.length === 0);
+  ipc.save({ pins: [] });
+  ipc.sets();
+  await until(() => ipc.character().sets?.list.length);
+  assert.ok(!asked.some((q) => q.cmd === "sets"), "те же комплекты второй раз не считаем");
+  await press("F5", ring("Fifth", 80));
+  assert.equal(ipc.character().sets, null);
 });
 test("смена умения и этапа пересчитывает советы заново", async () => {
   ipc.save({ skill: "Lightning Arrow" });

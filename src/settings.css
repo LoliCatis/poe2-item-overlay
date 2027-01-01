@@ -93,8 +93,13 @@ main{flex:1}
 .stack p,.settings p,#page-settings p,.pane p{color:var(--dim);margin-top:4px}
 .plan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
 .finds{display:grid;gap:1px;margin:10px -20px 0}
-.pair{padding:12px 0}.pair+.pair{border-top:1px solid var(--line)}
-.pair ul{list-style:none;padding:0;margin-bottom:6px}.pair li{padding:2px 0}.pair li b{color:var(--gold);font-weight:600}.pair .price{color:var(--gold)}
+.set{padding-bottom:0!important}.set .hero,.set .block{margin-inline:-20px}.set .hero{margin-top:12px}
+.swaps{list-style:none;padding:0;margin:10px -20px 0}
+.swap{display:grid;grid-template-columns:32px minmax(0,1fr);gap:14px;align-items:center;width:100%;padding:8px 20px;border:0;background:none;text-align:left}
+.swap:hover{background:var(--raised)}.swap svg{width:32px;height:32px;color:var(--gold)}.swap b{font-weight:600}.swap small{display:block;font-size:16px;color:var(--dim)}
+.stack p.warn,.stack p.price{color:#efc35c}.set p.price{margin:0 -20px;padding:12px 16px 0;border-top:1px solid var(--line)}.set p.price+.block{border-top:0}
+.stack p .link{border:0;background:none;padding:0;color:var(--gold);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.rules{display:grid;gap:16px}
 .slots{display:grid;gap:2px;margin:12px -20px 0}
 .slot{display:grid;grid-template-columns:28px 32px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;padding:8px 20px;border:0;background:none;text-align:left}
 .slot:hover{background:var(--raised)}

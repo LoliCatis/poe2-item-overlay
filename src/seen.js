@@ -11,7 +11,7 @@ const { applyJewel, adviseJewel } = require("./jewel");
 const LIMIT = 200;
 // С этими советами вещь пора примерить.
 const GO = new Set(["Надень", "Вероятно лучше", "Вставь", "Вероятно поможет"]);
-const { levelOf, quickLevel, contest, comfort, holes, risky, WORDS, TONE } = require("./advice");
+const { levelOf, quickLevel, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
 
 // Редкую вещь узнаём по имени: после перековки это она же, старая запись не нужна.
 const again = (a, b) => (a.rarity === "rare" && b.rarity === "rare" ? a.slot === b.slot && a.name === b.name && a.base === b.base : sameItem(a, b));
@@ -141,7 +141,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null) {
     slots.set(item.slot, [...(slots.get(item.slot) || []), x]);
   }
   return [...slots.values()].flatMap((list) => {
-    if (isFlask(list[0].item.slot)) return rankFlasks(list, worn, full, profile);
+    if (isFlask(list[0].item.slot)) return rankFlasks(list, known, profile);
     list.sort((a, b) => b.value - a.value || a.id - b.id);
     const best = list.find((x) => x.r.score != null && !x.r.need);
     // Точно посчитанные сравниваем только между собой: баллы и проценты урона не складываются.
@@ -152,18 +152,25 @@ function rank(seen, profile, worn, full = false, exactOf = () => null) {
     return list.map((x) => {
       let [advice, why] = x.item.slot === "jewel" ? adviseJewel(x, list, profile) : x.r.compare?.exact ? adviseExact(x, bestSure, profile) : advise(x, bestSure || best, full, worn);
       if (x.id === keep && ["Не нужна", "Норм", "Похоже, хуже", "Вероятно хуже", "Хуже надетой"].includes(advice)) [advice, why] = ["На потом", `пригодится: ${STAGES.farmer.name.toLowerCase()}`];
+      const last = seal([advice, why], { view: x.r.compare, old: known.game(x.r.compare?.place), sure: x.r.sure, profile });
+      [advice, why] = last.advice;
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Спорная замена", "Недостаточно данных"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
-      return { ...x.r, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
+      return { ...x.r, sure: last.sure, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
     }).sort((a, b) => a.order - b.order);
   });
 }
 
-// Флаконы движок в урон не считает, у них свои правила.
-function rankFlasks(list, worn, full, profile) {
+// Флаконы движок в урон не считает, у них свои правила, а последняя проверка та же.
+function rankFlasks(list, known, profile) {
+  const { worn, full } = known;
   return list.map(({ id, time, item, r }) => {
-    const free = full && FLASK_PLACES[item.slot].some((p) => !worn.some((w) => w.place === p) && !full.unread?.includes(p));
-    const { advice: [label, why], sure } = adviseFlask(item, r, free), order = { better: 0, worse: 3 }[r.compare?.verdict] ?? 1;
+    // Сколько оберегов можно носить, знает движок. Без него про пустое место под оберег молчим.
+    const places = FLASK_PLACES[item.slot].slice(0, item.slot === "charm" ? full?.charms || 0 : undefined);
+    const free = full && places.find((p) => !worn.some((w) => w.place === p) && !full.unread?.includes(p));
+    if (free) r = { ...r, compare: { place: free, free: true, where: "Это место свободно", rows: [], special: [], resists: [], verdict: "better" } };
+    const first = adviseFlask(item, r), { advice: [label, why], sure } = seal(first.advice, { view: r.compare, old: known.game(r.compare?.place), sure: first.sure, profile });
+    const order = { better: 0, worse: 3 }[r.compare?.verdict] ?? 1;
     return { ...r, id, time, sure, advice: { label, why: why.replace("F5", profile.wearKey || "F5"), tone: TONE[label], go: GO.has(label) }, order };
   }).sort((a, b) => a.order - b.order || b.id - a.id);
 }

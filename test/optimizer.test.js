@@ -1,0 +1,92 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { candidates, search } = require("../src/optimizer");
+
+// Ненастоящий движок: урон перемножается, живучесть зависит от самого слабого сопротивления, как у персонажа с дырой.
+const WAS = { damage: 1000, boss: 500, endure: 1000, fire: 75, cold: 27, lightning: 75, rate: 2, run: 0, arrows: 1, mana: { net: -10 } };
+const hurt = (n) => 1 - 0.006 * (75 - Math.min(75, n.fire, n.cold, n.lightning));
+function measure(items) {
+  const now = { ...WAS, mana: { ...WAS.mana } };
+  let damage = 1, life = 1, dex = 0;
+  for (const { s } of items) {
+    damage *= 1 + (s.damage || 0) / 100; life *= 1 + (s.life || 0) / 100; dex += s.dex || 0; now.mana.net += s.mana || 0; now.rate += s.rate || 0;
+    for (const k of ["fire", "cold", "lightning"]) now[k] += s[k] || 0;
+  }
+  life *= hurt(now) / hurt(WAS);
+  Object.assign(now, { damage: 1000 * damage, boss: 500 * damage, endure: 1000 * life });
+  return { damage: (damage - 1) * 100, life: (life - 1) * 100, broken: dex < 0 ? [`${-dex} ловкости`] : [], was: WAS, now };
+}
+let id = 0;
+const thing = (slot, s, place = slot) => ({ id: ++id, name: `${slot} ${id}`, slot, place, s });
+const ranked = (...list) => list.map((x) => ({ ...x, sure: { level: "high" }, compare: { place: x.place, name: "старая", comfort: [], special: [], exact: measure([x]) } }));
+function solve(list, rules, pins) {
+  const by = new Map(list.map((x) => [x.id, x])), { list: pool } = candidates(ranked(...list), pins), g = search(pool, rules);
+  const count = (s) => measure(s.items.map((i) => by.get(i.id)));
+  let step = g.next(), asked = 0;
+  while (!step.done) { asked += step.value.list.length; step = g.next(step.value.list.map(count)); }
+  return { ...step.value, asked };
+}
+const best = (r, mode) => r.list.find((x) => x.modes.includes(mode));
+const ids = (x) => x?.items.map((i) => i.id).sort((a, b) => a - b);
+
+test("две вещи, вредные по одной, находятся вместе", () => {
+  const ring = thing("ring", { damage: -4, life: 3, fire: -50, cold: 40 }), amulet = thing("amulet", { damage: 1, life: -3, fire: 50 });
+  const r = solve([ring, amulet]);
+  assert.ok(measure([ring]).life + measure([ring]).damage < 0);
+  assert.deepEqual(ids(best(r, "Баланс")), [ring.id, amulet.id]);
+});
+test("подбор находит то же, что полный перебор", () => {
+  // Простой повторяемый счётчик вместо случайных чисел.
+  let seed = 7;
+  const rnd = (a, b) => { seed = (seed * 48271) % 2147483647; return a + (seed % (b - a + 1)); };
+  for (let round = 0; round < 25; round++) {
+    const places = ["bow", "amulet", "belt", "boots"], list = places.flatMap((p) => [0, 0].map(() => thing(p, { damage: rnd(-8, 9), life: rnd(-9, 9), cold: rnd(-10, 25), fire: rnd(-20, 10) })));
+    const score = (items) => { const e = measure(items), low = (n) => Math.min(n.fire, n.cold, n.lightning); return e.life <= -10 || e.damage <= -10 ? -99 : e.damage + e.life + (low(e.now) - 27) * 0.4 - items.length * 1.5; };
+    let top = 3, sets = [[]];
+    for (const p of places) sets = sets.flatMap((s) => [s, ...list.filter((x) => x.slot === p).map((x) => [...s, x])]);
+    for (const s of sets) if (s.length) top = Math.max(top, score(s));
+    const got = best(solve(list), "Баланс"), found = got ? score(got.items.map((i) => list.find((x) => x.id === i.id))) : 3;
+    assert.ok(found > top - 0.01, `раунд ${round}: ${found} против ${top}`);
+  }
+});
+test("условия: закреплённая вещь, сопротивления, мана, скорость атаки и требования", () => {
+  const bow = thing("bow", { damage: 20, rate: -0.2 }), cold = thing("amulet", { life: 8, fire: -20, cold: 20 }), drain = thing("belt", { life: 9, mana: -5 });
+  assert.deepEqual(ids(best(solve([bow, cold, drain]), "Баланс")), [bow.id, cold.id, drain.id]);
+  assert.deepEqual(ids(best(solve([bow, cold, drain], {}, ["bow"]), "Баланс")), [cold.id, drain.id]);
+  assert.deepEqual(ids(best(solve([bow, cold, drain], { hold: ["resists", "mana"] }), "Баланс")), [bow.id]);
+  assert.deepEqual(ids(best(solve([bow, cold, drain], { keep: ["speed"] }), "Баланс")), [cold.id, drain.id]);
+  assert.deepEqual(ids(best(solve([bow, cold, drain]), "Без потери скорости атаки")), [cold.id, drain.id]);
+  // Сапоги забирают ловкость, перчатки возвращают: вместе можно, по одной нельзя.
+  const boots = thing("boots", { life: 12, dex: -5 }), gloves = thing("gloves", { dex: 10, life: 1 });
+  assert.deepEqual(ids(best(solve([boots]), "Баланс")), undefined);
+  assert.deepEqual(ids(best(solve([boots, gloves]), "Баланс")), [boots.id, gloves.id]);
+});
+test("одно кольцо не надевается на обе руки", () => {
+  const ring = thing("ring", { damage: 10 }, "Ring 1"), twin = { ...ranked(ring)[0] };
+  twin.compare.other = { ...twin.compare, place: "Ring 2" };
+  const { list } = candidates([twin]), g = search(list);
+  let step = g.next();
+  while (!step.done) { for (const s of step.value.list) assert.equal(s.items.length, 1); step = g.next(step.value.list.map(() => measure([ring]))); }
+  assert.equal(step.value.list[0].items.length, 1);
+});
+test("если ничего не лучше, так и говорим", () => {
+  const r = solve([thing("belt", { damage: -3 }), thing("bow", { damage: 1, rate: -0.1 })]);
+  assert.deepEqual(r.list, []);
+  assert.equal(r.none.length, 5);
+});
+test("комплект-размен не прячется, его цена написана рядом, границу потерь выбирает игрок", () => {
+  // Такую пару правило цены однажды спрятало: урон −7%, живучесть +11%, холод 27 → 40.
+  const ring = thing("ring", { damage: -7, life: 1, cold: 13 }), amulet = thing("amulet", { life: 6 });
+  const r = solve([ring, amulet]), found = best(r, "Закрыть сопротивления");
+  assert.deepEqual(ids(found), [ring.id, amulet.id]);
+  assert.match(found.price.join(), /урон по боссу −7%/);
+  const heavy = thing("bow", { damage: 60, life: -12 });
+  assert.equal(solve([heavy]).list.length, 0);
+  assert.deepEqual(ids(solve([heavy], { risk: 20 }).list[0]), [heavy.id]);
+});
+test("вещь, которая поднимает самую слабую стихию, доходит до подбора", () => {
+  const strong = [1, 2].flatMap((n) => [thing("belt", { damage: 20 + n }), thing("belt", { life: 20 + n }), thing("belt", { fire: -60, lightning: -60, cold: 48, life: 10 + n })]);
+  const cold = thing("belt", { cold: 15, fire: -25, damage: -3, life: -3 });
+  assert.ok(candidates(ranked(...strong, cold)).list.some((x) => x.id === cold.id));
+});

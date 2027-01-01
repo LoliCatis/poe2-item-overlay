@@ -45,24 +45,26 @@ function comfort(view, e) {
     const real = was != null && now != null && was !== false;
     const [from, to] = real ? [was, now] : own ? [own.from, own.to] : [0, 0];
     if (Math.abs(from - to) < 0.005) return null;
-    return { id, name, unit: id === "run" || (!real && field) ? "%" : unit, from, to, drop: id === "run" ? from - to : from > 0 ? (1 - to / from) * 100 : 0 };
+    return { id, name, unit: id === "run" || (!real && field && id !== "charms") ? "%" : unit, from, to, drop: id === "run" ? from - to : from > 0 ? (1 - to / from) * 100 : 0 };
   }).filter(Boolean);
 }
 // Заметные потери, которых не видно в уроне и живучести.
-const losses = (view, e) => [...comfort(view, e).filter((x) => x.drop > 0.5 && (["speed", "run", "arrows"].includes(x.id) ? x.drop >= 1 : x.drop >= 50)).map((x) => x.name.toLowerCase()), ...(view.special?.length ? ["особое свойство"] : [])];
+const losses = (view, e) => [...comfort(view, e).filter((x) => x.id !== "charms" && x.drop > 0.5 && (["speed", "run", "arrows"].includes(x.id) ? x.drop >= 1 : x.drop >= 50)).map((x) => x.name.toLowerCase()), ...(view.special?.length ? ["особое свойство"] : [])];
 // Чем платишь за прибавку. Потеря в процентах спорна, если прибавка не втрое больше её, как и при размене.
 // Провал сопротивления, здоровья или маны спорен всегда: в общей живучести его можно не заметить.
 function prices(view, e, up) {
   const { was, now } = e, out = [], minus = (n) => `−${show(n)}%`;
   if (!was || !now) return out;
   // По боссу берём худший из двух расчётов.
-  const boss = Math.max(0, ...["boss", "hitBoss"].map((k) => (was[k] > 0 && now[k] != null ? (1 - now[k] / was[k]) * 100 : 0)));
-  if (boss >= 2 && up < boss * 3) out.push(`урон по боссу ${minus(boss)}`);
+  const [all, hit] = ["boss", "hitBoss"].map((k) => (was[k] > 0 && now[k] != null ? (1 - now[k] / was[k]) * 100 : 0)), boss = Math.max(0, all, hit);
+  if (boss >= 2 && up < boss * 3) out.push(`урон по боссу ${hit > all + 0.05 ? "обычным выстрелом " : ""}${minus(boss)}`);
   // При малой прибавке эти свойства строже проверяет losses.
   if (up >= SMALL_GAIN) for (const x of comfort(view, e)) {
     if (x.id === "speed" && x.drop >= 10 && up < x.drop * 3) out.push(`скорость атаки ${minus(x.drop)}`);
     if (x.id === "arrows" && x.from - x.to >= 1) out.push("снарядов станет меньше");
   }
+  const slots = comfort(view, e).find((x) => x.id === "charms" && x.drop > 0);
+  if (slots) out.push(`мест под обереги станет ${slots.to} вместо ${slots.from}`);
   const dry = now.mana?.seconds;
   if (dry != null && dry < 30 && (was.mana?.seconds == null || dry < was.mana.seconds * 0.7)) out.push(`мана при стрельбе кончится за ${dry} с`);
   if (was.life > 0 && now.life < was.life * 0.85) out.push(`здоровье −${Math.round(was.life - now.life)}`);
@@ -71,7 +73,7 @@ function prices(view, e, up) {
   return out;
 }
 // Замена лучше по числам, но за неё просят то, что в них не видно. Возвращает причину или пустую строку.
-// openly: размен и так показан всеми числами, как у пар, поэтому цена большой прибавки его не отменяет.
+// openly: размен и так показан всеми числами, как у комплектов, поэтому цена большой прибавки его не отменяет.
 function contest(view, e, profile, openly = false) {
   const lost = comfort(view, e).filter((x) => x.drop > 0.5), name = (x) => x.name.toLowerCase();
   const pinned = lost.filter((x) => profile.keep?.includes(x.id));
@@ -94,4 +96,21 @@ function holes(e) {
 }
 // Живучесть падает так, что никакой урон этого не стоит. Границу выбирает игрок.
 const risky = (v, profile) => v.exact.life <= -profile.risk;
-module.exports = { prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };
+// Последняя проверка перед твёрдым словом, одна для вещей, самоцветов, флаконов и оберегов. Новый вид вещи её не обойдёт:
+// совет она может только смягчить. old: снимаемая вещь, нужна там, где движок не считал. costs: цена, которую назвал сам вид вещи.
+const SOFT = { "Надень": WORDS, "Вставь": { medium: { better: "Вероятно поможет" }, low: { better: "Вероятно поможет" } } };
+function seal([label, why], { view, old, sure, profile }) {
+  if (!SOFT[label]) return { advice: [label, why], sure };
+  const e = view?.exact;
+  if (e?.broken?.length) return { advice: ["Не надевай", `не хватит ${e.broken.join(" и ")} для остального`], sure };
+  if (e && risky(view, profile)) return { advice: ["Рискованно", `живучесть −${show(e.life)}%`], sure };
+  const cost = [e && contest(view, e, profile), ...(view?.costs || [])].filter(Boolean);
+  if (cost.length) return { advice: ["Спорная замена", cost.join(", ")], sure };
+  let trust = sure || quickLevel();
+  if (!e && old && trust.level === "high") {
+    if (old.unknown?.length) trust = { level: "medium", text: `на надетом не понял: «${old.unknown.join("», «")}». Выгода может быть меньше` };
+    else if (old.rarity === "unique") trust = { level: "medium", text: "надето уникальное, его особые свойства я не сравниваю" };
+  }
+  return { advice: [trust.level === "high" ? label : SOFT[label][trust.level]?.better || "Недостаточно данных", why], sure: trust };
+}
+module.exports = { seal, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };

@@ -14,7 +14,7 @@ const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require(".
 const { options, variants, potential } = require("./potential");
 const { adviseTree } = require("./tree");
 const { roomPlan, bestFind } = require("./room");
-const { pairPlan, bestPairs } = require("./pairs");
+const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const { FOCUS, COMFORT, DEFAULT_PROFILE, STAGES, ready } = require("./build");
 
@@ -53,6 +53,9 @@ function cleanProfile(raw) {
   // Вид карточки и строгость советов.
   for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100], min: [1, 10], risk: [3, 50] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
   out.keep = Array.isArray(raw?.keep) ? COMFORT.map((c) => c.id).filter((id) => raw.keep.includes(id)) : DEFAULT_PROFILE.keep;
+  // Подбор комплекта: какие места не менять и чего не терять.
+  out.pins = Array.isArray(raw?.pins) ? Object.values(PLACES).flat().filter((p) => raw.pins.includes(p)) : [];
+  out.hold = Object.keys(HOLD).filter((id) => Array.isArray(raw?.hold) && raw.hold.includes(id));
   out.skill = typeof raw?.skill === "string" ? raw.skill.slice(0, 80) : "";
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
@@ -165,25 +168,36 @@ function guide() {
   return { stage: name, title, author, skill: gem(exact.state().skill || ""), borrowed: !ready(profile.stage), focus: FOCUS[profile.focus].name };
 }
 // Билд знает всё надетое, поэтому место без вещи в нём действительно свободно.
-const known = () => (build ? { unread: build.unread.filter((p) => !marks[p]) } : false);
+const known = () => (build ? { unread: build.unread.filter((p) => !marks[p]), charms: exact.state().base?.CharmLimit } : false);
 const pending = (item) => { if (isFlask(item.slot)) return false; const s = exact.state(); return s.busy || (s.ready && !exact.get(item)); };
 // Пока движок считает, вывода нет: иначе на миг показался бы один совет, а потом другой.
 function judged(list, p = current()) {
   return rank(list, p, named(worn()), known(), exact.get).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
 }
-// Долгие вопросы движку: что слабее всего и какие находки хороши вместе. Нужны только открытому окну.
-function askMore(p, seenNow) {
+// Долгие вопросы движку: что слабее всего. Нужны только открытому окну.
+function askMore(p) {
   if (!settings || !exact.settled()) return;
-  const focus = profile.focus, byId = (id) => seen.find((s) => s.id === id).item;
-  exact.askPairs(pairPlan(seenNow, focus), byId);
+  const focus = profile.focus;
   exact.askRoom(roomPlan(worn(), p), (plan, each) => bestFind(plan, each, focus), focus);
+}
+// Комплекты ищем, только когда открыта их вкладка: это несколько секунд работы процессора.
+function askSets() {
+  if (!exact.settled()) return;
+  const { keep, hold, pins, risk } = profile, { list, skipped } = candidates(judged(seen), pins);
+  // Записи могут пропасть, пока идёт подбор, поэтому вещи берём сейчас.
+  const items = new Map(list.map((x) => [x.id, seen.find((s) => s.id === x.id).item]));
+  exact.askSets(JSON.stringify([list.map((x) => [x.id, x.place]), skipped, keep, hold, pins, risk]), { start: () => search(list, { keep, hold, risk }), item: (id) => items.get(id) }, { skipped });
+}
+function setsShown() {
+  const r = exact.sets();
+  return r?.list?.some((x) => x.items.some((i) => !seen.some((s) => s.id === i.id))) ? null : r;
 }
 function character() {
   const p = current(), found = judged(seen, p);
-  askMore(p, found);
+  askMore(p);
   const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
   return {
-    guide: guide(), charm: charmHint(worn(), p), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, pairs: exact.pairs() && bestPairs(exact.pairs(), profile).filter((x) => x.items.every((i) => seen.some((s) => s.id === i.id))),
+    guide: guide(), charm: charmHint(worn(), p), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: setsShown(), holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), noGuide: !ready(profile.stage), focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
@@ -473,6 +487,7 @@ ipcMain.handle("switchRing", (_, place) => {
   wear(item, to);
 });
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
+ipcMain.handle("sets", () => askSets());
 ipcMain.handle("tree", () => exact.askTree());
 ipcMain.handle("unwear", (_, place) => unwear(place));
 ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? [] : seen.filter((s) => s.id !== id)));

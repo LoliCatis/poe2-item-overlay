@@ -111,7 +111,7 @@ function mana(o) {
   const net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) - o.ManaPerSecondCost;
   return { net: Math.round(net * 10) / 10, seconds: net < 0 ? Math.round((o.ManaUnreserved ?? o.Mana ?? 0) / -net) : null };
 }
-const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+const numbers = (o) => ({ damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
 // О чём предупредить даже на короткой карточке.
 function warnings(was, now) {
   const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);
@@ -153,11 +153,11 @@ const RETRY = 3000;
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 function createExact({ spawn, log, changed }) {
-  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], wornMissed = {}, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, pairs = null, pairsKey = "", pairsWanted = null;
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], wornMissed = {}, problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map();
   let again = null;
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
-    room = null; roomWanted = null; roomKey = ""; pairs = null; pairsWanted = null; pairsKey = "";
+    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map();
   }
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
@@ -190,16 +190,25 @@ function createExact({ spawn, log, changed }) {
     if (base !== from || job || roomWanted !== w || last.error || last.list[0].bad) return;
     got.push({ place: plan.place, slot: plan.slot, ...against(last.list[0], base) });
   }
-  async function nextPairs() {
-    const w = pairsWanted, from = base, step = w.left.shift();
-    if (!step) { pairs = w.got; pairsWanted = null; return changed(); }
-    const { a } = step, list = step.list.slice(0, 8);
-    if (step.list.length > 8) w.left.unshift({ a, list: step.list.slice(8) });
-    const source = (x) => toEnglish(w.item(x.id));
-    const r = await c.ask({ cmd: "pairs", slot: a.place, item: source(a), list: list.map((b) => ({ slot: b.place, item: source(b) })) }, 20000);
-    if (base !== from || job || pairsWanted !== w) return;
-    if (r.error) { log({ engine: "пары не посчитаны", error: r.error }); pairs = []; pairsWanted = null; return changed(); }
-    r.list.forEach((o, i) => w.got.push({ a, b: list[i], e: swapped(o, r.base) }));
+  // Комплекты вещей. search: генератор из optimizer.js, он просит посчитать порцию и по ответам решает, что пробовать дальше.
+  const CHUNK = 12;
+  async function nextSets() {
+    const w = setsWanted, from = base;
+    if (!w.ask) {
+      const step = w.search.next(w.answers);
+      if (step.done) { sets = { ...w.about, ...step.value, checked: [...setsKnown.values()].filter((x) => x.usual).length }; setsWanted = null; return changed(); }
+      w.ask = step.value;
+      return;
+    }
+    const { list, final } = w.ask, known = (s) => setsKnown.get(s.key)?.[final ? "final" : "usual"];
+    const part = list.filter((s) => !known(s)).slice(0, CHUNK);
+    if (!part.length) { w.answers = list.map((s) => swapped({ ...setsKnown.get(s.key).usual, ...known(s) }, base)); w.ask = null; return; }
+    const items = {};
+    for (const x of part.flatMap((s) => s.items)) items[x.id] ||= w.source(x.id);
+    const r = await c.ask({ cmd: "sets", final: !!final, items, sets: part.map((s) => s.items.map((x) => ({ slot: x.place, key: String(x.id) }))) }, 30000);
+    if (base !== from || job) return;
+    if (r.error) { log({ engine: "комплекты не посчитаны", error: r.error }); if (setsWanted === w) { sets = { error: r.error }; setsWanted = null; changed(); } return; }
+    part.forEach((s, i) => setsKnown.set(s.key, { ...setsKnown.get(s.key), [final ? "final" : "usual"]: r.list[i] }));
   }
   // Порция талантов за раз: вещь, на которую нажали, ждёт не дольше неё.
   async function nextTalents() {
@@ -225,10 +234,10 @@ function createExact({ spawn, log, changed }) {
     if (running) return;
     running = true;
     try {
-      while (job || (base && (items.some((s) => !results.has(s)) || wanted || pairsWanted || roomWanted || treeWanted))) {
+      while (job || (base && (items.some((s) => !results.has(s)) || wanted || setsWanted || roomWanted || treeWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; pairs = null; pairsWanted = null; pairsKey = "";
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map();
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -243,7 +252,7 @@ function createExact({ spawn, log, changed }) {
           continue;
         }
         const item = items.findLast((s) => !results.has(s));
-        if (!item) { await (wanted ? nextUpgrade() : pairsWanted ? nextPairs() : roomWanted ? nextRoom() : nextTalents()); continue; }
+        if (!item) { await (wanted ? nextUpgrade() : roomWanted ? nextRoom() : setsWanted ? nextSets() : nextTalents()); continue; }
         const source = toEnglish(item), now = results;
         const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };
         let got = { ...readSwap(item, source, r), wornMissed };
@@ -251,7 +260,7 @@ function createExact({ spawn, log, changed }) {
         const quality = !got.error && !got.exact && !item.v && missingQuality(item, r.own);
         if (quality && base) {
           const again = readSwap(item, source, await c.ask({ cmd: "swap", item: { ...source, quality }, slots: PLACES[item.slot] }, 10000));
-          if (again.exact) got = { ...again, wornMissed };
+          if (again.exact) got = { ...again, wornMissed, quality };
         }
         if (now !== results) continue;
         now.set(item, got);
@@ -294,13 +303,16 @@ function createExact({ spawn, log, changed }) {
     upgrade: (item) => (!job && upgrades.get(item)) || null,
     // plan: что примерить на каждое место; find собирает находку из полезных свойств.
     askRoom(plan, find, k = "") { if (base && roomKey !== k + "!") { roomKey = k + "!"; roomWanted = { left: [...plan], find, got: [] }; run(); } },
-    // plan из pairs.js, item(id) отдаёт саму вещь. Считаем, когда посчитаны все вещи по одной.
-    askPairs(plan, item) {
-      const k = JSON.stringify(plan.map((p) => [p.a.id, p.a.place, p.list.length]));
-      if (base && pairsKey !== k) { pairsKey = k; pairsWanted = { left: [...plan], item, got: [] }; run(); }
+    // k отличает один подбор от другого, search() его начинает. Посчитанные комплекты помним, пока персонаж тот же.
+    askSets(k, search, about) {
+      if (!base || job || setsKey === k) return;
+      setsKey = k; sets = null;
+      const source = (id) => { const item = search.item(id), q = results.get(item)?.quality; return { ...toEnglish(item), ...(q ? { quality: q } : {}) }; };
+      setsWanted = { search: search.start(), source, ask: null, answers: undefined, about };
+      run();
     },
     // Персонаж сменился, а движок ещё отвечает на прошлый вопрос: старым числам уже не верим.
-    pairs: () => (job ? null : pairs),
+    sets: () => (job ? null : sets),
     settled: () => !!base && !job && items.every((s) => results.has(s)),
     room: () => (job ? null : room),
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },

@@ -2,6 +2,7 @@
 // Флаконы и обереги. В урон и живучесть Path of Building они входят, только пока действуют, поэтому судим их по тому,
 // что они делают: сколько вернут за раз, как быстро и надолго ли хватит зарядов. Формулы те же, что в PoB (Item.lua, flaskData).
 const BASES = require("./data/flasks.json");
+const { russian } = require("./item");
 
 const SLOTS = { life: "life_flask", mana: "mana_flask", charm: "charm" };
 const PLACES = { life_flask: ["Flask 1"], mana_flask: ["Flask 2"], charm: ["Charm 1", "Charm 2", "Charm 3"] };
@@ -32,6 +33,8 @@ const INC = ["#% increased Amount Recovered", "#% increased Life Recovered", "#%
 const KNOWN = new Set([...INC, "#% increased Recovery rate", "#% increased Duration", "#% increased Charges per use", "#% increased maximum Charges", "#% increased Charges gained", "Instant Recovery", "#% of Recovery applied Instantly"]);
 const PRICE = { "Removes #% of Mana Recovered from Life when used": "здоровья", "Removes #% of Life Recovered from Mana when used": "маны" };
 
+// У вещей из импорта текст английский.
+const words = (m) => (!/[а-я]/i.test(m.text) && m.ref ? russian(m.ref, m.values || [m.value]) : m.text);
 // Всё, что делает флакон. Числа, написанные игрой, главнее наших.
 function measure(item) {
   const name = baseOf(item), b = BASES[name];
@@ -45,7 +48,7 @@ function measure(item) {
     seconds: Math.round(b.seconds * inc("#% increased Duration") * (charm ? quality : 1) / inc("#% increased Recovery rate") * 10) / 10,
     use: Math.floor(b.use * inc("#% increased Charges per use")), max: Math.floor(b.max * inc("#% increased maximum Charges")),
     gained: inc("#% increased Charges gained"),
-    extra: item.mods.filter((m) => !KNOWN.has(m.ref) && !PRICE[m.ref] && !/^Used when/.test(m.ref)).map((m) => ({ ref: m.ref, text: m.text, value: m.value })), ...item.flask,
+    extra: item.mods.filter((m) => !KNOWN.has(m.ref) && !PRICE[m.ref] && !/^Used when/.test(m.ref)).map((m) => ({ ref: m.ref, text: words(m), value: m.value })), ...item.flask,
   };
   out.times = Math.max(0, Math.floor(out.max / Math.max(1, out.use)));
   out.price = Object.entries(PRICE).filter(([ref]) => sum(ref)).map(([ref, of]) => ({ of, n: Math.round(out.amount * sum(ref) / 100) }))[0] || null;
@@ -84,7 +87,7 @@ function facts(m, profile, pool) {
 
 // Строки сравнения: сколько за раз, как быстро, сколько раз подряд и как скоро снова.
 function against(old, now) {
-  const rows = [], add = (icon, name, a, b, show, up = true) => { if (Math.abs(a - b) > 1e-9) rows.push({ icon, name, from: show(a), to: show(b), by: a ? `${b > a ? "+" : "−"}${Math.round(Math.abs(b / a - 1) * 100)}%` : "", good: up ? b - a : a - b, drift: a ? (b / a - 1) * 100 * (up ? 1 : -1) : 100 }); };
+  const rows = [], add = (icon, name, a, b, show, up = true) => { if (Math.abs(a - b) > 1e-9) rows.push({ icon, name, from: show(a), to: show(b), by: a ? `${b > a ? "+" : "−"}${Math.round(Math.abs(b / a - 1) * 100)}%` : "", good: up ? b - a : a - b, drift: (a ? (b / a - 1) * 100 : 100) * (up ? 1 : -1) }); };
   const icon = now.kind === "charm" ? CHARMS[now.base].icon : now.kind;
   if (now.kind === "charm") add(icon, "Действует", old.seconds, now.seconds, (n) => `${tenth(n)} с`);
   else {
@@ -99,7 +102,10 @@ function against(old, now) {
   return rows;
 }
 function weigh(old, now) {
-  const rows = against(old, now), key = (m) => m.extra.map((x) => x.ref), lost = old.extra.filter((x) => !key(now).includes(x.ref)), gained = now.extra.filter((x) => !key(old).includes(x.ref));
+  // Одинаковое свойство сравниваем и по величине: 10 маны вместо 70 это потеря.
+  const total = (m, ref) => m.extra.filter((x) => x.ref === ref).reduce((n, x) => n + (x.value ?? 1), 0);
+  const rows = against(old, now), more = (a, b) => a.extra.filter((x) => total(a, x.ref) > total(b, x.ref)), gained = more(now, old);
+  const lost = more(old, now).map((x) => { const same = now.extra.find((y) => y.ref === x.ref); return { text: same ? `${x.text}, станет ${tenth(total(now, x.ref))}` : x.text }; });
   const up = rows.some((r) => r.drift >= NEAR) || gained.length > 0, down = rows.some((r) => r.drift <= -NEAR) || lost.length > 0;
   return { rows, lost: lost.map((x) => x.text), gained: gained.map((x) => x.text), kind: up && down ? "trade" : up ? "better" : down ? "worse" : "same" };
 }
@@ -126,7 +132,7 @@ function judgeFlask(item, profile, worn, mine) {
     name: /[а-я]/i.test(item.name) ? item.name : russian, base: russian, slot: SLOTS[m.kind], rarity: item.rarity, dps: "", dpsValue: 0, need, score: null, grade, label: title(m), short: m.kind === "charm" ? CHARMS[m.base].short : number(m.amount), icon: m.kind === "charm" ? CHARMS[m.base].icon : "flask",
     facts: [...facts(m, profile, pool), ...(best ? [`На твоём уровне есть основа сильнее: ${best.ru.toLowerCase()}, ${number(best.amount)} за ${tenth(best.seconds)} с без свойств.`] : [])],
     notes: item.rarity === "unique" ? ["Уникальный: особые свойства я не сравниваю"] : [], compare: mine ? { verdict: "same", text: "Это сейчас на тебе" } : null,
-    stats: [...item.mods.filter((x) => !/^Used when/.test(x.ref)), ...item.unknown.map((text) => ({ text }))].map((x) => ({ text: x.text, ref: x.ref, grade: "unknown", label: x.ref ? "" : "Не распознал", weight: 0 })),
+    stats: [...item.mods.filter((x) => !/^Used when/.test(x.ref)), ...item.unknown.map((text) => ({ text }))].map((x) => ({ text: x.ref ? words(x) : x.text, ref: x.ref, grade: "unknown", label: x.ref ? "" : "Не распознал", weight: 0 })),
   };
   if (mine) return r;
   const views = worn.filter((w) => w.slot === r.slot).map((w) => {
@@ -148,18 +154,21 @@ function judgeFlask(item, profile, worn, mine) {
 }
 
 // Совет. Твёрдо говорим, только когда новый не хуже ни в чём.
-function adviseFlask(item, r, full) {
+function adviseFlask(item, r) {
   const v = r.compare, sure = item.unknown.length || item.rarity === "unique" ? { level: "low", text: "не все свойства понял" } : { level: "high", text: "сравниваю по числам самих флаконов, без дерева и других вещей" };
   const say = (rows) => rows.map((x) => `${x.name.toLowerCase()} ${x.by || x.to}`).join(", "), word = sure.level === "high" ? ["Надень", "Хуже надетой"] : ["Предварительно интересно", "Похоже, хуже"];
   const answer = () => {
     if (r.need) return ["Придержи", r.need.toLowerCase()];
-    if (!v) return full ? [word[0], "это место свободно"] : ["Недостаточно данных", "не знаю, что на тебе. Нажми F5 на надетом"];
+    if (v?.free) return r.gain === 0 ? ["Норм", "место свободно, но это сопротивление у тебя уже на пределе"] : [word[0], "это место свободно"];
+    if (!v) return ["Недостаточно данных", "не знаю, что на тебе. Нажми F5 на надетом"];
     if (v.kind === "other") {
       if (r.gain === 0) return ["Не нужна", "это сопротивление у тебя уже на пределе"];
       if (v.idle && r.gain >= 10) return v.special.length ? ["Спорная замена", `закроет слабое место, но пропадёт: ${v.special.join(", ").toLowerCase()}`] : ["Вероятно лучше", `«${v.name}» сейчас ничего не даёт, а этот закроет слабое место`];
       return ["Норм", "другая защита: бери, если чаще умираешь от этого"];
     }
     const up = v.rows.filter((x) => x.good > 0), down = v.rows.filter((x) => x.good < 0);
+    // Лишний оберег на такой же лишний: дело не в том, насколько он лучше.
+    if (r.gain === 0 && v.kind !== "worse" && !v.gained?.length) return ["Норм", "это сопротивление у тебя уже на пределе, лучше оберег от другого"];
     if (v.kind === "better") return [word[0], [say(up), ...(v.gained || []).map((t) => t.toLowerCase())].filter(Boolean).join(", ")];
     if (v.kind === "worse") return [word[1], [say(down), ...v.special.map((t) => `нет: ${t.toLowerCase()}`)].filter(Boolean).join(", ")];
     if (v.kind === "same") return ["Норм", "почти то же самое"];

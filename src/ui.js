@@ -64,7 +64,7 @@ function hero(e, small) {
 }
 // Что изменится, строками: название, было, станет, разница. Урон и живучесть уже показаны крупно.
 const RESIST = { fire: "Огонь", cold: "Холод", lightning: "Молния", chaos: "Хаос" };
-const COMFORT_ICON = { speed: "speed", run: "move", arrows: "arrow", pierce: "arrow", flight: "arrow", lifekill: "life", manakill: "mana", gems: "other", rarity: "rarity" };
+const COMFORT_ICON = { speed: "speed", run: "move", arrows: "arrow", pierce: "arrow", flight: "arrow", lifekill: "life", manakill: "mana", gems: "other", charms: "belt", rarity: "rarity" };
 function changes(v) {
   if (v.rows) return v.rows;
   const rows = [], e = v.exact;
@@ -82,7 +82,7 @@ function changes(v) {
   for (const x of v.resists || []) add(x.key, RESIST[x.key], `${x.from}%`, `${x.to}%`, signed(x.to - x.from), x.to - x.from);
   for (const x of v.extra || v.comfort || []) {
     if (x.from === x.to) continue;
-    const digits = x.id === "speed" && x.unit !== "%" ? 2 : 1, name = x.name || { speed: "Скорость атаки", run: "Скорость бега", arrows: "Число снарядов", pierce: "Пробивание целей", flight: "Скорость снарядов", lifekill: "Здоровье за убийство", manakill: "Мана за убийство", gems: "Уровень камней умений", rarity: "Редкость находок" }[x.id];
+    const digits = x.id === "speed" && x.unit !== "%" ? 2 : 1, name = x.name || { speed: "Скорость атаки", run: "Скорость бега", arrows: "Число снарядов", pierce: "Пробивание целей", flight: "Скорость снарядов", lifekill: "Здоровье за убийство", manakill: "Мана за убийство", gems: "Бонус к уровню камней", charms: "Места под обереги", rarity: "Редкость находок" }[x.id];
     add(COMFORT_ICON[x.id], x.id === "speed" && x.unit !== "%" ? "Атак в секунду" : name, exactly(x.from, digits) + (x.unit || ""), exactly(x.to, digits) + (x.unit || ""),
       x.id === "speed" && x.from ? `${signed((x.to / x.from - 1) * 100, 1)}%` : signed(x.to - x.from, digits) + (x.unit || ""), x.to - x.from);
   }

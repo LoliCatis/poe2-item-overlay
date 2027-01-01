@@ -131,7 +131,7 @@ test("выводы обычного выстрела и всех эффекто�
   // Оба числа малы: это не повод тревожить игрока.
   assert.equal(label([place("Ring 1", { damage: 0.2, hit: -3 }), place("Ring 2", { damage: -20, hit: -20 })]), "Норм");
   // По боссу считается худший из двух расчётов.
-  assert.match(ask(both({ damage: 12, hit: 12, was: { ...same, hitBoss: 1000 }, now: { ...same, hitBoss: 900 } })).advice.why, /урон по боссу −10%/);
+  assert.match(ask(both({ damage: 12, hit: 12, was: { ...same, hitBoss: 1000 }, now: { ...same, hitBoss: 900 } })).advice.why, /урон по боссу обычным выстрелом −10%/);
 });
 test("талант, который помогает только по метке, не обгоняет постоянный", () => {
   const t = (id, damage, hit) => ({ id, name: `T${id}`, points: 1, damage, hit, boss: damage, hitBoss: hit, life: 0, broken: [], others: [], via: [], text: [] });

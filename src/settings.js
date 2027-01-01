@@ -10,7 +10,7 @@ const CELLS = {
   f1: ["life_flask", "Flask 1"], c1: ["charm", "Charm 1"], c2: ["charm", "Charm 2"], c3: ["charm", "Charm 3"], f2: ["mana_flask", "Flask 2"],
 };
 const FLASKS = { life_flask: "flask", mana_flask: "flask", charm: "other" };
-const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["history", "История"], ["tree", "Дерево"], ["settings", "Настройки"]];
+const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["sets", "Комплект"], ["history", "История"], ["tree", "Дерево"], ["settings", "Настройки"]];
 const ASCENDANCY = { Deadeye: "Снайпер" };
 const FIRST = 3; // столько мест помечаем цифрами на снаряжении
 let last = null, tab = "hero", picked = null, pickedId = null, whyOpen = false, hopes = {};
@@ -198,13 +198,8 @@ function drawPlan(c) {
   const wait = el("p", "", c.exact.on ? "Считаю…" : c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
   const ready = c.seen.filter(puts), doubt = c.seen.filter((s) => s.advice.label === "Спорная замена");
   const row = (s) => { const b = button(null, () => open(s.slot, s.id), `row-item ${s.advice.tone}`); b.append(el("span", "", s.name, el("small", "", `${PLACES[s.slot]}. ${upper(s.advice.why)}`)), el("b", "", s.advice.label)); return b; };
-  const finds = el("section", "plate", null, el("h2", "", "Из твоих находок"), ready.length || doubt.length ? el("div", "finds", null, ...[...ready, ...doubt].map(row)) : el("p", "", "Среди просмотренных вещей нет ничего лучше надетого."));
-
-  const pairs = el("section", "plate", null, el("h2", "", "Выгоднее вместе"), el("p", "", "По одной эти вещи дают меньше, чем парой."),
-    ...(!c.pairs ? [wait.cloneNode(true)] : !c.pairs.length ? [el("p", "", "Таких пар среди твоих находок нет.")] : c.pairs.map((p) => el("div", "pair", null,
-      el("ul", "", null, ...p.items.map((i) => el("li", "", null, el("b", "", i.name), ` вместо «${i.old}»`))), hero(p.e, true),
-      el("p", "", changes({ exact: p.e, resists: ["fire", "cold", "lightning", "chaos"].map((key) => ({ key, from: p.e.was[key], to: p.e.now[key] })) }).filter((r) => !/Мана при|боссу/.test(r.name)).map((r) => `${r.name.toLowerCase()} ${r.from} → ${r.to}`).join(", ")),
-      p.price?.length ? el("p", "price", `Цена: ${p.price.join(", ")}`) : null))));
+  const finds = el("section", "plate", null, el("h2", "", "Из твоих находок"), ready.length || doubt.length ? el("div", "finds", null, ...[...ready, ...doubt].map(row)) : el("p", "", "Среди просмотренных вещей нет ничего лучше надетого."),
+    el("p", "", "Две вещи вместе иногда дают больше, чем каждая отдельно. ", button("Подобрать комплект", () => go("sets"), "link")));
 
   const low = ["fire", "cold", "lightning"].map((key) => ({ key, v: Math.round(c.now[key]) })).sort((a, b) => a.v - b.v)[0];
   const help = c.seen.map((s) => ({ s, r: s.compare?.resists?.find((x) => x.key === low.key) })).filter((x) => x.r && x.r.to - x.r.from >= 5 && x.s.advice.label !== "Не надевай").sort((a, b) => b.r.to - a.r.to || a.s.order - b.s.order).slice(0, 3);
@@ -219,10 +214,47 @@ function drawPlan(c) {
         el("span", "num", null, ...[["урон", r.damage], ["живучесть", r.life]].filter((p) => Math.round(p[1])).map(([n, v]) => el("span", "", `${n} `, el("b", "", percent(v))))));
       return b;
     }))] : [wait]));
-  $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, weak, finds, pairs), el("div", "stack", null, slots)));
+  $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, weak, finds), el("div", "stack", null, slots)));
 }
 
-// --- История ---
+// --- Комплект ---
+// Отметки списком. Список перерисовывается вместе с окном, поэтому возвращаем фокус на ту же отметку.
+function ticks(list, on, change) {
+  return list.map((k) => {
+    const box = el("input");
+    box.type = "checkbox";
+    box.dataset.tick = k.id;
+    box.checked = on.includes(k.id);
+    box.addEventListener("change", () => change(list.map((x) => x.id).filter((id) => (id === k.id ? box.checked : on.includes(id)))));
+    return el("label", "check", null, box, k.name);
+  });
+}
+const MANY = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? few : many}`;
+function drawSets(c) {
+  const r = c.sets, had = document.activeElement?.dataset?.tick, list = (x) => x.toLowerCase();
+  if (c.exact.on) window.api.sets();
+  const say = (text) => [el("section", "plate", null, el("h2", "", "Лучший комплект"), el("p", "", text))];
+  const one = (s) => el("section", "plate set", null, el("h2", "", s.modes[0]), s.modes.length > 1 ? el("p", "", `Он же лучший по целям: ${s.modes.slice(1).map(list).join(", ")}.`) : null,
+    Math.min(s.e.damage, s.e.life) <= -c.profile.min ? el("p", "warn", `Это размен: ${s.e.damage < 0 ? "урона станет меньше, зато труднее умереть" : "умереть станет легче, зато больше урона"}.`) : null,
+    el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", `${placeName(i.slot, i.place)}, вместо «${c.worn.find((w) => w.place === i.place)?.name || i.old}»`))); return el("li", "", null, b); })),
+    hero(s.e), s.price?.length ? el("p", "price", `Цена: ${s.price.join(", ")}`) : null, el("div", "block", null, ...changeTables({ ...s, exact: s.e }), ...warnings({ ...s, exact: s.e })));
+  const found = !c.exact.on ? say(c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.")
+    : !r ? say("Примеряю твои находки вместе, это несколько секунд…") : r.error ? say("Посчитать не вышло. Причина записана в log.txt рядом с программой.")
+    : !r.list.length ? say("При этих условиях лучше того, что на тебе, ничего не нашлось. Сними часть условий или посмотри в игре новые вещи.") : r.list.map(one);
+  const note = r && !r.error ? [`${MANY(r.checked, "комплект посчитан", "комплекта посчитано", "комплектов посчитано")} целиком. Это лучшие находки на каждое место, а не все возможные сочетания.`,
+    r.list.length && r.none.length && `Ничего достойного не нашлось для целей: ${r.none.map(list).join(", ")}.`, r.skipped && `${MANY(r.skipped, "вещь не участвует", "вещи не участвуют", "вещей не участвуют")}: свойства поняты не полностью.`].filter(Boolean) : [];
+  const places = Object.keys(CELLS).filter((k) => k !== "jewel" && !/^[fc]\d$/.test(k)).map((k) => wornIn(c, k)).filter(Boolean).map((w) => ({ id: w.place, name: placeName(w.slot, w.place) }));
+  const group = (title, ...kids) => el("fieldset", "", null, el("legend", "", title), ...kids);
+  const rules = el("section", "plate rules", null, el("h2", "", "Условия"),
+    group("Общие", ...ticks(c.holds, c.profile.hold, (hold) => save({ hold }))),
+    group("Не хочу терять", ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep }))),
+    group("Эти вещи не менять", ...ticks(places, c.profile.pins, (pins) => save({ pins }))));
+  $("page-sets").replaceChildren(el("div", "plan", null, el("div", "stack", null, ...found), el("div", "stack", null, rules,
+    el("section", "plate", null, el("h2", "", "Как читать"), el("p", "", "Меняй всё из комплекта сразу: по одной эти вещи могут сделать хуже. Надел, нажми на каждой " + c.profile.wearKey + "."), ...note.map((n) => el("p", "", n))))));
+  if (had) $("page-sets").querySelector(`[data-tick="${had}"]`)?.focus();
+}
+
+
 const KINDS = { "": "Все советы", go: "Стоит надеть", doubt: "Спорные и отложенные", no: "Не нужны" };
 const kindOf = (s) => (puts(s) ? "go" : s.advice.tone === "trash" ? "no" : "doubt");
 function drawHistory(c) {
@@ -298,16 +330,9 @@ function drawSettings(c) {
   }
   for (const id of ["scale", "opacity", "min", "risk"]) { if (document.activeElement !== $(id)) $(id).value = c.profile[id]; $(`${id}Out`).textContent = `${$(id).value}%`; }
   $("brief").checked = c.profile.brief;
-  const had = document.activeElement?.dataset?.keep;
-  $("keep").replaceChildren($("keep").querySelector("legend"), ...c.comforts.map((k) => {
-    const box = el("input");
-    box.type = "checkbox";
-    box.dataset.keep = k.id;
-    box.checked = c.profile.keep.includes(k.id);
-    box.addEventListener("change", () => save({ keep: [...$("keep").querySelectorAll(":checked")].map((x) => x.dataset.keep) }));
-    return el("label", "check", null, box, k.name);
-  }));
-  if (had) $("keep").querySelector(`[data-keep=${had}]`)?.focus();
+  const had = document.activeElement?.dataset?.tick;
+  $("keep").replaceChildren($("keep").querySelector("legend"), ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep })));
+  if (had) $("keep").querySelector(`[data-tick="${had}"]`)?.focus();
   $("focus").replaceChildren(...c.focuses.map((f) => new Option(f.name, f.id)));
   $("focus").value = c.profile.focus;
   // Выбранное умение оставляем в списке, даже если в этом билде его нет.
@@ -357,6 +382,7 @@ function draw(c) {
   for (const [id] of TABS) $(`page-${id}`).hidden = tab !== id;
   if (tab === "hero") { drawDoll(c); drawItem(c); drawNumbers(c); }
   if (tab === "plan") drawPlan(c);
+  if (tab === "sets") drawSets(c);
   if (tab === "history") drawHistory(c);
   if (tab === "tree") drawTree(c);
   if (tab === "settings") drawSettings(c);

@@ -177,7 +177,7 @@ end
 local FIELDS = { "CombinedDPS", "TotalDPS", "FullDPS", "TotalEHP", "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Evasion", "EvadeChance",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "EffectiveMovementSpeedMod",
 	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
-	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Speed", "ProjectileCount", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
+	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Speed", "ProjectileCount", "CharmLimit", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
 local function pick(output)
 	local out = {}
 	for _, key in ipairs(FIELDS) do
@@ -320,6 +320,8 @@ local function spot(slot)
 end
 
 local commands = {}
+-- Разобранные вещи для комплектов: одна и та же встречается в сотнях, держим её до следующей загрузки персонажа.
+local kept = {}
 function commands.load(q)
 	if GlobalCache and GlobalCache.cachedData then wipeGlobalCache() end
 	main:SetMode("BUILD", false, "overlay", q.xml)
@@ -364,6 +366,7 @@ function commands.load(q)
 		end
 	end
 	for _, name in ipairs({ "Weapon 1", "Weapon 2" }) do unknown[name] = unknown[spot(name)] end
+	kept = {}
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }
 	findTimed()
@@ -454,21 +457,37 @@ function commands.talents(q)
 	return { list = measure(sets) }
 end
 
--- Две замены сразу: первую вещь надеваем, вторую примеряем, потом возвращаем как было.
-function commands.pairs(q)
-	local first, place = makeItem(q.item), build.itemsTab.slots[spot(q.slot)]
-	local old, out = place.selItemId, {}
-	build.itemsTab:AddItem(first, true)
-	place.selItemId = first.id
-	local ok, err = pcall(function()
-		local list = {}
-		for i, other in ipairs(q.list) do list[i] = { repSlotName = spot(other.slot), repItem = (makeItem(other.item)) } end
-		out = measure(list)
-	end)
-	place.selItemId = old
-	build.itemsTab:DeleteItem(first)
-	if not ok then error(err, 0) end
-	return { list = out, base = now }
+-- Целые комплекты: вещи надеваем по-настоящему, последнюю примеряем, как при одной замене.
+-- final: комплект покажем игроку, поэтому ему нужны ещё босс и обычный выстрел.
+local function wearing(set, f)
+	local slots, old, last = build.itemsTab.slots, {}, set[#set]
+	for n = 1, #set - 1 do
+		local slot = slots[spot(set[n].slot)]
+		old[slot] = slot.selItemId
+		slot.selItemId = kept[set[n].key].id
+	end
+	local ok, r = pcall(f, { repSlotName = spot(last.slot), repItem = kept[last.key] })
+	for slot, id in pairs(old) do slot.selItemId = id end
+	if not ok then enter(enemies.usual) error(r, 0) end
+	return r
+end
+function commands.sets(q)
+	for key, source in pairs(q.items) do
+		if not kept[key] then
+			kept[key] = makeItem(source)
+			build.itemsTab:AddItem(kept[key], true)
+		end
+	end
+	local out = {}
+	enter(enemies.usual)
+	for i, set in ipairs(q.sets) do
+		out[i] = wearing(set, function(over)
+			if not q.final then return pick(enemies.usual.calc(over)) end
+			local o = measure({ over })[1]
+			return { BossDPS = o.BossDPS, HitDPS = o.HitDPS, HitBossDPS = o.HitBossDPS }
+		end)
+	end
+	return { list = out }
 end
 
 -- Одна вещь в разных видах на одном месте: как есть, с качеством, с новым свойством.
