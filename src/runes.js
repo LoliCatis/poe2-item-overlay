@@ -168,7 +168,15 @@ function* fit({ id, place, mine, theirs, tier, focus }, compare) {
   const [now, was] = yield { list: [{ items, runes: x.runes }, { items: [], runes: y.runes }], final: true };
   return { place, e: compare(now, was), runes: flat(x.runes), worn: flat(y.runes) };
 }
+// Руна для одной надетой вещи из общего набора: набор тот же, что на вкладке «Руны», а называем часть этой вещи и что даёт именно она.
+function* mount({ holes, place, tier, focus, pick = "" }, compare) {
+  const { best } = yield* fill({ holes, tier, focus, pick, modes: MODES(focus).slice(0, 1) }, compare);
+  const chosen = best.find((b) => b.key === pick) || best[0], mine = chosen?.runes[place];
+  if (!mine) return { place, runes: [], rest: chosen ? shown(chosen.runes) : [] };
+  const [bare, own] = yield { list: [{ items: [], runes: {} }, { items: [], runes: { [place]: mine } }], final: true };
+  return { place, runes: flat({ [place]: mine }), e: compare(own, bare), rest: shown(chosen.runes).filter((x) => x.place !== place) };
+}
 const names = (list) => list.map((r) => (r.n > 1 ? `${r.n} × ${r.name}` : r.name)).join(", ");
 const kindOf = (f, { focus, min }) => weighBoth(f.e, focus, min).kind;
 
-module.exports = { SOCKETED, TIERS, empty, countIn, reserve, assign, fill, plan, fit, names, kindOf, ruName };
+module.exports = { SOCKETED, TIERS, empty, countIn, reserve, assign, fill, plan, fit, mount, names, kindOf, ruName };

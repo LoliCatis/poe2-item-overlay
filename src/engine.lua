@@ -143,10 +143,12 @@ local function understood(line)
 end
 -- Свойство для того, чего у персонажа нет: без приспешников их сопротивление ничего не даёт.
 -- absent: слова, которых нет ни в умениях персонажа, ни в его дереве, ни на надетом. Проверяем только непонятые строки.
-local WORDS = { "minion", "sand disk", "fissure", "impale", "banner", "shade", "parry", "fragment", "hazard", "offering", "ambush" }
+local WORDS = { "minion", "sand disk", "fissure", "impale", "banner", "shade", "parry", "fragment", "hazard", "offering", "ambush", "glory" }
 local absent = {}
 local function foreign(line)
 	local low = line:lower()
+	-- Шипы ранят врага, когда бьют тебя: на урон умения и живучесть не влияют.
+	if low:find("thorns damage", 1, true) and not low:find("deal your", 1, true) and not low:find("hit with", 1, true) then return true end
 	-- Вещь сама накладывает или создаёт эффект, умение для него не нужно. Запрет наносить урон тоже не пустяк.
 	if low:find("create", 1, true) or low:find("no damage", 1, true) or (low:find("impale", 1, true) and low:find("hits", 1, true)) then return false end
 	for _, word in ipairs(absent) do if low:find(word, 1, true) then return true end end

@@ -15,15 +15,17 @@ function adviseWorn(r, place, rivals, inSet) {
   // Кольцо подходит на обе руки, но выгоднее на другую.
   const both = here.find((x) => x.advice.go && x.compare.other?.place === place && x.compare.other.kind === "better" && !x.compare.other.contest);
   const maybe = of("Предварительно интересно"), doubt = of("Спорная замена"), later = of("Придержи");
-  const looked = here.some((x) => x.waiting) ? "другие ещё считаю" : both ? `«${both.name}» подошло бы и сюда, но выгоднее вместо «${both.compare.name}»`
+  const looked = here.some((x) => x.waiting || x.unfitted) ? "другие ещё считаю" : both ? `«${both.name}» подошло бы и сюда, но выгоднее вместо «${both.compare.name}»`
     : maybe ? `возможно, лучше «${maybe.name}», но посчитать точно не вышло` : doubt ? `на выбор есть «${doubt.name}»`
     : later ? `на будущее есть «${later.name}»: ${later.advice.why}` : inSet ? `отдельно лучше нет, но в «Комплекте» на это место встаёт «${inSet}»`
     : here.length ? "лучше среди просмотренных нет" : "других на это место я ещё не видел";
   if (r.meters) return wornFlask(r, say, looked);
   const unsure = r.grade === "unknown";
   if (unsure) return say("Пока оставь", "mid", `${r.slot === "jewel" ? "" : r.rarity === "unique" ? "особые свойства уникальной вещи не сравниваю, " : "свойства оценил не полностью, "}${looked}`);
+  // Чего вещи не хватает, говорим прямо: сильные свойства рядом с «вещь средняя» иначе сбивают с толку.
+  const bare = ["body_armour", "helmet", "gloves", "boots", "belt", "ring", "amulet"].includes(r.slot) && r.stats?.length && !r.stats.some((s) => /maximum Life$/.test(s.ref || "")) ? ": здоровья на ней нет" : "";
   return { top: say("Оставь", "top", `отличная вещь, ${looked}`), good: say("Оставь", "good", `хорошая вещь для твоего персонажа, ${looked}`),
-    mid: say("Пока оставь", "mid", `вещь средняя, ${looked}`), trash: say("Ищи замену", "trash", `вещь слабая, ${looked}`) }[r.grade];
+    mid: say("Пока оставь", "mid", `вещь средняя${bare}, ${looked}`), trash: say("Ищи замену", "trash", `вещь слабая${bare}, ${looked}`) }[r.grade];
 }
 function wornFlask(r, say, looked) {
   if (r.slot === "charm") return r.grade === "mid" ? say("Можно сменить", "mid", "это сопротивление у тебя и без него на пределе") : say("Оставь", "good", `работает, ${looked}`);
@@ -32,12 +34,12 @@ function wornFlask(r, say, looked) {
 }
 // Надетая вещь целиком: оценка, совет и чему в ней не верить. Одна и та же на карточке и в окне.
 // goal: билд, к которому персонаж готовится. Вещь с нужным ему свойством продавать рано, даже если сейчас она слабая.
-function wornView(item, place, r, rivals, missed, inSet, goal) {
+function wornView(item, place, r, rivals, missed, inSet, goal, idle) {
   const weak = weakOf(item, missed), advice = adviseWorn(r, place, rivals, inSet);
   // Слабой вещь вышла без непонятого свойства: гнать её рано.
   let told = weak && advice.label === "Ищи замену" ? { ...advice, label: "Пока оставь", tone: "mid", why: advice.why.replace("вещь слабая", "по понятным статам вещь слабая") } : advice;
   const spare = saves(goal, item);
   if (spare) told = { ...told, why: `${told.why}. Не продавай: ${spare}` };
-  return { ...r, mine: true, place, advice: told, ...(weak ? { stats: unseen(r.stats, item, missed), sure: { level: "medium", text: weak } } : {}) };
+  return { ...r, mine: true, place, advice: told, stats: unseen(r.stats, item, missed, idle), ...(weak ? { sure: { level: "medium", text: weak } } : {}) };
 }
 module.exports = { adviseWorn, wornView };

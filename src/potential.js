@@ -65,7 +65,7 @@ const print = (o) => (o && !o.stop ? JSON.stringify([!!o.quality, o.adds.map((a)
 function potential(item, r, profile, results) {
   const o = options(item, profile);
   if (!o || (item.slot === "jewel" && !results && !o.stop)) return null;
-  const stop = (why) => ({ label: "Не вкладывайся", tone: "trash", why, steps: [], best: [] });
+  const stop = (why) => ({ label: "Не трать сферы", tone: "trash", why, steps: [], best: [] });
   if (o.stop) return { label: o.stop, tone: "trash", why: o.why, steps: [], best: [] };
   const full = !o.orb && !o.blind && item.rarity !== "unique", focus = profile.focus;
   const q = o.quality && results ? results.list[0] : null;
@@ -88,7 +88,7 @@ function potential(item, r, profile, results) {
     if (best < SMALL) return r.grade === "top" && full ? { label: "Уже топ", tone: "top", why: "улучшение почти ничего не даст", steps: [], best: [] } : stop("даже удачное улучшение почти ничего не даст");
     // Складываем лучший случай с тем, насколько вещь сейчас хуже надетой.
     if (results.self && ["worse", "breaks"].includes(weigh({ ...results.self, damage: results.self.damage + (q?.damage || 0) + (top?.e.damage || 0), life: results.self.life + (q?.life || 0) + (top?.e.life || 0) }, focus, profile.min))) return stop("даже после удачной сферы хуже надетой");
-  } else if (!["good", "top"].includes(r.grade) && r.compare?.verdict !== "better" && item.rarity !== "unique") return stop("основа слабая");
+  } else if (!["good", "top"].includes(r.grade) && r.compare?.verdict !== "better" && item.rarity !== "unique") return stop("свойства слабоваты, сферой такую вещь не вытянуть");
   // На карточку идёт верный шаг, если он заметен, иначе удачный случай.
   const first = (q && gain(q, focus) >= SMALL && steps[0]) || steps.find((s) => !s.sure) || steps[0];
   return { label: "Можно улучшить", tone: "good", why: `${first.sure ? first.name : `${o.orb}`}${first.gives ? `, ${first.gives}` : first.sure ? "" : ", свойство случайное"}`, steps, best: ranked.slice(0, 3).map((x) => ({ text: x.text, gives: say(x.e) })) };

@@ -2,6 +2,7 @@
 // Точный расчёт замены движком Path of Building, который уже стоит у игрока.
 const fs = require("fs");
 const path = require("path");
+const { createHash } = require("crypto");
 const { toEnglish } = require("./english");
 
 const { FOCUS } = require("./build");
@@ -122,8 +123,10 @@ function warnings(was, now) {
   return out;
 }
 // Русские строки, которых нет в словаре, узнаём по словам сами: движку их не показать.
-const FOREIGN = { minion: /приспешник/i, "sand disk": /песчан\S* диск/i, banner: /знам[её]н/i, offering: /подношени/i };
-const foreign = (line, absent) => !/умение:|срабатыв|созда[ёею]|не нанос|действу\S+ (и )?на вас/i.test(line) && absent.some((word) => FOREIGN[word]?.test(line) || line.toLowerCase().includes(word));
+const FOREIGN = { minion: /приспешник/i, "sand disk": /песчан\S* диск/i, banner: /знам[её]н/i, offering: /подношени/i, glory: /слав[аыуе]/i };
+// Шипы ранят врага, когда бьют тебя: ни урона умения, ни живучести они не меняют, и точность расчёта из-за них не страдает.
+const THORNS = /^(?!.*(hit with|deal your)).*\bthorns damage\b|урон\S* шипами/i;
+const foreign = (line, absent) => THORNS.test(line) || !/умение:|срабатыв|созда[ёею]|не нанос|действу\S+ (и )?на вас/i.test(line) && absent.some((word) => FOREIGN[word]?.test(line) || line.toLowerCase().includes(word));
 function readSwap(item, source, r, absent = []) {
   if (r.error) return { error: r.error };
   // Непонятое свойство для того, чего у персонажа нет, расчёту не мешает: показываем его отдельно.
@@ -153,14 +156,26 @@ function talent(t, o, base) {
 // а требования, свет и редкость на урон и живучесть не влияют.
 const MINOR = /^Bonded:|Light Radius|Attribute Requirements|Rarity of Items|Experience/i;
 const GEAR = new Set(Object.values(PLACES).flat());
-const missedOn = (unknown) => Object.fromEntries(Object.entries(unknown || {}).filter(([place]) => GEAR.has(place) || place.startsWith("Jewel ")).map(([place, list]) => [place, (Array.isArray(list) ? list : []).filter((l) => !MINOR.test(l))]).filter((x) => x[1].length));
+const missedOn = (unknown, absent = []) => Object.fromEntries(Object.entries(unknown || {}).filter(([place]) => GEAR.has(place) || place.startsWith("Jewel ")).map(([place, list]) => [place, (Array.isArray(list) ? list : []).filter((l) => !MINOR.test(l) && !foreign(l, absent))]).filter((x) => x[1].length));
 const RETRY = 3000;
 
+// Посчитанное помним и между запусками. Верим ему, только если персонаж, вещи и сам движок дают те же числа, что тогда.
+const ids = new WeakMap();
+const idOf = (item) => { if (!ids.has(item)) ids.set(item, hash(JSON.stringify(item))); return ids.get(item); };
+const hash = (text) => createHash("sha1").update(text).digest("base64");
+// Версия самого движка: после обновления Path of Building прежним числам не верим.
+const engineMark = (root) => { for (const f of [path.join(root, "manifest.xml"), path.join(root, "..", "manifest.xml")]) try { return hash(fs.readFileSync(f)); } catch { /* в другом месте */ } return ""; };
+const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"].map((k) => Math.round((base[k] || 0) * 100) / 100).join();
+
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
-// first: вещь и место, на которые сейчас смотрят, их считаем раньше остальных.
-function createExact({ spawn, log, changed, first = () => ({}) }) {
+// first: вещь и места, на которые сейчас смотрят, их считаем раньше остальных. saved: { get, put }, память между запусками.
+function createExact({ spawn, log, changed, first = () => ({}), saved = null }) {
   let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map();
-  let again = null;
+  let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
+  // Сколько ушло на каждый этап вещи: по журналу видно, что именно было долгим.
+  const timed = async (item, what, f) => { const from = Date.now(), r = await f(); if (item) { const c = cost.get(item) || {}; cost.set(item, { ...c, [what]: (c[what] || 0) + Date.now() - from }); } return r; };
+  const known = () => results.size + [...fits.values()].filter((f) => "value" in f).length;
+  const store = () => { if (saved && memory && base && !job && kept !== known()) { kept = known(); saved.put(memory, { proof: proof(base), items: Object.fromEntries([...results].filter(([, r]) => !r.error).map(([i, r]) => [idOf(i), r])), fits: Object.fromEntries([...fits].filter(([, f]) => "value" in f && !f.value?.error).map(([i, f]) => [idOf(i), f])) }); } };
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
     room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map();
@@ -230,19 +245,21 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
   const PART = 8, PART_FINAL = 3; // последний расчёт впятеро дольше, а F4 не должен ждать порцию
   const against = (o, b) => ({ ...swapped(o, b), ...(o.later && b.later ? { later: swapped({ ...o.later, HitDPS: o.later.CombinedDPS }, { ...b.later, HitDPS: b.later.CombinedDPS }) } : {}) });
   async function nextQuest(w) {
-    const from = base, end = (value) => { quests = quests.filter((x) => x !== w); w.done(value); changed(w.item); };
+    const from = base, end = (value) => { quests = quests.filter((x) => x !== w); w.done(value); changed(w.item, true); };
     if (!w.ask) {
       const step = w.search.next(w.answers);
       if (step.done) return end(step.value);
       w.ask = step.value;
       return;
     }
-    const { list, final } = w.ask, keyOf = (s) => JSON.stringify([!!final, s.items.map((i) => [i.place, i.id]), Object.entries(s.runes).sort()]);
+    // Вещь узнаём по содержимому: под одним номером разные вопросы могли иметь в виду разные вещи.
+    const mark = (id) => { w.marks ||= new Map(); if (!w.marks.has(id)) w.marks.set(id, hash(JSON.stringify(w.source(id)))); return w.marks.get(id); };
+    const { list, final } = w.ask, keyOf = (s) => JSON.stringify([!!final, s.items.map((i) => [i.place, mark(i.id)]), Object.entries(s.runes).sort()]);
     const part = list.filter((s) => !tried.has(keyOf(s))).slice(0, final ? PART_FINAL : PART);
     if (!part.length) { w.answers = list.map((s) => tried.get(keyOf(s))); w.ask = null; return; }
     const items = {};
-    for (const x of part.flatMap((s) => s.items)) items[x.id] ||= w.source(x.id);
-    const r = await c.ask({ cmd: "runes", final: !!final, later: w.later, items, sets: part.map((s) => ({ items: s.items.map((x) => ({ slot: x.place, key: String(x.id) })), runes: s.runes })) }, 30000);
+    for (const x of part.flatMap((s) => s.items)) items[mark(x.id)] ||= w.source(x.id);
+    const r = await c.ask({ cmd: "runes", final: !!final, later: w.later, items, sets: part.map((s) => ({ items: s.items.map((x) => ({ slot: x.place, key: mark(x.id) })), runes: s.runes })) }, 30000);
     if (base !== from || job || !quests.includes(w)) return;
     if (r.error) { log({ engine: "руны не посчитаны", error: r.error }); return end({ error: r.error }); }
     part.forEach((s, i) => tried.set(keyOf(s), r.list[i]));
@@ -325,18 +342,38 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
             if (r.error) { problem = r.error; log({ engine: r.error }); c.stop(); changed(); continue; }
             if (job || key !== q.key) continue;
           }
+          const since = Date.now();
           const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards }, 60000);
+          loading = Date.now() - since;
           // Пока грузили, персонаж сменился или расчёт выключили: этот ответ уже ничей.
           if (job || key !== q.key) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; wornMissed = missedOn(r.unknown); repeats = r.repeats !== false; absent = Array.isArray(r.absent) ? r.absent : []; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; absent = Array.isArray(r.absent) ? r.absent : []; wornMissed = missedOn(r.unknown, absent); repeats = r.repeats !== false; memory = q.memory; old = memory ? saved?.get(memory) || null : null; if (old?.proof !== proof(base)) old = null; kept = 0; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
           changed();
           continue;
         }
-        const left = items.filter((s) => !results.has(s)), eye = first();
-        const item = left.find((s) => s === eye.item) || left.findLast((s) => s.slot === eye.slot) || left.at(-1);
-        if (!item) { const quest = quests.find((x) => x.item) || (!wanted && quests[0]); await (quest ? nextQuest(quest) : wanted ? nextUpgrade() : roomWanted ? nextRoom() : setsWanted ? nextSets() : gemsWanted ? nextGems() : nextTalents()); continue; }
+        if (old) for (const s of items) {
+          const known = !results.has(s) && old.items[idOf(s)], fitted = !fits.has(s) && old.fits[idOf(s)];
+          if (known) results.set(s, known);
+          if (fitted) fits.set(s, fitted);
+        }
+        // Очередь, приоритет проверяем после каждого вопроса движку: вещь под курсором, её руны и улучшение, остальные вещи
+        // того же места, открытый игроком экран, вся история и последними советы, о которых никто не просил.
+        const left = items.filter((s) => !results.has(s)), eye = first(), [near, screen] = eye.slots || [];
+        const looked = eye.item && !left.includes(eye.item) && eye.item;
+        // Руны и улучшение вещи, на которую смотрят, нужны сейчас, а вся история может подождать.
+        const hot = looked && quests.find((x) => x.item === looked);
+        if (hot) { await timed(looked, "fit", () => nextQuest(hot)); continue; }
+        if (looked && wanted?.item === looked) { await timed(looked, "upgrade", nextUpgrade); continue; }
+        let item = left.find((s) => s === eye.item) || left.findLast((s) => s.slot === near);
+        if (!item) {
+          const asked = quests.find((x) => !x.item) ? nextQuest : setsWanted ? nextSets : gemsWanted ? nextGems : treeWanted ? nextTalents : null;
+          if (asked) { await asked(quests.find((x) => !x.item)); continue; }
+          item = left.findLast((s) => s.slot === screen) || left.at(-1);
+        }
+        if (!left.length) { store(); if (old) { old = null; changed(); } }
+        if (!item) { if (wanted) await nextUpgrade(); else if (quests.length) await nextQuest(quests[0]); else if (roomWanted) await nextRoom(); continue; }
         const source = toEnglish(item), now = results;
-        const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };
+        const r = source ? await timed(item, "swap", () => c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000)) : { error: "не знаю английского имени основы" };
         let got = { ...readSwap(item, source, r, absent), wornMissed, repeats };
         // Старые записи не хранят качество. Если вещь разошлась с игрой ровно на него, подбираем и проверяем заново.
         const quality = !got.error && !got.exact && !item.v && missingQuality(item, r.own);
@@ -351,6 +388,7 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
         if (c.dead) { base = null; problem = r.error; }
         changed(item);
       }
+      store();
     } finally { running = false; }
   }
   return {
@@ -376,7 +414,9 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
           return;
         }
         problem = "";
-        job = { key, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, started };
+        // Имя и время файла для памяти не важны, важно содержимое: пересохранённый без изменений файл тот же.
+        const memory = saved ? JSON.stringify([hash(xml), q.penalty, q.worn, q.skills, q.rewards, engineMark(engine.root)]) : "";
+        job = { key, memory, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, started };
       }
       run();
     },
@@ -395,6 +435,7 @@ function createExact({ spawn, log, changed, first = () => ({}) }) {
     },
     // На какой вопрос про руны этой вещи уже есть ответ и свободна ли очередь для следующего.
     fitKey: (item) => { const f = fits.get(item); return f && "value" in f ? f.key : undefined; },
+    cost: (item) => ({ load: loading, ...cost.get(item) }),
     quiet: () => !!base && !job && !quests.length && !wanted,
     fit: (item) => { const f = !job && fits.get(item)?.value; return f && !f.error ? f : null; },
     askRunes(k, later, start, itemOf) {

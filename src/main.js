@@ -2,6 +2,7 @@
 const { app, BrowserWindow, utilityProcess, Tray, Menu, clipboard, globalShortcut, dialog, ipcMain, nativeImage, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const { createHash } = require("crypto");
 const { parseItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
 const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active, peakOf, levelled } = require("./wear");
@@ -333,6 +334,14 @@ function askFit(item, place) {
   const o = fitOrder(item, place);
   if (o) exact.askFit(item, o.key, laterPenalty(), o.start);
 }
+// Надетая вещь с пустыми гнёздами: какая руна из общего набора её и что она даст. Возвращает ответ, если он готов.
+function mountFor(item, place) {
+  const { holes } = holesNow(), { runeTier: tier, focus } = profile, state = exact.state();
+  if (!holes[place] || !state.ready) return state.busy ? "wait" : null;
+  const pick = plannedFor === JSON.stringify([owner, holes, tier]) ? planned.pick : "", key = JSON.stringify(["надето", place, holes, tier, focus, pick]);
+  exact.askFit(item, key, laterPenalty(), (compare) => runes.mount({ holes, place, tier, focus, pick }, compare));
+  return exact.fitKey(item) === key ? exact.fit(item) : "wait";
+}
 // Совет, который руны могут перевернуть, но ещё не посчитан: после запуска и после каждого F5 посчитанное пропадает.
 function unfitted(item, r) {
   const o = r.compare?.exact && fitOrder(item, r.compare.place);
@@ -371,7 +380,7 @@ function character() {
     rewards: prizes, sync: syncView(p, prizes),
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
-    worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place], inSet(w.place), goalOf(p))), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
+    worn: inspect(named(worn()), p).map((w) => wornView(seen.find((s) => sameItem(s.item, w.item))?.item || w.item, w.place, { ...w, item: undefined }, found, exact.state().wornMissed?.[w.place], inSet(w.place), goalOf(p), exact.get(seen.find((s) => sameItem(s.item, w.item))?.item)?.idle)), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
       detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), gems: adviseGems(exact.gems(), profile.keep),
   };
@@ -412,19 +421,41 @@ function showCharacter() {
   }, Math.max(busy || onItsWay() ? 60 : 0, charAt + EVERY - Date.now()));
 }
 
+// Посчитанные вещи между запусками: без этого после каждого старта вся история считается заново. Помним двух последних персонажей:
+// снял вещь обратно, и ждать снова не надо. Программа другой версии считает иначе, её числа не берём.
+const calcPath = path.join(home, "calc.json"), CALCS = 2;
+const calc = (() => {
+  const mark = (key) => createHash("sha1").update(key).digest("base64");
+  let list = [], timer = null;
+  try { const raw = JSON.parse(fs.readFileSync(calcPath, "utf8")); if (raw.version === app.getVersion() && Array.isArray(raw.list)) list = raw.list.filter((x) => plainObject(x) && plainObject(x.items) && plainObject(x.fits)); } catch { /* нет или испорчен: посчитаем */ }
+  return {
+    get: (key) => list.find((x) => x.key === mark(key)) || null,
+    put(key, data) {
+      const k = mark(key);
+      list = [{ key: k, ...data }, ...list.filter((x) => x.key !== k)].slice(0, CALCS);
+      // Файл большой, поэтому пишем не сразу и не мешая карточке.
+      timer ||= setTimeout(async () => { timer = null; const next = `${calcPath}.new`; try { await fs.promises.writeFile(next, JSON.stringify({ version: app.getVersion(), list })); await fs.promises.rename(next, calcPath); } catch (e) { console.error(e); } }, 3000);
+      timer.unref?.();
+    },
+  };
+})();
+let recent = ""; // место последней вещи, на которую нажимали
+
 // --- Точный расчёт движком Path of Building ---
 const exact = createExact({
   // Поле item: вещь под карточкой, slot: открытое в окне место.
-  first: () => ({ item: held?.item || (shownAt && last?.source), slot: eye }),
+  first: () => ({ item: held?.item || (shownAt && last?.source), slots: [recent, eye] }),
+  saved: calc,
   spawn: () => utilityProcess.fork(path.join(__dirname, "engine-worker.js"), [], { serviceName: "Расчёт билда" }),
   log: (entry) => journal(entry),
-  changed: (item) => {
+  // done: готов ответ про руны вещи на карточке, его показываем сразу, а не собираем с другими уточнениями.
+  changed: (item, done) => {
     askMore();
     updateOthers();
     showCharacter();
     // Карточка ещё на экране: дописываем в неё точные числа.
     // Надетой вещи важен ответ и по другим: среди них может найтись замена.
-    if (held) { if (!item || item === held.item) held.go(); } else if (shownAt && last?.source && (!item || item === last.source || (last.mine && item.slot === last.slot))) redraw();
+    if (held) { if (!item || item === held.item) held.go(); } else if (shownAt && done && item && item === last?.source) draw(item); else if (shownAt && last?.source && (!item || item === last.source || (last.mine && item.slot === last.slot))) redraw();
   },
 });
 // Второй движок для своих билдов: персонаж в первом при этом не выгружается.
@@ -547,7 +578,7 @@ function show(result, at) {
   clock("sent");
   if (!result.waiting) clock("ready");
 }
-let lastSent = "";
+let lastSent = "", slow = null;
 // Карточка отправлена, но ещё не на экране. Пока это так, тяжёлую перерисовку окна персонажа не начинаем:
 // иначе ответ карточки о размере ждёт её в очереди, и карточка появляется на полсекунды позже.
 let awaited = 0;
@@ -652,6 +683,8 @@ async function judgeItem(item) {
     setTimeout(() => setSeen(seen), 50);
   }
   if (result.error) return show(result);
+  recent = item.slot;
+  slow = timing && { item, at: timing.at };
   // Одна вещь считается быстро: даём движку мгновение, чтобы карточка появилась сразу с ответом и не мигала.
   if (exact.state().ready && pending(item)) await new Promise((go) => { held = { item, go }; setTimeout(go, WAIT_ANSWER); });
   held = null;
@@ -678,10 +711,20 @@ function draw(item) {
   if (!on && result.compare?.exact) askFit(item, place);
   // Надетая вещь с пустыми гнёздами: напоминаем, а что вставлять, считает вкладка «Руны».
   const holes = on ? emptyIn(on) || 0 : 0;
-  show({ ...result, holes, potential: result.error ? null : upgrade(item, result, place), source: item }, shownAt);
+  const mount = holes ? mountFor(item, on.place) : null, hope = result.error ? null : upgrade(item, result, place);
+  // Сферы и руны разные вещи: совет не тратить сферы не должен отговаривать от руны.
+  const potential = hope && holes && hope.tone === "trash" ? { ...hope, why: `${hope.why}. Руны это не касается, её вставь` } : hope;
+  show({ ...result, holes, mount, potential, source: item }, shownAt);
+  // В журнал: через сколько после нажатия готовы руны и ответ про улучшение.
+  if (slow?.item !== item) return;
+  const o = options(item, current()), list = (item.slot === "jewel" || (o && !o.stop)) && place && exact.get(item)?.exact && !exact.get(item).missed.length && variants(item, o);
+  const fit = !on && result.compare?.exact && fitOrder(item, place), ms = Date.now() - slow.at;
+  if (slow.runes == null && (holes ? mount && mount !== "wait" : fit && exact.fitKey(item) === fit.key)) slow.runes = ms;
+  if (slow.upgrade == null && list && exact.upgrade(item, print(o))) slow.upgrade = ms;
+  if (!result.waiting && (slow.runes != null || !(holes || fit)) && (slow.upgrade != null || !list)) { const { item: done, at, ...rest } = slow; slow = null; if (Object.keys(rest).length) journal({ later: { ...rest, ...exact.cost(item) } }); }
 }
 // Надетая вещь: та же оценка и тот же совет, что в окне.
-const wornCard = (on, item, rivals) => wornView(item, on.place, judge(item, current(), [on]), rivals, exact.state().wornMissed?.[on.place], inSet(on.place), goalOf(current()));
+const wornCard = (on, item, rivals) => wornView(item, on.place, judge(item, current(), [on]), rivals, exact.state().wornMissed?.[on.place], inSet(on.place), goalOf(current()), exact.get(item)?.idle);
 // На что это место меняется в посчитанном комплекте.
 const inSet = (place) => setsShown()?.list?.flatMap((s) => s.items).find((i) => i.place === place)?.name;
 // Строка о том, стоит ли вкладываться. Точные числа приходят чуть позже и обновляют карточку.
@@ -715,6 +758,7 @@ function hintLoot(thing) {
 function wearItem(item) {
   const result = judge(item, current(), named(worn()));
   if (result.error) return show(result);
+  recent = item.slot;
   const before = named(worn()), had = holesNow().list, done = wear(item);
   if (done?.why) return show({ error: done.why });
   const was = !done && worn().find((w) => sameItem(w, item));

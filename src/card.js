@@ -82,7 +82,17 @@ function otherBlock(c) {
 // Руны в пустые гнёзда: что вставить и что выйдет, если вставить их и в надетую.
 function runesBlock(r) {
   const f = r.runes, say = (list) => list.map((x) => (x.n > 1 ? `${x.n} × «${x.name}»` : `«${x.name}»`)).join(", ");
-  if (r.holes) return el("div", "block runes", null, el("h3", "", r.holes === 1 ? "Есть пустое гнездо" : `Пустых гнёзд: ${r.holes}`), el("span", "", "Какую руну вставить, посчитано в окне на вкладке «Руны»"));
+  if (r.holes) {
+    const free = r.holes === 1 ? "Есть пустое гнездо" : `Пустых гнёзд: ${r.holes}`, m = r.mount, text = (t) => el("div", "block runes", null, el("h3", "", free), el("span", "", t));
+    if (m === "wait") return text("Подбираю руну…");
+    if (!m) return text("Руну подберу, когда будет точный расчёт");
+    if (!m.runes.length) return text("Обычные руны сюда почти ничего не дадут, не спеши");
+    const gain = (name, n) => (Math.round(n) ? el("span", trend(n), null, `${name} `, el("b", "", percent(n))) : null);
+    const resists = [["огонь", "fire"], ["холод", "cold"], ["молния", "lightning"]].filter(([, k]) => m.e.now.full[k] !== m.e.was.full[k]).map(([name, k]) => el("span", "up", null, `${name} `, el("b", "", `${Math.round(m.e.was.full[k])} → ${Math.round(m.e.now.full[k])}%`)));
+    const others = m.rest.map((x) => `${{ "Body Armour": "нагрудник", Helmet: "шлем", Gloves: "перчатки", Boots: "сапоги", "Weapon 1": "лук" }[x.place]}: ${say(x.runes)}`).join("; ");
+    return el("div", "block other runes", null, el("h3", "", `Вставь ${say(m.runes)}`), gain("урон", m.e.damage), gain("живучесть", m.e.life), ...resists,
+      el("small", "", `${free}. Вынуть руну потом нельзя`), others ? el("small", "", `По тому же расчёту в ${others}`) : null);
+  }
   if (!f || !(f.runes.length || f.worn.length)) return null;
   const part = (name, n) => el("span", trend(n), null, `${name} `, el("b", "", percent(n)));
   return el("div", "block other runes", null, el("h3", "", f.runes.length ? `С рунами: ${say(f.runes)}` : "Если вставить руны в надетую"), part("урон", f.e.damage), part("живучесть", f.e.life),

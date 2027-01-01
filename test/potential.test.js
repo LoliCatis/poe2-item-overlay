@@ -15,7 +15,7 @@ const ask = (text, results = null) => { const i = parseItem(text); return potent
 test("у полной вещи мест нет, осквернённую не меняем", () => {
   const full = parseItem(ringText);
   assert.deepEqual(full.affixes, { prefix: 3, suffix: 3 });
-  assert.match(ask(ringText).label, /Уже топ|Не вкладывайся/);
+  assert.match(ask(ringText).label, /Уже топ|Не трать сферы/);
   assert.deepEqual([ask(`${ringText}\n--------\nОсквернено`).label, ask(`${ringText}\n--------\nОсквернено`).why], ["Не меняется", "вещь осквернена"]);
 });
 test("свободный суффикс: предлагаем сферу и только свойства, которых ещё нет и которые открыты уровнем", () => {
@@ -35,7 +35,7 @@ test("свободный суффикс: предлагаем сферу и то
   assert.match(r.why, /Сфера возвышения.*в лучшем случае живучесть \+9%/);
   assert.match(r.best[0].text, /холоду/);
   // Ничего не даёт или всё равно хуже надетой: тратить валюту незачем.
-  assert.equal(ask(cut(ringText, "иссушенного"), { self: even, list: list.map(() => even) }).label, "Не вкладывайся");
+  assert.equal(ask(cut(ringText, "иссушенного"), { self: even, list: list.map(() => even) }).label, "Не трать сферы");
   assert.match(ask(cut(ringText, "иссушенного"), { self: { ...even, damage: -40 }, list }).why, /хуже надетой/);
 });
 test("без заголовков мест не считаем и не выдумываем", () => {
