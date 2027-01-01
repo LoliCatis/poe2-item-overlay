@@ -19,6 +19,7 @@ function foot(r, brief) {
   const key = (k, text) => (k ? [el("span", "key", null, el("kbd", "", k), text)] : []);
   return el("div", "ask", null, ...key(r.wearKey, "уже на мне"), ...(r.worn ? [] : key(r.viewKey, brief ? "подробнее" : "короче")),
     ...(brief ? [] : [el("small", "", "Быстрая оценка, не расчёт урона")]),
+    ...(r.stage ? [el("small", "", `Билд: ${r.stage.toLowerCase()}`)] : []),
     ...(r.fresh ? [el("small", r.fresh.old ? "old" : "", r.fresh.text)] : []));
 }
 function draw(r) {

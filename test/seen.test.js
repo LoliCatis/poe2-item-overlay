@@ -44,3 +44,16 @@ test("неотмеченный слот не считаем пустым, пус
   assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn)), { Hat: "Лучшая" });
   assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn, true)), { Hat: "Надень" });
 });
+test("вещь для билда после кампании придерживаем, а сам этап без важностей не виден", () => {
+  const { STAGES, ready } = require("../src/build");
+  const before = STAGES.farmer.weights;
+  const seen = all(ring("Now", 110, 35), parseItem("Item Class: Rings\nRarity: Rare\nThen\nGold Ring\n--------\nItem Level: 80\n--------\n+190 to maximum Mana\n+35% to Cold Resistance"));
+  try {
+    STAGES.farmer.weights = null;
+    assert.equal(ready("farmer"), false);
+    assert.equal(advice(rank(seen, DEFAULT_PROFILE, [])).Then, "Не нужна");
+    STAGES.farmer.weights = { ring: { "# to maximum Mana": 10 } };
+    assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, [])), { Now: "Лучшая", Then: "На потом" });
+    assert.equal(advice(rank(seen, { ...DEFAULT_PROFILE, stage: "farmer" }, [])).Then, "Лучшая");
+  } finally { STAGES.farmer.weights = before; }
+});

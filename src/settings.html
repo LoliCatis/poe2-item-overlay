@@ -25,6 +25,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;ali
 .cell.has{cursor:pointer;color:var(--c);border-color:color-mix(in srgb,var(--c) 55%,var(--ink));background:color-mix(in srgb,var(--c) 11%,var(--ink))}
 .cell.has:hover{background:color-mix(in srgb,var(--c) 20%,var(--ink))}
 .cell[aria-pressed=true]{border-color:var(--c);box-shadow:0 0 0 2px var(--c)}
+#stages{flex:none;display:flex}
+#stages .btn+.btn{border-left:0}
+#stages .btn[aria-pressed=true]{background:var(--bronze);color:#fff}
 header .old{color:#e6b94e}
 #orbs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:18px;text-align:center}
 .orb{width:66px;height:66px;margin:0 auto 7px;border-radius:50%;border:2px solid var(--bronze);position:relative;overflow:hidden;display:grid;place-items:center;background:var(--panel)}
@@ -70,7 +73,7 @@ footer{margin-top:18px;font-size:14px;color:#8d806c}
 </style>
 </head>
 <body>
-<header><div><h1 id="name"></h1><p id="from"></p><p id="source"></p></div><button class="btn" id="toggle" type="button"></button></header>
+<header><div><h1 id="name"></h1><p id="from"></p><p id="source"></p></div><div id="stages" role="group" aria-label="Билд"></div><button class="btn" id="toggle" type="button"></button></header>
 <main>
 <div>
 <div id="doll"></div>

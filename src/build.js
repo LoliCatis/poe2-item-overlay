@@ -112,13 +112,20 @@ function resistWeights({ fire, cold, lightning, chaos }) {
   };
 }
 
-const weightsFor = (slot, profile) => ({ ...resistWeights(profile), ...WEIGHTS[slot] });
+// Два этапа. Пока у этапа нет своих важностей, окно его не предлагает.
+const STAGES = {
+  leveling: { name: "Прокачка", guide: GUIDE, weights: WEIGHTS },
+  farmer: { name: "После кампании", guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null },
+};
+const ready = (stage) => !!STAGES[stage]?.weights;
+const weightsFor = (slot, profile) => ({ ...resistWeights(profile), ...(STAGES[ready(profile.stage) ? profile.stage : "leveling"].weights[slot]) });
 
 const DEFAULT_PROFILE = {
+  stage: "leveling",
   level: 66, str: 83, dex: 122, int: 58,
   fire: 59, cold: 24, lightning: 41, chaos: 10,
   numbersAt: Date.parse("2027-01-01"), // когда эти цифры сверены с игрой
   hotkey: "F4", wearKey: "F5", viewKey: "F7", brief: false,
 };
 
-module.exports = { GUIDE, WEIGHTS, weightsFor, DEFAULT_PROFILE };
+module.exports = { GUIDE, WEIGHTS, STAGES, ready, weightsFor, DEFAULT_PROFILE };

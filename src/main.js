@@ -8,7 +8,7 @@ const { mergeWorn, mark, unmark, swap, cleanMarks, active } = require("./wear");
 const { remember, clean, rank } = require("./seen");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
-const { DEFAULT_PROFILE } = require("./build");
+const { DEFAULT_PROFILE, STAGES, ready } = require("./build");
 
 const GAME = "Path of Exile 2";
 const SELF_TEST = process.argv.includes("--self-test");
@@ -38,6 +38,7 @@ function cleanProfile(raw) {
     if (used.includes(out[id])) out[id] = HOTKEYS.find((k) => !used.includes(k) && k !== DEFAULT_PROFILE.viewKey);
     used.push(out[id]);
   }
+  out.stage = ready(raw?.stage) ? raw.stage : DEFAULT_PROFILE.stage;
   out.brief = raw?.brief === true;
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
@@ -133,7 +134,7 @@ const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
 function character() {
   const p = current();
   return {
-    profile, now: p, hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
+    profile, now: p, stages: Object.keys(STAGES).filter(ready).map((id) => ({ id, name: STAGES[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, life: build.life, mana: build.mana, spirit: build.spirit, evade: build.evade },
     worn: inspect(worn(), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, worn(), !!build), latest,
@@ -187,7 +188,7 @@ function openSettings() {
 function show(result) {
   last = result;
   shownAt = screen.getCursorScreenPoint();
-  overlay.webContents.send("result", { ...result, viewKey: profile.viewKey, brief: profile.brief });
+  overlay.webContents.send("result", { ...result, viewKey: profile.viewKey, brief: profile.brief, stage: profile.stage === "leveling" ? "" : STAGES[profile.stage].name });
 }
 function hide() {
   shownAt = null;
@@ -261,7 +262,7 @@ function toggleView() {
   profile.brief = !profile.brief;
   store();
   pushCharacter();
-  overlay.webContents.send("result", { ...last, viewKey: profile.viewKey, brief: profile.brief });
+  overlay.webContents.send("result", { ...last, viewKey: profile.viewKey, brief: profile.brief, stage: profile.stage === "leveling" ? "" : STAGES[profile.stage].name });
 }
 function wearItem(item) {
   const result = judge(item, current(), worn());
@@ -310,7 +311,10 @@ ipcMain.handle("save", (_, raw) => {
   failed.clear();
   // Сохранил цифры, значит сверил их.
   const checked = raw && Object.keys(LIMITS).some((k) => k in raw) ? { numbersAt: Date.now() } : null;
+  const before = profile.stage;
   profile = cleanProfile({ ...profile, ...raw, ...checked });
+  // После кампании сопротивления падают, поэтому старые цифры просим сверить заново.
+  if (profile.stage !== before && !checked) profile.numbersAt = 0;
   const r = store();
   refreshBuild();
   pushCharacter();

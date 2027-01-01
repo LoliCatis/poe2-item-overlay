@@ -111,6 +111,11 @@ function draw(c) {
     b && (auto ? "" : `вещи из Path of Building от ${when}`), b?.setTitle && `комплект «${b.setTitle}»`,
     c.marked.length && `отмечено в игре: ${c.marked.length}`].filter(Boolean).join(", ");
   $("source").className = c.fresh.old ? "old" : "";
+  $("stages").replaceChildren(...(c.stages.length > 1 ? c.stages : []).map((s) => {
+    const b = button(s.name, () => save({ stage: s.id }));
+    b.setAttribute("aria-pressed", String(c.profile.stage === s.id));
+    return b;
+  }));
   $("toggle").hidden = !picked;
   $("toggle").textContent = settingsOpen ? "К вещам" : "Настройки";
 
