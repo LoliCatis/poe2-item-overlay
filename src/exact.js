@@ -190,7 +190,7 @@ function createExact({ spawn, log, changed }) {
     const last = await ask([find(plan, each)]);
     if (base !== from || job || roomWanted !== w || last.error || last.list[0].bad) return;
     // Свойства, которые выпадают только парой, по отдельности не меряли.
-    const worth = Object.fromEntries(adds.map((a, i) => [a.refs, each[i]]).filter(([refs, e]) => refs.length === 1 && !e.error).map(([refs, e]) => [refs[0], e]));
+    const worth = Object.fromEntries(adds.map((a, i) => [a.refs, each[i], a.at]).filter(([refs, e]) => refs.length === 1 && !e.error).map(([refs, e, at]) => [refs[0], { ...e, at }]));
     got.push({ place: plan.place, slot: plan.slot, worth, ...against(last.list[0], base) });
   }
   // Комплекты вещей. search: генератор из optimizer.js, он просит посчитать порцию и по ответам решает, что пробовать дальше.

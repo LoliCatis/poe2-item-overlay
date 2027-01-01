@@ -137,17 +137,24 @@ const ALWAYS = {
 };
 // Самое полезное на этом месте свойство получает 10, остальные по отношению к нему. STRONG: прибавка в процентах,
 // с которой свойство вообще может быть самым важным: иначе на бедном месте важной стала бы мелочь.
-const STRONG = 4, NOTHING = 0.3;
+// MUCH: с этой прибавки свойство важно само по себе. Иначе рядом с физическим уроном лука (+60%) и скорость атаки с её +15% выглядела бы мелочью.
+const STRONG = 4, MUCH = 15, NOTHING = 0.3;
+const worthGain = (e, focus = "even") => (e.damage || 0) * FOCUS[focus].damage + (e.life || 0) * FOCUS[focus].life;
 function worthWeights(list = {}, focus = "even") {
-  const gains = Object.entries(list).map(([ref, e]) => [ref, (e.damage || 0) * FOCUS[focus].damage + (e.life || 0) * FOCUS[focus].life]);
-  const top = Math.max(STRONG, ...gains.map((g) => g[1]));
-  return Object.fromEntries(gains.map(([ref, g]) => [ref, g < NOTHING ? 0 : Math.max(1, Math.round((g / top) * 100) / 10)]));
+  const gains = Object.entries(list).map(([ref, e]) => [ref, worthGain(e, focus)]);
+  const top = Math.min(MUCH, Math.max(STRONG, ...gains.map((g) => g[1])));
+  return Object.fromEntries(gains.map(([ref, g]) => [ref, g < NOTHING ? 0 : Math.max(1, Math.min(10, Math.round((g / top) * 100) / 10))]));
 }
 const larger = (...lists) => lists.reduce((all, list) => { for (const [k, v] of Object.entries(list)) all[k] = Math.max(all[k] ?? 0, v); return all; }, {});
 // Чего в ответе нет, пользу того без гайда никто не мерил, и это не то же, что «не нужно».
 function weightsFor(slot, profile) {
   if (ready(profile.target)) return { ...resistWeights(profile), ...GUIDES[profile.target].weights[slot] };
   return larger(ALWAYS[slot] || {}, worthWeights(profile.worth?.[slot], profile.focus), resistWeights(profile));
+}
+// Сколько процентов даёт именно это значение свойства. null: без гайда не меряли или судим по гайду.
+function realGain(slot, ref, value, profile) {
+  const e = !ready(profile.target) && profile.worth?.[slot]?.[ref];
+  return e && e.at > 0 ? (worthGain(e, profile.focus) * value) / e.at : null;
 }
 const measured = (profile, weights, ref) => ready(profile.target) || ref in weights;
 
@@ -186,4 +193,4 @@ const DEFAULT_PROFILE = {
   hotkey: "F4", wearKey: "F5", viewKey: "F7", brief: false,
 };
 
-module.exports = { FOCUS, COMFORT, WEIGHTS, STAGES, GUIDES, ready, weightsFor, worthWeights, measured, DEFAULT_PROFILE };
+module.exports = { FOCUS, COMFORT, WEIGHTS, STAGES, GUIDES, ready, weightsFor, worthWeights, realGain, measured, DEFAULT_PROFILE };

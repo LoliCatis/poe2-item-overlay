@@ -87,7 +87,7 @@ function penaltyOf(xml) {
 function parseBuild(xml) {
   // PoB пишет файл не за один раз: недописанный не трогаем.
   if (!/<PathOfBuilding2[\s>]/.test(xml) || !/<\/PathOfBuilding2>\s*$/.test(xml)) return null;
-  const build = tags(xml, "Build")[0] || {};
+  const build = tags(xml, "Build")[0] || {}, hash = (tags(xml, "Import")[0] || {}).lastCharacterHash || "";
   const stat = {};
   for (const s of tags(xml, "PlayerStat")) stat[s.stat] = parseFloat(s.value);
   const int = (k) => (Number.isFinite(stat[k]) ? Math.round(stat[k]) : null);
@@ -127,7 +127,9 @@ function parseBuild(xml) {
     // Штраф к стихиям, с которым PoB посчитал файл. Без записи это −60%, как после кампании.
     penalty: penaltyOf(xml),
     setTitle: sets.length > 1 ? set.title || `№ ${sets.indexOf(set) + 1}` : "",
-    imported: !!(tags(xml, "Import")[0] || {}).lastCharacterHash,
+    imported: !!hash,
+    // Кто это. Для импорта это отпечаток имени персонажа, он не зависит от имени и места файла.
+    who: hash ? `игрок:${hash}` : "",
     worn, unread,
   };
 }

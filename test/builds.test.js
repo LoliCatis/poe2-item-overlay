@@ -74,8 +74,24 @@ test("лишнюю здесь вещь оставляем другому бил�
   const go = (damage, kind, sure = true) => rank(remember([], ring("New", "+20 to maximum Life")), P, worn, { unread: [] }, () => ({ exact: true, missed: [], places: ["Ring 1", "Ring 2"].map((place) => ({ place, damage, life: 0, speed: 0, broken: [] })) }), () => [{ name: "Лёд", kind, damage: 8, life: 0, sure }])[0].advice;
   assert.deepEqual([go(-9, "better").label, go(-9, "better").why], ["На потом", "пригодится билду «Лёд»: урон +8%"]);
   assert.match(go(-9, "better", false).why, /^похоже, /);
+  assert.match(go(-60, "better").why, /^(Сейчас рискованно: .*В запас: )?пригодится/);
   assert.equal(go(-9, "trade").label, "Хуже надетой");
   assert.equal(go(9, "better").label, "Надень");
+});
+
+test("пустое место в другом билде не повод хранить вещь, а опасность из совета не исчезает", () => {
+  const worn = [{ ...ring("Old", "+50 to maximum Life"), place: "Ring 1" }, { ...ring("Old2", "+50 to maximum Life"), place: "Ring 2" }];
+  const go = (life, other) => rank(remember([], ring("New", "+20 to maximum Life")), P, worn, { unread: [] }, () => ({ exact: true, missed: [], places: ["Ring 1", "Ring 2"].map((place) => ({ place, damage: 20, life, speed: 0, broken: [] })) }), () => [{ name: "Лёд", kind: "better", damage: 8, life: 0, sure: true, ...other }])[0].advice;
+  assert.equal(go(-30, { free: true }).label, "Рискованно");
+  assert.deepEqual([go(-30).label, go(-30).why], ["На потом", "Сейчас рискованно: урон +20%, живучесть −30%. В запас: пригодится билду «Лёд»: урон +8%"]);
+});
+test("полезное свойство с малым значением не подписываем «Говно», а вес не тонет рядом с самым сильным", () => {
+  const LEVEL = "# to Level of all Projectile Skills", worth = { ring: { [COLD]: { damage: 62, life: 0, at: 30 }, [LEVEL]: { damage: 10, life: 0, at: 3 }, [LIGHT]: { damage: 15, life: 0, at: 20 } } };
+  const w = worthWeights(worth.ring);
+  assert.deepEqual([w[COLD], w[LIGHT], w[LEVEL]], [10, 10, 6.7]);
+  const grade = (n) => judge(ring("New", `+${n} to Level of all Projectile Skills`, `Adds ${n} to ${n} Lightning Damage to Attacks`), { ...P, worth }).stats.find((s) => s.ref === LIGHT).grade;
+  assert.equal(grade(4), "mid", "четверть хорошего значения даёт +3% урона");
+  assert.equal(grade(1), "trash");
 });
 
 const base = { CombinedDPS: 1000, TotalEHP: 1000 };
@@ -109,8 +125,12 @@ test("вторым движком примеряем вещь в каждом б
   await until(() => !others.state().busy);
   assert.deepEqual(others.of(one).map((o) => [o.id, o.kind, Math.round(o.damage)]), [["b1", "better", 10], ["b3", "worse", -10]]);
   assert.deepEqual(others.state().failed, ["b2"]);
-  await until(() => f.children.every((c) => c.dead));
+  // Окно зовёт update чаще, чем длится ожидание: закрыться это не мешает.
+  const often = setInterval(() => others.update(engine, list, [one]), 5);
+  await until(() => f.children.every((c) => c.dead)).finally(() => clearInterval(often));
   assert.equal(others.of(one).length, 2, "ответы остались");
+  others.update(engine, list.map((b) => ({ ...b, filled: ["Ring 2"] })), [one]);
+  assert.equal(others.of(one)[0].free, true);
   // Новая вещь поднимает движок снова, старую второй раз не считаем.
   const before = f.loads.length;
   others.update(engine, list, [one, two]);

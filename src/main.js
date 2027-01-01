@@ -73,30 +73,48 @@ function cleanProfile(raw) {
   out.bow = bow && typeof bow.name === "string" && [bow.phys, bow.ele, bow.aps].every(Number.isFinite) ? bow : null;
   return out;
 }
-function loadProfile() {
-  try { return cleanProfile(JSON.parse(fs.readFileSync(profilePath, "utf8"))); }
-  catch { return cleanProfile(null); }
+// Пишем рядом и подменяем целиком: выключат компьютер посреди записи, и останется прежний файл.
+function write(file, text) {
+  const next = `${file}.new`;
+  try { fs.writeFileSync(next, text); fs.renameSync(next, file); }
+  catch (e) { try { fs.rmSync(next, { force: true }); } catch { /* останется лишний файл, не страшно */ } if (e.code === "ENOENT") throw e; fs.writeFileSync(file, text); }
 }
+// Файл есть, но прочитать его не вышло: скоро мы запишем новый, поэтому испорченный откладываем рядом.
+const spoiled = [];
+function readOwn(file, good) {
+  let text;
+  try { text = fs.readFileSync(file, "utf8"); } catch { return null; }
+  try { const raw = JSON.parse(text); if (good(raw)) return raw; } catch { /* испорчен */ }
+  const copy = file.replace(/\.json$/, `-broken-${Date.now()}.json`);
+  try { fs.copyFileSync(file, copy); spoiled.push(path.basename(copy)); } catch (e) { console.error(e); }
+  return null;
+}
+const plainObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const loadProfile = () => cleanProfile(readOwn(profilePath, plainObject));
 
 let profile = loadProfile();
 // Отметки у каждого персонажа свои: иначе, открыв другого, мы надели бы на него чужие вещи.
-// Повторный импорт PoB может сохранить файл под почти тем же именем, это тот же персонаж.
-const whose = (file) => (file ? path.join(path.dirname(file), path.basename(file).replace(/\.xml$/i, "").trim()) : "");
-let owner = whose(profile.pobFile), allMarks = {};
-try {
-  const raw = JSON.parse(fs.readFileSync(marksPath, "utf8"));
-  // До 0.15.0 в файле лежали отметки одного персонажа, того, что выбран.
-  for (const [who, m] of Object.entries(raw?.of && typeof raw.of === "object" ? raw.of : { [owner]: raw })) allMarks[who] = cleanMarks(m);
-} catch { /* ещё ничего не отмечено */ }
+// Импортированного узнаём по отпечатку имени из файла: папку можно перенести, а файл назвать иначе. Собранного руками по имени файла.
+const fileName = (file) => file.split(/[\\/]/).pop().replace(/\.xml$/i, "").trim();
+const whose = (b) => b.who || `файл:${fileName(b.file)}`;
+let owner = "", allMarks = {}; // owner пуст, пока персонаж не прочитан
+{
+  const raw = readOwn(marksPath, plainObject);
+  // До 0.15.0 в файле лежали отметки одного персонажа: они достанутся первому, которого прочитаем.
+  for (const [who, m] of Object.entries(plainObject(raw?.of) ? raw.of : raw ? { "": raw } : {})) allMarks[who] = cleanMarks(m);
+}
 let marks = allMarks[owner] || {};
 function saveMarks() {
   allMarks[owner] = marks;
   saveText("worn.json", JSON.stringify({ of: Object.fromEntries(Object.entries(allMarks).filter(([, m]) => Object.keys(m).length)) }));
 }
 // Персонаж сменился: его отметки откладываем и берём отметки нового. Отмеченное до первого файла переходит к нему.
-function changeOwner(file) {
-  const next = whose(file);
+function changeOwner(b) {
+  const next = whose(b);
   if (next === owner) return;
+  // В 0.15.0 отметки лежали под полным путём к файлу.
+  const old = allMarks[next] ? null : Object.keys(allMarks).find((k) => /[\\/]/.test(k) && fileName(k) === fileName(b.file));
+  if (old) { allMarks[next] = allMarks[old]; delete allMarks[old]; }
   const early = owner === "" && !allMarks[next] ? marks : null;
   allMarks[owner] = early ? {} : marks;
   owner = next;
@@ -105,10 +123,10 @@ function changeOwner(file) {
   saveMarks();
 }
 let seen = [], latest = null;
-try { seen = clean(JSON.parse(fs.readFileSync(seenPath, "utf8"))); } catch { /* ещё ничего не смотрели */ }
+seen = clean(readOwn(seenPath, Array.isArray));
 function setSeen(next) {
   seen = next;
-  try { fs.writeFileSync(seenPath, JSON.stringify(seen)); } catch (e) { console.error(e); }
+  try { write(seenPath, JSON.stringify(seen)); } catch (e) { console.error(e); }
   pushCharacter();
 }
 let overlay, settings, tray;
@@ -149,7 +167,7 @@ function refreshBuild() {
     build = next.build; emptyBuild = next.empty; foreignBuild = next.foreign;
     // Закрепляем найденного персонажа, чтобы новый файл его не подменил.
     if (build && !chosen) { profile.pobFile = build.file; store(); }
-    if (build) changeOwner(build.file);
+    if (build) changeOwner(build);
   }
   // Без персонажа и так работают вписанные цифры. Когда он появится, возьмём его данные.
   if (!build && profile.manual) { profile.manual = false; store(); }
@@ -234,7 +252,7 @@ function targets(found) {
   const broke = others.state().failed;
   const line = (id, more) => {
     const s = builder.prefsOf(profile, id), names = (list, from) => from.filter((x) => list.includes(x.id)).map((x) => x.name.toLowerCase());
-    return { id, name: builder.title(profile, id), on: id === profile.target, focus: FOCUS[s.focus].name, keep: names(s.keep, COMFORT), skill: gem(s.skill), fits: found.filter((x) => x.others?.some((o) => o.id === id && o.kind === "better")).map((x) => x.id), ...more };
+    return { id, name: builder.title(profile, id), on: id === profile.target, focus: FOCUS[s.focus].name, keep: names(s.keep, COMFORT), skill: gem(s.skill), fits: found.filter((x) => x.others?.some((o) => o.id === id && o.kind === "better" && !o.free)).map((x) => x.id), ...more };
   };
   return [line("me", { kind: "me" }), ...Object.entries(GUIDES).map(([id, g]) => line(id, { kind: "guide", author: g.author, bare: !g.weights })),
     ...profile.own.map((b) => line(b.id, { kind: "own", file: b.file, fileName: b.file && path.basename(b.file), missing: !!b.file && !stamp(b.file), failed: broke.includes(b.id) }))];
@@ -247,7 +265,7 @@ function character() {
   return {
     guide: guide(), charm: charmHint(worn(), p), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: setsShown(), holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
-    fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
+    spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
@@ -284,9 +302,14 @@ const others = builder.createOthers(createExact({
 }));
 function updateOthers() {
   // Билд без файла или тот же персонаж: сравнивать не с чем, там только свои настройки.
-  const list = profile.own.filter((b) => b.file && b.file !== build?.file).map((b) => ({ ...b, ...builder.prefsOf(profile, b.id), time: stamp(b.file), penalty: STAGES[profile.stage].penalty, read: () => fs.readFileSync(b.file, "utf8") })).filter((b) => b.time);
+  const list = profile.own.filter((b) => b.file && b.file !== build?.file).map((b) => ({ ...b, ...builder.prefsOf(profile, b.id), time: stamp(b.file), filled: filledOf(b.file), penalty: STAGES[profile.stage].penalty, read: () => fs.readFileSync(b.file, "utf8") })).filter((b) => b.time);
   // Сначала персонаж: пока он считается, второй движок не запускаем.
   others.update(exact.settled() ? engine : null, list, seen.map((s) => s.item).filter((i) => !isFlask(i.slot)));
+}
+// Где в билде лежит вещь: сравнивать с пустым местом нечего.
+function filledOf(file) {
+  const b = readBuild({ file, time: stamp(file), name: path.basename(file).replace(/\.xml$/i, "") });
+  return b && [...b.worn.map((w) => w.place), ...b.unread];
 }
 let engine = null, engineAt = 0;
 // Умение: выбранное игроком или из гайда. Если движок и сам выбрал то же, заново не загружаем: это пять секунд «Считаю…».
@@ -347,7 +370,7 @@ function unwear(place) {
   setMarks(r.marks, (!build || profile.manual) && r.old ? swap(gear(profile), r.item, r.old) : null);
 }
 function store() {
-  try { fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2)); return { ok: true }; }
+  try { write(profilePath, JSON.stringify(profile, null, 2)); return { ok: true }; }
   catch (e) { return { ok: false, error: e.code || "ошибка записи" }; }
 }
 
@@ -419,7 +442,7 @@ const onKey = (use, key) => async () => {
 };
 const gameActive = () => win.activeTitle() === GAME;
 function saveText(name, text) {
-  try { fs.writeFileSync(path.join(home, name), text); } catch (e) { console.error(e); }
+  try { (name.endsWith(".json") ? write : fs.writeFileSync)(path.join(home, name), text); } catch (e) { console.error(e); }
 }
 // Журнал нажатий без содержимого буфера, хранит последние 200 строк.
 const history = [];
@@ -664,5 +687,6 @@ else {
     refreshBuild();
     openSettings();
     watch();
+    if (spoiled.length) journal({ spoiled });
   });
 }

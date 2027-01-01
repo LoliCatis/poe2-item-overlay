@@ -172,10 +172,29 @@ test("у другого персонажа свои отметки, у преж�
   const mine = ipc.character().marked, main = ipc.character().build.file, other = path.join(root, "Builds", "Other.xml");
   assert.ok(mine.length);
   fs.copyFileSync(main, other);
+  fs.writeFileSync(other, fs.readFileSync(other, "utf8").replace("<Import ", '<Import lastCharacterHash="abc" '));
   ipc.save({ pobFile: other });
   assert.deepEqual([ipc.character().build.name, ipc.character().marked], ["Other", []]);
   ipc.save({ pobFile: main });
   assert.deepEqual(ipc.character().marked, mine);
   const file = JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8"));
-  assert.deepEqual(Object.keys(file.of).map((k) => path.basename(k)), ["Sample"]);
+  assert.deepEqual(Object.keys(file.of), ["файл:Sample"]);
+});
+test("отметки идут за персонажем, когда папку перенесли или импорт назвали иначе", async () => {
+  const main = ipc.character().build.file, mine = ipc.character().marked, moved = path.join(root, "Builds", "sub", "Sample.xml");
+  fs.mkdirSync(path.dirname(moved));
+  fs.copyFileSync(main, moved);
+  ipc.save({ pobFile: moved });
+  assert.deepEqual([ipc.character().build.file, ipc.character().marked], [moved, mine]);
+  // Импортированный персонаж: имя файла любое, отпечаток тот же.
+  const a = path.join(root, "Builds", "Other.xml"), b = path.join(root, "Builds", "Новый импорт.xml");
+  ipc.save({ pobFile: a });
+  await press("F5", ring("Mine", 90));
+  const his = ipc.character().marked;
+  assert.ok(his.length);
+  fs.copyFileSync(a, b);
+  ipc.save({ pobFile: b });
+  assert.deepEqual([ipc.character().build.name, ipc.character().marked], ["Новый импорт", his]);
+  ipc.save({ pobFile: main });
+  assert.deepEqual(ipc.character().marked, mine);
 });

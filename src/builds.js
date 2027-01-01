@@ -61,20 +61,23 @@ function createOthers(exact, { idle = IDLE } = {}) {
       if (s.problem) failed.set(now.key, s.problem);
     }
     const next = engine && ((now && list.includes(now) && left(now) && now) || list.find(left));
-    clearTimeout(timer);
     if (!next) {
-      if (!now) return;
-      timer = setTimeout(() => { now = null; exact.stop(); exact.update(null); }, list.length ? idle : 0);
+      // Отсчёт идёт от последнего дела: окно зовёт сюда каждые три секунды и продлевать его не должно.
+      if (!now || (timer && list.length)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; now = null; exact.stop(); exact.update(null); }, list.length ? idle : 0);
       timer.unref?.();
       return;
     }
+    clearTimeout(timer);
+    timer = null;
     // После поломки прежний процесс уже закрыт: следующий билд начинаем с чистого листа.
     if (now && failed.has(now.key)) exact.update(null);
     now = next;
     exact.update(engine, { file: next.file, time: next.time, penalty: next.penalty, worn: {}, skills: next.skill ? [next.skill] : [], read: next.read }, items);
   }
   return {
-    // builds: { id, name, file, time, penalty, skill, focus, min, read }
+    // builds: { id, name, file, time, penalty, skill, focus, min, read, filled }. filled: места, где в билде лежит вещь.
     update(where, builds, all) {
       engine = where;
       items = all;
@@ -89,9 +92,11 @@ function createOthers(exact, { idle = IDLE } = {}) {
     of: (item) => list.map((b) => {
       const r = done.get(b.key)?.get(item);
       if (!r || r.error || !r.places?.length) return null;
-      const all = r.places.map((e) => ({ e, ...weighBoth(e, b.focus, b.min) })).sort((x, y) => RANK.indexOf(x.kind) - RANK.indexOf(y.kind) || gain(y.e, b.focus) - gain(x.e, b.focus));
+      // На пустом месте лучше станет от любой вещи, это не повод её хранить. Сравниваем с надетым, если есть с чем.
+      const taken = b.filled ? r.places.filter((e) => b.filled.includes(e.place)) : r.places;
+      const all = (taken.length ? taken : r.places).map((e) => ({ e, ...weighBoth(e, b.focus, b.min) })).sort((x, y) => RANK.indexOf(x.kind) - RANK.indexOf(y.kind) || gain(y.e, b.focus) - gain(x.e, b.focus));
       const { e, kind } = all[0];
-      return { id: b.id, name: b.name, kind, damage: e.damage, life: e.life, broken: e.broken, sure: r.exact && !r.missed.length };
+      return { id: b.id, name: b.name, kind, free: !taken.length, damage: e.damage, life: e.life, broken: e.broken, sure: r.exact && !r.missed.length };
     }).filter(Boolean),
     state: () => ({ busy: !!engine && list.some(left), failed: list.filter((b) => failed.has(b.key)).map((b) => b.id) }),
   };

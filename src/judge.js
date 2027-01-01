@@ -1,6 +1,6 @@
 "use strict";
 const TIERS = require("./data/tiers.json");
-const { weightsFor, measured, COMFORT } = require("./build");
+const { weightsFor, measured, realGain, COMFORT } = require("./build");
 const { russian, jewelBase } = require("./item");
 const { isFlask, judgeFlask } = require("./flasks");
 
@@ -29,6 +29,8 @@ function best(table, ref, level) {
   return { value: Math.max(...from.map((t) => Math.max(...t[1][index]))), type: group.type };
 }
 
+// Выпало слабо, но урон или живучесть прибавляет заметно: говном это не назовём.
+const atLeast = (grade, gain) => GRADES[Math.max(GRADES.indexOf(grade), gain >= 6 ? 2 : gain >= 2 ? 1 : 0)];
 function gradeStat(weight, quality) {
   if (!weight || quality <= 0) return "trash";
   const raw = quality >= 0.8 ? 3 : quality >= 0.55 ? 2 : quality >= 0.35 ? 1 : 0;
@@ -90,7 +92,7 @@ function rate(item, sums, profile) {
     const quality = top ? Math.min(1, s.value / top.value) : s.value > 0 ? 0.6 : 0;
     points += weight * Math.max(0, quality);
     const blind = !measured(profile, weights, s.ref);
-    return { s, weight, top, quality, blind, grade: blind ? "unknown" : gradeStat(weight, quality) };
+    return { s, weight, top, quality, blind, grade: blind ? "unknown" : atLeast(gradeStat(weight, quality), realGain(item.slot, s.ref, s.value, profile)) };
   });
   const pick = (type) => Object.keys(table)
     .filter((k) => !k.includes(" + ") && table[k].type === type)

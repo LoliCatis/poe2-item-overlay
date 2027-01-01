@@ -15,8 +15,9 @@ function roomPlan(worn, profile) {
     for (const [key, group] of Object.entries(TIERS.slots[slotKey(w)] || {})) {
       const refs = key.split(" + "), open = group.tiers.filter((t) => t[0] <= profile.level), tier = open[Math.max(0, open.length - 2)];
       if (!tier) continue;
-      adds[group.type].push({ refs, mods: refs.map((ref, i) => {
-        const v = Math.round((tier[1][i][0] + tier[1][i][1]) / 2), count = (ref.match(/#/g) || []).length;
+      const middle = (i) => Math.round((tier[1][i][0] + tier[1][i][1]) / 2);
+      adds[group.type].push({ refs, at: middle(0), mods: refs.map((ref, i) => {
+        const v = middle(i), count = (ref.match(/#/g) || []).length;
         return lines({ ref, value: v, values: Array(count).fill(v) });
       }) });
     }
@@ -37,7 +38,7 @@ function worthOf(room) {
   const out = {};
   for (const { slot, worth } of room) for (const [ref, e] of Object.entries(worth || {})) {
     const at = (out[slot] ||= {}), had = at[ref];
-    at[ref] = had ? { damage: Math.max(had.damage, e.damage), life: Math.max(had.life, e.life) } : e;
+    at[ref] = had ? { ...e, damage: Math.max(had.damage, e.damage), life: Math.max(had.life, e.life) } : e;
   }
   return out;
 }

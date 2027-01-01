@@ -345,7 +345,7 @@ function othersOf(x) {
   if (!x.others?.length) return null;
   const word = { better: "лучше, чем там", trade: "на выбор", same: "как там", worse: "хуже, чем там", breaks: "не надеть" };
   return el("div", "block others", null, el("h3", "", "Для других билдов"), el("table", "change fit", null, ...x.others.map((o) => el("tr", "", null, el("th", "", o.name),
-    el("td", trend(o.damage), `урон ${percent(o.damage)}`), el("td", trend(o.life), `живучесть ${percent(o.life)}`), el("td", o.kind === "better" ? "up" : o.kind === "trade" ? "" : "down", word[o.kind] + (o.sure ? "" : ", неточно"))))));
+    el("td", trend(o.damage), `урон ${percent(o.damage)}`), el("td", trend(o.life), `живучесть ${percent(o.life)}`), el("td", o.free ? "" : o.kind === "better" ? "up" : o.kind === "trade" ? "" : "down", (o.free ? "там пусто" : word[o.kind]) + (o.sure ? "" : ", неточно"))))));
 }
 
 // --- Настройки ---
@@ -412,6 +412,7 @@ function draw(c) {
   $("name").textContent = b ? b.name : "Мой персонаж";
   $("from").textContent = [[auto && (ASCENDANCY[b.className] || b.className), `${c.now.level} уровень`].filter(Boolean).join(", "), c.fresh.text, b?.setTitle && `Комплект «${b.setTitle}»`, c.marked.length && `Отмечено в игре:\u00a0${c.marked.length}`].filter(Boolean).join(". ");
   $("from").className = c.fresh.old ? "warn" : "";
+  if (c.spoiled?.length && !$("state").textContent) $("state").textContent = `Файл с данными был повреждён, начал новый. Старый сохранил рядом: ${c.spoiled.join(", ")}`;
   $("target").replaceChildren(...[["Мой персонаж", "me"], ["Гайды", "guide"], ["Свои билды", "own"]].map(([label, kind]) => {
     const list = c.targets.filter((t) => t.kind === kind).map((t) => new Option(t.name, t.id));
     if (kind === "me") return list[0];

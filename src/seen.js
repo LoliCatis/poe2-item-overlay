@@ -120,9 +120,11 @@ const ORDER = { better: 0, same: 2, worse: 3 };
 
 // Вещь, которая тебе не нужна, может быть лучше той, что лежит в другом твоём билде. Тогда её не выбрасываем.
 const SPARE = new Set(["Не нужна", "Не нужен", "Норм", "Похоже, хуже", "Вероятно хуже", "Хуже надетой", "Не надевай", "Рискованно", "Не вставляй"]);
-function keepFor(advice, others) {
-  const fit = SPARE.has(advice) && others.find((o) => o.kind === "better");
-  return fit ? ["На потом", `${fit.sure ? "" : "похоже, "}пригодится билду «${fit.name}»: ${say({ damage: fit.damage || 0, life: fit.life || 0 }) || "там место свободно"}`] : null;
+// Опасность для самого персонажа при этом не прячем.
+const DANGER = { "Не надевай": "Сейчас не надевай", "Рискованно": "Сейчас рискованно", "Не вставляй": "Сейчас не вставляй" };
+function keepFor(advice, why, others) {
+  const fit = SPARE.has(advice) && others.find((o) => o.kind === "better" && !o.free);
+  return fit ? ["На потом", `${DANGER[advice] ? `${DANGER[advice]}: ${why}. В запас: ` : ""}${fit.sure ? "" : "похоже, "}пригодится билду «${fit.name}»: ${say({ damage: fit.damage || 0, life: fit.life || 0 }) || "там она лучше"}`] : null;
 }
 
 // full: известно всё надетое. unread: места, где вещь есть, но разобрать её не вышло. Без билда пустой слот значит только «ещё не отмечено».
@@ -151,7 +153,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
       const last = seal([advice, why], { view: x.r.compare, old: known.game(x.r.compare?.place), sure: x.r.sure, profile });
       [advice, why] = last.advice;
       const others = othersOf(x.item);
-      [advice, why] = keepFor(advice, others) || [advice, why];
+      [advice, why] = keepFor(advice, why, others) || [advice, why];
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Спорная замена", "Недостаточно данных"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
       return { ...x.r, sure: last.sure, others, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
