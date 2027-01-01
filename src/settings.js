@@ -76,6 +76,7 @@ function drawItem(c) {
 
   const extra = [];
   if (!cand && w && w === c.worn[0] && w.score != null && c.worn.length > 2) extra.push(el("span", "first", "Слабее всего, меняй в первую очередь"));
+  if (open.compare?.exact) extra.push(exactLine(open.compare.exact));
   const parts = [];
   if (seen.length) {
     const title = el("div", "title", null, el("h2", "", PLACES[slot]));
@@ -108,6 +109,7 @@ function draw(c) {
   $("source").textContent = [
     c.fresh.text,
     b && (auto ? "" : `вещи из Path of Building от ${when}`), b?.setTitle && `комплект «${b.setTitle}»`,
+    auto && (c.exact.on ? `урон считает Path of Building, ${c.exact.skill || "основное умение"}` : c.exact.busy ? "запускаю точный расчёт…" : c.exact.problem && "точный расчёт не запустился, работает быстрая оценка"),
     c.noGuide && "важность статов пока как на прокачке",
     c.marked.length && `отмечено в игре: ${c.marked.length}`].filter(Boolean).join(", ");
   $("source").className = c.fresh.old ? "old" : "";
@@ -127,7 +129,7 @@ function draw(c) {
     return el("div", key, null, el("div", "orb", null, fill, icon(key)), el("b", "", `${v}%`), el("small", "", v < 75 ? `${name}, ещё ${75 - v}` : `${name}, хватает`));
   }));
   const nums = [["Сила", c.now.str], ["Ловкость", c.now.dex], ["Интеллект", c.now.int]];
-  if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit]);
+  if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit], ["Уклонение", c.evade == null ? null : `${Math.round(c.evade)}%`]);
   $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", v))));
 
   $("settings").hidden = !settingsOpen;

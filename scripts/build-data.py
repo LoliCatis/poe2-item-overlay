@@ -1,4 +1,4 @@
-"""Собирает src/data/{tiers,lines,bases}.json.
+"""Собирает src/data/{tiers,lines,bases,names}.json.
 
 Источники:
   mods.json  https://github.com/repoe-fork/poe2 (data/mods.json)
@@ -57,6 +57,13 @@ for lang in ("en", "ru"):
         if slot and r.get("namespace") == "ITEM":
             bases[r["name"]] = slot
 
+# Английские имена основ и уникальных вещей: Path of Building понимает только их.
+names = {}
+for r in rows("ru", "items.ndjson"):
+    slot = CATEGORY.get((r.get("craftable") or {}).get("category"))
+    if "name" in r and ((slot and r.get("namespace") == "ITEM") or r.get("namespace") == "UNIQUE"):
+        names[r["name"]] = r["refName"]
+
 NUM = r"\(?-?\d+(?:\.\d+)?(?:-+\d+(?:\.\d+)?)?\)?"
 
 
@@ -107,7 +114,7 @@ for table in tiers.values():
     for group in table.values():
         group["tiers"].sort(key=lambda t: (t[0], t[1]))
 
-for name, data in {"tiers": {"version": version, "slots": tiers}, "lines": lines, "bases": bases}.items():
+for name, data in {"tiers": {"version": version, "slots": tiers}, "lines": lines, "bases": bases, "names": names}.items():
     (out / f"{name}.json").write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
 print({k: len(v) for k, v in tiers.items()})

@@ -1,0 +1,41 @@
+"use strict";
+// Переводит разобранную вещь на английский в том виде, который понимает Path of Building.
+const LINES = require("./data/lines.json");
+const NAMES = require("./data/names.json");
+const LONGEST = Object.keys(NAMES).sort((a, b) => b.length - a.length);
+
+// Английские строки стата: прямые и с обратным знаком («increased» и «reduced»).
+const EN = new Map();
+for (const [text, [ref, sign]] of Object.entries(LINES.en)) {
+  const e = EN.get(ref) || { plus: [], minus: [] };
+  (sign ? e.minus : e.plus).push(text);
+  EN.set(ref, e);
+}
+const QUALITY = new Set(["bow", "body_armour", "helmet", "gloves", "boots"]);
+const RARITY = { normal: "Normal", magic: "Magic", rare: "Rare", unique: "Unique" };
+
+function lines(mod) {
+  const values = mod.values || [mod.value];
+  const turned = values.length > 0 && values[0] !== 0 && Math.sign(mod.value) !== Math.sign(values[0]);
+  const e = EN.get(mod.ref) || { plus: [], minus: [] };
+  const list = turned ? e.minus : [mod.ref, ...e.plus.filter((t) => t !== mod.ref.toLowerCase())];
+  // «…found in Map» относится к картам, на вещи та же строка короче.
+  list.sort((a, b) => / in map$/i.test(a) - / in map$/i.test(b));
+  return [...new Set(list.map((t) => {
+    let i = 0;
+    return t.replace(/([+-]?)#/g, (_, sign) => `${!sign && i === 0 && /^#%? to /.test(t) && values[0] > 0 ? "+" : sign}${values[i++] ?? 0}`);
+  }))];
+}
+const english = (name) => NAMES[name] || (/[а-я]/i.test(name) ? NAMES[LONGEST.find((n) => name.includes(n))] : name) || null;
+
+// null: основу или свойство перевести не смогли, точный расчёт по такой вещи был бы враньём.
+function toEnglish(item) {
+  const base = english(item.base || item.name);
+  if (!base || !RARITY[item.rarity]) return null;
+  const named = item.rarity === "rare" || item.rarity === "unique";
+  const head = [`Rarity: ${RARITY[item.rarity]}`, ...(named ? [english(item.name) || "Item"] : []), base, "--------"];
+  head.push(`Item Level: ${item.props.ilvl || 1}`, "--------");
+  return { head, mods: item.mods.map(lines), missed: [...item.unknown], ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
+}
+
+module.exports = { toEnglish };

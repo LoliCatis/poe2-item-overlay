@@ -28,6 +28,7 @@ const PROPS = {
   "Cold Damage": "ele", "Урон от холода": "ele",
   "Fire Damage": "ele", "Урон от огня": "ele",
   "Attacks per Second": "aps", "Атак в секунду": "aps",
+  "Quality": "quality", "Качество": "quality",
   "Item Level": "ilvl", "Уровень предмета": "ilvl",
 };
 const MARK = /\s*\((implicit|rune|added rune|enchant|crafted|fractured|desecrated)\)$/;

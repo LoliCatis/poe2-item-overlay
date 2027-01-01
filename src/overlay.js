@@ -1,10 +1,16 @@
 "use strict";
 const card = document.getElementById("card");
 
+function source(r) {
+  if (r.compare?.exact) return `Расчёт Path of Building, ${r.exact.skill || "основное умение"}`;
+  if (r.exact?.busy) return "Считаю урон…";
+  return r.exactNote || "Быстрая оценка, не расчёт урона";
+}
 function compareBlock(c = {}) {
   const box = el("div", `cmp ${c.verdict || ""}`);
   if (c.other) box.append(el("div", "which", `Вместо «${c.name}»`));
-  if (c.text && !(c.other && c.text.startsWith("Надето"))) box.append(el("b", "", c.text));
+  if (c.exact) box.append(exactLine(c.exact));
+  else if (c.text && !(c.other && c.text.startsWith("Надето"))) box.append(el("b", "", c.text));
   if (c.resists?.length) {
     box.append(el("div", "change", null, ...c.resists.map((x) => el("span", `${x.key} ${x.to > x.from ? "up" : "down"}`, null,
       icon(x.key), el("s", "", `${x.from}%`), "→", el("strong", "", `${x.to}%`)))));
@@ -15,7 +21,7 @@ function compareBlock(c = {}) {
 function foot(r, brief) {
   const key = (k, text) => (k ? [el("span", "key", null, el("kbd", "", k), text)] : []);
   return el("div", "ask", null, ...key(r.wearKey, "уже на мне"), ...(r.worn ? [] : key(r.viewKey, brief ? "подробнее" : "короче")),
-    ...(brief ? [] : [el("small", "", "Быстрая оценка, не расчёт урона")]),
+    ...(brief && !r.exact?.busy ? [] : [el("small", "", source(r))]),
     ...(r.stage ? [el("small", "", `Билд: ${r.stage.toLowerCase()}`)] : []),
     ...(r.fresh ? [el("small", r.fresh.old ? "old" : "", r.fresh.text)] : []));
 }

@@ -1,11 +1,13 @@
 "use strict";
-const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, dialog, ipcMain, nativeImage, screen } = require("electron");
+const { app, BrowserWindow, utilityProcess, Tray, Menu, clipboard, globalShortcut, dialog, ipcMain, nativeImage, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const { parseItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
 const { mergeWorn, mark, unmark, swap, cleanMarks, active } = require("./wear");
 const { remember, clean, rank } = require("./seen");
+const { createExact, findEngine } = require("./exact");
+const { toEnglish } = require("./english");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
 const { DEFAULT_PROFILE, STAGES, ready } = require("./build");
@@ -142,10 +144,43 @@ function character() {
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), noGuide: !ready(profile.stage), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, life: build.life, mana: build.mana, spirit: build.spirit },
-    worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, worn(), !!build), latest,
+    worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: rank(seen, p, named(worn()), !!build, exact.get), latest,
+    exact: (({ ready: on, busy, skill, problem }) => ({ on, busy, skill, problem }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null,
   };
 }
-const pushCharacter = () => { if (settings) settings.webContents.send("character", character()); };
+const pushCharacter = () => {
+  updateExact();
+  if (settings) settings.webContents.send("character", character());
+};
+
+// --- Точный расчёт движком Path of Building ---
+const exact = createExact({
+  spawn: () => utilityProcess.fork(path.join(__dirname, "engine-worker.js"), [], { serviceName: "Расчёт билда" }),
+  log: (entry) => journal(entry),
+  changed: (item) => {
+    if (settings) settings.webContents.send("character", character());
+    // Карточка ещё на экране: дописываем в неё точные числа.
+    if (shownAt && last?.source && (!item || item === last.source)) draw(last.source);
+  },
+});
+let engine = null, engineAt = 0;
+function updateExact() {
+  if (!build || profile.manual) return exact.update(null);
+  // Ищем PoB не чаще раза в минуту: его могли поставить, пока окно открыто.
+  if (!engine && Date.now() - engineAt > 60e3) { engineAt = Date.now(); engine = findEngine(engineFolders()); }
+  const { file, time } = build, put = {};
+  for (const [place, m] of active(marks, build.worn)) {
+    put[place] = toEnglish(m.item);
+    if (!put[place]) return exact.update(null);
+  }
+  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item));
+}
+function engineFolders() {
+  if (process.env.POB_ENGINE) return [process.env.POB_ENGINE];
+  const inside = (dir) => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)); } catch { return []; } };
+  return [...inside(path.join(home, "..")), ...inside(app.getPath("appData")).filter((d) => /Path of Building/i.test(d)),
+    ...[process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean).flatMap(inside).filter((d) => /Path of Building/i.test(d))];
+}
 function setMarks(next, numbers) {
   marks = next;
   if (numbers) { profile = cleanProfile({ ...profile, ...numbers }); store(); }
@@ -190,9 +225,9 @@ function openSettings() {
   settings.on("closed", () => { settings = null; });
 }
 
-function show(result) {
+function show(result, at) {
   last = result;
-  shownAt = screen.getCursorScreenPoint();
+  shownAt = at || screen.getCursorScreenPoint();
   overlay.webContents.send("result", { ...result, viewKey: profile.viewKey, brief: profile.brief, stage: profile.stage === "leveling" ? "" : STAGES[profile.stage].name });
 }
 function hide() {
@@ -256,11 +291,19 @@ function judgeItem(item) {
   if (!result.error) {
     const next = remember(seen, item);
     const id = next[next.length - 1].id;
-    result.advice = rank(next, current(), worn(), !!build).find((x) => x.id === id)?.advice;
-    if (result.advice) latest = id;
+    if (rank([next[next.length - 1]], current(), worn()).length) latest = id;
     setSeen(next); // надетую тоже помним: по ней узнаём русское имя
   }
-  show(result.compare?.text === "Это сейчас на тебе" || result.error ? result : { ...result, wearKey: profile.wearKey, fresh: freshness() });
+  if (result.error) return show(result);
+  shownAt = screen.getCursorScreenPoint();
+  draw(item);
+}
+// Карточка вещи из списка просмотренных. Когда готов точный расчёт, рисуем её ещё раз.
+function draw(item) {
+  const found = rank(seen, current(), named(worn()), !!build, exact.get).find((x) => seen.find((s) => s.id === x.id)?.item === item);
+  const { ready: on, busy, skill } = exact.state();
+  const result = found ? { ...found, wearKey: profile.wearKey, fresh: freshness(), exact: { on, busy: busy || (on && !exact.get(item)), skill } } : judge(item, current(), named(worn()));
+  show({ ...result, source: item }, shownAt);
 }
 // Меняет вид уже показанной карточки. Игру и буфер не трогает.
 function toggleView() {
@@ -340,12 +383,21 @@ ipcMain.handle("folder", async () => {
 });
 
 async function selfTest() {
-  const { chestRu } = require("./sample");
+  const { chestRu, bowEn } = require("./sample");
   // С настоящим файлом PoB проверяем весь путь: поиск, чтение, сравнение.
   const sample = process.env.SELF_TEST_POB;
   if (sample) { profile = cleanProfile({ pobFolder: path.dirname(sample), pobFile: sample }); refreshBuild(); }
   const result = judge(parseItem(chestRu), current(), worn());
   if (sample && result.compare?.verdict !== "better") throw new Error("Сравнение с PoB не сработало");
+  // Настоящий движок Path of Building: запуск, персонаж и замена лука.
+  if (process.env.POB_ENGINE) {
+    const item = parseItem(bowEn), from = Date.now();
+    setSeen([{ id: 1, time: from, item }]);
+    while (!exact.get(item) && !exact.state().problem && Date.now() - from < 90e3) await sleep(50);
+    const r = exact.get(item);
+    console.log("ENGINE", JSON.stringify({ ms: Date.now() - from, state: exact.state(), r }));
+    if (!r?.exact || r.missed.length || !(r.places[0].damage > 0)) throw new Error("Точный расчёт не сработал");
+  }
   if (win) {
     win.activeTitle();
     // Настоящий буфер Windows: пишем вещь с задержкой, как игра, и читаем тем же кодом.

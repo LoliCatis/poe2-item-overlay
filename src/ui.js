@@ -66,3 +66,11 @@ function statStrip(stats) {
     return i;
   }));
 }
+// Итог замены по расчёту Path of Building: два крупных числа.
+function exactLine(e) {
+  const part = (name, n) => {
+    const v = Math.round(n || 0);
+    return el("span", v > 0 ? "up" : v < 0 ? "down" : "", name, el("strong", "", v ? `${v > 0 ? "+" : "−"}${Math.abs(v)}%` : "так же"));
+  };
+  return el("div", "exact", null, part("Урон", e.damage), part("Живучесть", e.life), ...(e.speed ? [part("Бег", e.speed)] : []));
+}
