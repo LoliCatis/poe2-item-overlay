@@ -157,7 +157,8 @@ const missedOn = (unknown) => Object.fromEntries(Object.entries(unknown || {}).f
 const RETRY = 3000;
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
-function createExact({ spawn, log, changed }) {
+// first: вещь и место, на которые сейчас смотрят, их считаем раньше остальных.
+function createExact({ spawn, log, changed, first = () => ({}) }) {
   let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false;
   let again = null;
   function forget() {
@@ -309,7 +310,8 @@ function createExact({ spawn, log, changed }) {
           changed();
           continue;
         }
-        const item = items.findLast((s) => !results.has(s));
+        const left = items.filter((s) => !results.has(s)), eye = first();
+        const item = left.find((s) => s === eye.item) || left.findLast((s) => s.slot === eye.slot) || left.at(-1);
         if (!item) { await (wanted ? nextUpgrade() : roomWanted ? nextRoom() : setsWanted ? nextSets() : gemsWanted ? nextGems() : nextTalents()); continue; }
         const source = toEnglish(item), now = results;
         const r = source ? await c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000) : { error: "не знаю английского имени основы" };

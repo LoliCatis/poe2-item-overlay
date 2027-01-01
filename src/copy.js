@@ -2,11 +2,12 @@
 // Одно нажатие игрока: одно Ctrl+C и ожидание, пока игра допишет вещь в буфер.
 const { isItem, looksLikeItem } = require("./item");
 
-const LIMIT = 1000, STEP = 20, SETTLE = 80;
+const LIMIT = 1000, STEP = 20, SETTLE = 40;
 
 // Правила игры: «Reading from the screen or clipboard may only be performed once per manual key press».
 // Номер буфера растёт уже при очистке, до записи текста. Поэтому сначала, не заглядывая внутрь,
-// ждём, пока номер перестанет меняться и в буфере появится текст, и читаем его один раз.
+// ждём, пока номер перестанет меняться и в буфере появится текст, и читаем его один раз. Пауза SETTLE отсчитывается
+// от последней перемены номера, а пока в буфере нет текста, не читаем, поэтому короткой хватает.
 // Не вышло, значит просим нажать ещё раз: сами чтение не повторяем.
 async function copyItem({ active, press, stamp, hasText, read, sleep }) {
   const log = { changes: 0, reads: 0, length: 0, header: false, ms: 0 };

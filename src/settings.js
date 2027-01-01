@@ -39,6 +39,7 @@ function go(to) { tab = to; $("state").textContent = ""; draw(last); scrollTo(0,
 // В слоте сразу открываем то, что стоит надеть, а если такого нет, надетое.
 function choose(cell, id) {
   picked = cell;
+  window.api.look(CELLS[cell]?.[0] || "");
   pickedId = id ?? last?.seen.find((s) => s.slot === CELLS[cell][0] && puts(s))?.id ?? null;
 }
 const open = (slot, id) => { choose(cellOf(last, slot), id); go("hero"); };

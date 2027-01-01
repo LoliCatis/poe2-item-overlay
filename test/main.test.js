@@ -20,7 +20,7 @@ let clip = "", stamp = 1;
 class Window {
   constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)) }; }
   setAlwaysOnTop() {} setIgnoreMouseEvents() {} loadFile() {} on() {} focus() {} hide() {} showInactive() {} setBounds() {} getBounds() { return { x: 480, y: 520, width: 440, height: 400 }; }
-  isVisible() { return true; }
+  isVisible() { return true; } isMinimized() { return false; }
 }
 const engine = Object.assign(new EventEmitter(), {
   // Улучшения и находки здесь не проверяем: на них движок сразу отвечает отказом.
@@ -100,6 +100,14 @@ test("поздний ответ движка не попадает на друг
   await until(() => card().compare?.exact);
   assert.equal(same("Third"), "Хуже надетой");
   assert.equal(Math.round(card().compare.exact.damage), -30);
+});
+test("одно F4, одна карточка: быстрый ответ показан сразу готовым", async () => {
+  const before = sent.result.length, pressed = press("F4", ring("Quick", 77));
+  swap(await question("swap"), 1300, 1000);
+  await pressed;
+  ipc.forget(row("Quick").id);
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(sent.result.slice(before).map((r) => [r.name, r.advice.label]), [["Quick", "Норм"]]);
 });
 test("F5 сразу снимает старые советы, даже если движок занят другим вопросом", async () => {
   await press("F4", ring("Fourth", 70));

@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("api", {
   reward: (id, pick) => ipcRenderer.invoke("reward", id, pick),
   notYet: (id, yes) => ipcRenderer.invoke("notYet", id, yes),
   checkGame: (g) => ipcRenderer.invoke("checkGame", g),
+  look: (slot) => ipcRenderer.invoke("look", slot),
   tree: () => ipcRenderer.invoke("tree"),
   gems: () => ipcRenderer.invoke("gems"),
   sets: () => ipcRenderer.invoke("sets"),

@@ -164,6 +164,10 @@ let overlay, settings, tray;
 let armed = [], busy = false, shownAt = null, last = null;
 const failed = new Set();
 
+let eye = ""; // место, вещи которого сейчас открыты в окне
+let held = null; // вещь, которую только что нажали: ждём ответ движка, чтобы показать карточку сразу готовой
+let timing = null; // когда нажали F4 и когда карточка дошла до экрана
+
 // --- Персонаж из Path of Building ---
 function folders() {
   const root = path.join(home, ".."), pob = path.join(app.getPath("documents"), "Path of Building (PoE2)");
@@ -331,20 +335,35 @@ function syncView(p, list) {
 const pushCharacter = () => {
   updateExact();
   updateOthers();
-  if (settings) settings.webContents.send("character", character());
+  showCharacter();
 };
+// Пока движок считает вещи, ответы идут десятками в секунду. Окну хватит двух раз в секунду, а карточка по F4 важнее его.
+const EVERY = 500;
+let charTimer = null, charAt = 0;
+function showCharacter() {
+  if (!settings || charTimer) return;
+  charTimer = setTimeout(() => {
+    charTimer = null;
+    if (!settings || settings.isMinimized()) return;
+    if (busy) return showCharacter();
+    charAt = Date.now();
+    settings.webContents.send("character", character());
+  }, Math.max(busy ? 60 : 0, charAt + EVERY - Date.now()));
+}
 
 // --- Точный расчёт движком Path of Building ---
 const exact = createExact({
+  // Поле item: вещь под карточкой, slot: открытое в окне место.
+  first: () => ({ item: held?.item || (shownAt && last?.source), slot: eye }),
   spawn: () => utilityProcess.fork(path.join(__dirname, "engine-worker.js"), [], { serviceName: "Расчёт билда" }),
   log: (entry) => journal(entry),
   changed: (item) => {
     askMore();
     updateOthers();
-    if (settings) settings.webContents.send("character", character());
+    showCharacter();
     // Карточка ещё на экране: дописываем в неё точные числа.
     // Надетой вещи важен ответ и по другим: среди них может найтись замена.
-    if (shownAt && last?.source && (!item || item === last.source || (last.mine && item.slot === last.slot))) draw(last.source);
+    if (held) { if (!item || item === held.item) held.go(); } else if (shownAt && last?.source && (!item || item === last.source || (last.mine && item.slot === last.slot))) redraw();
   },
 });
 // Второй движок для своих билдов: персонаж в первом при этом не выгружается.
@@ -353,8 +372,8 @@ const others = builder.createOthers(createExact({
   log: (entry) => journal({ other: true, ...entry }),
   changed: () => {
     others.step();
-    if (settings) settings.webContents.send("character", character());
-    if (shownAt && last?.source) draw(last.source);
+    showCharacter();
+    if (shownAt && last?.source && !held) redraw();
   },
 }));
 function updateOthers() {
@@ -447,25 +466,45 @@ function openSettings() {
   if (settings) return settings.focus();
   settings = new BrowserWindow({ width: Math.min(1280, screen.getPrimaryDisplay().workArea.width), height: Math.min(860, screen.getPrimaryDisplay().workArea.height), minWidth: 560, minHeight: 480, title: "Мой персонаж", autoHideMenuBar: true, backgroundColor: "#131519", webPreferences });
   settings.loadFile(path.join(__dirname, "settings.html"));
+  settings.on("restore", showCharacter);
   settings.on("closed", () => { settings = null; stopMoving(false); });
 }
 
 function show(result, at) {
+  const same = at && at === shownAt, was = lastSent;
   last = result;
   shownAt = at || screen.getCursorScreenPoint();
-  send();
+  // Та же карточка с теми же словами: окно не перерисовываем.
+  if (!same || JSON.stringify(packed()) !== was) send();
+  clock("sent");
+  if (!result.waiting) clock("ready");
 }
-const send = () => overlay.webContents.send("result", { ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, full: profile.full, plain: profile.plain, scale: profile.scale, opacity: profile.opacity });
+let lastSent = "";
+function send() {
+  const data = packed();
+  lastSent = JSON.stringify(data);
+  overlay.webContents.send("result", data);
+}
+// Сколько мс прошло от нажатия до чтения вещи, отправки карточки, показа и готового расчёта. Одна строка на нажатие.
+function clock(what) {
+  if (!timing || timing[what] != null) return;
+  timing[what] = Date.now() - timing.at;
+  if (timing.shown != null && timing.ready != null) { const { at, ...ms } = timing; timing = null; journal({ card: ms }); }
+}
+const packed = () => ({ ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, full: profile.full, plain: profile.plain, scale: profile.scale, opacity: profile.opacity });
 function hide() {
-  shownAt = null;
+  shownAt = null; timing = null;
   if (overlay.isVisible()) overlay.hide();
 }
 
 function place(width, height) {
   if (moving) return overlay.setBounds({ ...overlay.getBounds(), width, height });
   if (!shownAt) return;
-  overlay.setBounds(spotOf(profile, shownAt, screen.getDisplayNearestPoint(shownAt).workArea, width, height));
-  overlay.showInactive();
+  const next = spotOf(profile, shownAt, screen.getDisplayNearestPoint(shownAt).workArea, width, height), now = overlay.getBounds();
+  // Двигать и показывать прозрачное окно поверх игры дорого: без нужды не трогаем.
+  if (["x", "y", "width", "height"].some((k) => now[k] !== next[k])) overlay.setBounds(next);
+  if (!overlay.isVisible()) overlay.showInactive();
+  clock("shown");
 }
 // Своё место: карточка становится обычным окном, которое можно перетащить мышью, пока игрок не скажет «Готово».
 let moving = false;
@@ -502,11 +541,12 @@ async function copyUnderCursor(key) {
 const onKey = (use, key, loot) => async () => {
   if (busy || moving) return;
   busy = true;
+  const at = Date.now();
   try {
     const r = await copyUnderCursor(key);
     if (r.reason === "away") return hide();
     if (r.reason !== "item") return show({ error: ERRORS[r.reason] });
-    try { const thing = readLoot(r.text); if (thing) loot(thing); else use(parseItem(r.text)); }
+    try { const thing = readLoot(r.text); if (thing) loot(thing); else { timing = key === profile.hotkey ? { at, read: Date.now() - at } : null; await use(parseItem(r.text)); } }
     catch (e) { journal({ error: String(e.stack || e) }); show({ error: "Не смог разобрать эту вещь. Её текст лежит в last-item.txt рядом с программой" }); }
   } finally { busy = false; }
 };
@@ -520,7 +560,7 @@ function journal(entry) {
   history.push(`${new Date().toISOString()} ${app.getVersion()} ${JSON.stringify(entry)}`);
   saveText("log.txt", `${history.slice(-200).join("\n")}\n`);
 }
-function judgeItem(item) {
+async function judgeItem(item) {
   const result = judge(item, current(), named(worn()));
   if (item?.slot === "bow" && item.props.aps && result.compare?.text === "Это сейчас на тебе") {
     const { phys = 0, ele = 0, aps } = item.props;
@@ -531,17 +571,31 @@ function judgeItem(item) {
     const next = remember(seen, item);
     const id = next[next.length - 1].id;
     if (rank([next[next.length - 1]], current(), worn()).length) latest = id;
-    setSeen(next); // надетую тоже помним: по ней узнаём русское имя
+    seen = next; // надетую тоже помним: по ней узнаём русское имя
+    updateExact();
+    // Запись на диск и окно персонажа подождут, пока появится карточка.
+    setTimeout(() => setSeen(seen), 50);
   }
   if (result.error) return show(result);
+  // Одна вещь считается быстро: даём движку мгновение, чтобы карточка появилась сразу с ответом и не мигала.
+  if (exact.state().ready && pending(item)) await new Promise((go) => { held = { item, go }; setTimeout(go, WAIT_ANSWER); });
+  held = null;
   shownAt = screen.getCursorScreenPoint();
   draw(item);
 }
+const WAIT_ANSWER = 90;
+// Уточнения уже готовой карточки собираем в одно, а ответ на «Считаю…» показываем сразу.
+let redrawing = null;
+function redraw() {
+  if (last.waiting) return draw(last.source);
+  redrawing ||= setTimeout(() => { redrawing = null; if (shownAt && last?.source && !held) draw(last.source); }, 300);
+}
 // Карточка вещи из списка просмотренных. Когда готов точный расчёт, рисуем её ещё раз.
 function draw(item) {
-  const found = judged(seen).find((x) => seen.find((s) => s.id === x.id)?.item === item);
+  // Вещи других мест на этот ответ не влияют, незачем пересчитывать и их.
+  const near = judged(seen.filter((s) => s.item.slot === item.slot)), found = near.find((x) => seen.find((s) => s.id === x.id)?.item === item);
   const on = named(worn()).find((w) => sameItem(w, item));
-  const result = { ...(found || (on ? wornCard(on, item, judged(seen)) : judge(item, current(), named(worn())))), wearKey: profile.wearKey, fresh: freshness() };
+  const result = { ...(found || (on ? wornCard(on, item, near) : judge(item, current(), named(worn())))), wearKey: profile.wearKey, fresh: freshness() };
   const place = result.compare?.place || on?.place;
   show({ ...result, potential: result.error ? null : upgrade(item, result, place), source: item }, shownAt);
 }
@@ -643,6 +697,7 @@ function createTray() {
 
 ipcMain.on("size", (_, s) => { if (Number.isFinite(s?.w) && Number.isFinite(s?.h)) place(Math.ceil(s.w), Math.ceil(s.h)); });
 ipcMain.handle("character", () => character());
+ipcMain.handle("look", (_, slot) => { eye = PLACES[slot] ? slot : ""; });
 ipcMain.handle("save", (_, raw) => {
   disarm();
   failed.clear();
