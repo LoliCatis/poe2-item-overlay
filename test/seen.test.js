@@ -5,7 +5,8 @@ const fs = require("fs");
 const path = require("path");
 const { parseItem } = require("../src/item");
 const { parseBuild } = require("../src/pob");
-const { DEFAULT_PROFILE } = require("../src/build");
+const { DEFAULT_PROFILE: BASE } = require("../src/build");
+const DEFAULT_PROFILE = { ...BASE, target: "leveling" }; // быстрая оценка по гайду
 const { remember, clean, rank } = require("../src/seen");
 
 const b = parseBuild(fs.readFileSync(path.join(__dirname, "pob-sample.xml"), "utf8"));
@@ -47,19 +48,6 @@ test("неотмеченный слот не считаем пустым, пус
   const helmet = parseItem("Item Class: Helmets\nRarity: Rare\nHat\nHelm\n--------\nItem Level: 70\n--------\n+110 to maximum Life\n+35% to Cold Resistance");
   assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn)), { Hat: "Предварительно интересно" });
   assert.deepEqual(advice(rank(all(helmet), DEFAULT_PROFILE, b.worn, true)), { Hat: "Предварительно интересно" });
-});
-test("вещь для билда после кампании придерживаем, а сам этап без важностей не виден", () => {
-  const { STAGES, ready } = require("../src/build");
-  const before = STAGES.farmer.weights;
-  const seen = all(ring("Now", 110, 35), parseItem("Item Class: Rings\nRarity: Rare\nThen\nGold Ring\n--------\nItem Level: 80\n--------\n+190 to maximum Mana\n+35% to Cold Resistance"));
-  try {
-    STAGES.farmer.weights = null;
-    assert.equal(ready("farmer"), false);
-    assert.equal(advice(rank(seen, DEFAULT_PROFILE, [])).Then, "Не нужна");
-    STAGES.farmer.weights = { ring: { "# to maximum Mana": 10 } };
-    assert.deepEqual(advice(rank(seen, DEFAULT_PROFILE, [])), { Now: "Предварительно интересно", Then: "На потом" });
-    assert.equal(advice(rank(seen, { ...DEFAULT_PROFILE, stage: "farmer" }, [])).Then, "Предварительно интересно");
-  } finally { STAGES.farmer.weights = before; }
 });
 test("надетая вещь с русским именем из игры не попадает в список второй раз", () => {
   const { parsePobItem } = require("../src/pob");

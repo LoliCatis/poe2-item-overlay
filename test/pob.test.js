@@ -7,7 +7,8 @@ const path = require("path");
 const { parseBuild, listBuilds } = require("../src/pob");
 const { parseItem } = require("../src/item");
 const { judge, inspect } = require("../src/judge");
-const { DEFAULT_PROFILE } = require("../src/build");
+const { DEFAULT_PROFILE: BASE } = require("../src/build");
+const DEFAULT_PROFILE = { ...BASE, target: "leveling" }; // быстрая оценка по гайду
 const s = require("../src/sample");
 // Файл создан самим Path of Building, вещи в нём придуманы.
 const xml = fs.readFileSync(path.join(__dirname, "pob-sample.xml"), "utf8");

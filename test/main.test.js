@@ -144,11 +144,38 @@ test("комплект считается по запросу окна, меня
 test("смена умения и этапа пересчитывает советы заново", async () => {
   ipc.save({ skill: "Lightning Arrow" });
   assert.equal(row("First").advice.label, "Считаю…");
+  reply(await question("load"), { base, skill: "Bow Shot", skills: [], unknown: [] }); // ответ на прошлое F5
   const q = await question("load");
-  assert.equal(q.skills[0], "Lightning Arrow");
+  assert.deepEqual(q.skills, ["Lightning Arrow"]);
   ipc.save({ stage: "farmer" });
-  assert.equal(ipc.character().guide.borrowed, true);
   reply(q, { base, skill: "Lightning Arrow", skills: [], unknown: [] });
   assert.equal((await question("load")).penalty, -60);
   assert.equal(row("First").advice.label, "Считаю…");
+});
+test("билд меняет советы, но не персонажа: вещи, отметки и числа остаются", async () => {
+  // Доводим предыдущую загрузку до конца.
+  for (let i = 0; i < 3 && asked.some((q) => q.cmd === "load"); i++) reply(await question("load"), { base, skill: "Lightning Arrow", skills: [], unknown: [] });
+  const before = ipc.character();
+  ipc.save({ focus: "life", keep: ["speed"] });
+  const { id } = await ipc.addBuild({ name: "Боссы" });
+  ipc.save({ target: id, focus: "damage", keep: [] });
+  const c = ipc.character();
+  assert.deepEqual([c.guide.title, c.profile.focus, c.profile.keep], ["Боссы", "damage", []]);
+  assert.deepEqual([c.marked, c.seen.length, c.build.file], [before.marked, before.seen.length, before.build.file]);
+  ipc.save({ target: "me" });
+  assert.deepEqual([ipc.character().profile.focus, ipc.character().profile.keep], ["life", ["speed"]]);
+  assert.equal((await ipc.addBuild({ file: path.join(home, "profile.json") })).ok, false);
+  ipc.removeBuild(id);
+  assert.ok(!ipc.character().targets.some((t) => t.id === id));
+});
+test("у другого персонажа свои отметки, у прежнего они возвращаются", () => {
+  const mine = ipc.character().marked, main = ipc.character().build.file, other = path.join(root, "Builds", "Other.xml");
+  assert.ok(mine.length);
+  fs.copyFileSync(main, other);
+  ipc.save({ pobFile: other });
+  assert.deepEqual([ipc.character().build.name, ipc.character().marked], ["Other", []]);
+  ipc.save({ pobFile: main });
+  assert.deepEqual(ipc.character().marked, mine);
+  const file = JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8"));
+  assert.deepEqual(Object.keys(file.of).map((k) => path.basename(k)), ["Sample"]);
 });

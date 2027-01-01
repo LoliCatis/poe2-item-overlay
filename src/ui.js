@@ -120,8 +120,9 @@ const statStrip = (stats) => el("div", "strip", null, ...stats.filter((s) => s.w
 // --- Достоверность и билд ---
 const SURE = { high: ["Точность высокая", "good"], medium: ["Точность средняя", "mid"], low: ["Точность низкая", "down"], none: ["Не посчитано", "unknown"] };
 const sureLine = (s) => (s ? el("div", "sure", null, el("b", SURE[s.level][1], SURE[s.level][0]), el("span", "", `: ${s.text}`)) : null);
-const guideLine = (g) => [`Билд: ${g.title}, автор ${g.author}`, `этап «${g.stage}»`, g.skill].filter(Boolean).join(", ");
-const BORROWED = "Своих важностей статов у этого этапа пока нет, взяты с прокачки";
+const byWhom = (g) => (g.author ? `${g.title}, автор ${g.author}` : g.title);
+const guideLine = (g) => [g.id === "me" ? "По твоему персонажу" : `Билд: ${byWhom(g)}`, g.stage.toLowerCase(), g.skill].filter(Boolean).join(", ");
+const BORROWED = "Важностей статов у этого гайда пока нет, показываю пользу для твоего персонажа";
 
 // Пора надевать: дальше игрок нажмёт F5.
 const puts = (r) => !!r.advice?.go;

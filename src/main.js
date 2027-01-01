@@ -11,12 +11,13 @@ const { toEnglish } = require("./english");
 const { isFlask, charmHint } = require("./flasks");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
-const { options, variants, potential } = require("./potential");
+const { options, variants, potential, print } = require("./potential");
 const { adviseTree } = require("./tree");
-const { roomPlan, bestFind } = require("./room");
+const { roomPlan, bestFind, worthOf } = require("./room");
+const builder = require("./builds");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
-const { FOCUS, COMFORT, DEFAULT_PROFILE, STAGES, ready } = require("./build");
+const { FOCUS, COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
 
 const GAME = "Path of Exile 2";
 const SELF_TEST = process.argv.includes("--self-test");
@@ -34,8 +35,19 @@ const LIMITS = { level: [1, 100], str: [0, 2000], dex: [0, 2000], int: [0, 2000]
 // F1 и F8 заняты самой игрой: показатели и снимок экрана.
 const HOTKEYS = Array.from({ length: 12 }, (_, i) => `F${i + 1}`).filter((k) => k !== "F1" && k !== "F8");
 
+// Настройки советов: у каждого билда свои, см. builds.js.
+function cleanPrefs(raw) {
+  const out = { focus: FOCUS[raw?.focus] ? raw.focus : DEFAULT_PROFILE.focus };
+  for (const [key, [lo, hi]] of Object.entries({ min: [1, 10], risk: [3, 50] })) out[key] = Number.isFinite(raw?.[key]) ? Math.max(lo, Math.min(hi, Math.round(raw[key]))) : DEFAULT_PROFILE[key];
+  out.keep = Array.isArray(raw?.keep) ? COMFORT.map((c) => c.id).filter((id) => raw.keep.includes(id)) : DEFAULT_PROFILE.keep;
+  // Подбор комплекта: какие места не менять и чего не терять.
+  out.pins = Array.isArray(raw?.pins) ? Object.values(PLACES).flat().filter((p) => raw.pins.includes(p)) : [];
+  out.hold = Object.keys(HOLD).filter((id) => Array.isArray(raw?.hold) && raw.hold.includes(id));
+  out.skill = typeof raw?.skill === "string" ? raw.skill.slice(0, 80) : "";
+  return out;
+}
 function cleanProfile(raw) {
-  const out = { ...DEFAULT_PROFILE };
+  const out = { ...DEFAULT_PROFILE, ...cleanPrefs(raw), ...builder.cleanBuilds(raw, cleanPrefs) };
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
     const v = raw && raw[key];
     if (Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, Math.round(v)));
@@ -49,14 +61,8 @@ function cleanProfile(raw) {
   }
   out.stage = STAGES[raw?.stage] ? raw.stage : DEFAULT_PROFILE.stage;
   out.brief = raw?.brief === true;
-  out.focus = FOCUS[raw?.focus] ? raw.focus : DEFAULT_PROFILE.focus;
-  // Вид карточки и строгость советов.
-  for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100], min: [1, 10], risk: [3, 50] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
-  out.keep = Array.isArray(raw?.keep) ? COMFORT.map((c) => c.id).filter((id) => raw.keep.includes(id)) : DEFAULT_PROFILE.keep;
-  // Подбор комплекта: какие места не менять и чего не терять.
-  out.pins = Array.isArray(raw?.pins) ? Object.values(PLACES).flat().filter((p) => raw.pins.includes(p)) : [];
-  out.hold = Object.keys(HOLD).filter((id) => Array.isArray(raw?.hold) && raw.hold.includes(id));
-  out.skill = typeof raw?.skill === "string" ? raw.skill.slice(0, 80) : "";
+  // Вид карточки.
+  for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
@@ -73,8 +79,31 @@ function loadProfile() {
 }
 
 let profile = loadProfile();
-let marks = {};
-try { marks = cleanMarks(JSON.parse(fs.readFileSync(marksPath, "utf8"))); } catch { /* ещё ничего не отмечено */ }
+// Отметки у каждого персонажа свои: иначе, открыв другого, мы надели бы на него чужие вещи.
+// Повторный импорт PoB может сохранить файл под почти тем же именем, это тот же персонаж.
+const whose = (file) => (file ? path.join(path.dirname(file), path.basename(file).replace(/\.xml$/i, "").trim()) : "");
+let owner = whose(profile.pobFile), allMarks = {};
+try {
+  const raw = JSON.parse(fs.readFileSync(marksPath, "utf8"));
+  // До 0.15.0 в файле лежали отметки одного персонажа, того, что выбран.
+  for (const [who, m] of Object.entries(raw?.of && typeof raw.of === "object" ? raw.of : { [owner]: raw })) allMarks[who] = cleanMarks(m);
+} catch { /* ещё ничего не отмечено */ }
+let marks = allMarks[owner] || {};
+function saveMarks() {
+  allMarks[owner] = marks;
+  saveText("worn.json", JSON.stringify({ of: Object.fromEntries(Object.entries(allMarks).filter(([, m]) => Object.keys(m).length)) }));
+}
+// Персонаж сменился: его отметки откладываем и берём отметки нового. Отмеченное до первого файла переходит к нему.
+function changeOwner(file) {
+  const next = whose(file);
+  if (next === owner) return;
+  const early = owner === "" && !allMarks[next] ? marks : null;
+  allMarks[owner] = early ? {} : marks;
+  owner = next;
+  marks = early || allMarks[next] || {};
+  worth = null;
+  saveMarks();
+}
 let seen = [], latest = null;
 try { seen = clean(JSON.parse(fs.readFileSync(seenPath, "utf8"))); } catch { /* ещё ничего не смотрели */ }
 function setSeen(next) {
@@ -113,12 +142,14 @@ function refreshBuild() {
   builds = found.slice(0, 30);
   if (chosen && !builds.includes(chosen)) builds.push(chosen); // выбранный руками не теряем
   // Без выбора берём свежего импортированного персонажа, а не чужой гайд.
-  const next = pickBuild(builds, readBuild, chosen?.file);
+  // Билды, добавленные для сравнения, персонажем сами не становятся.
+  const next = pickBuild(chosen ? builds : builds.filter((b) => !profile.own.some((o) => o.file === b.file)), readBuild, chosen?.file);
   // Пока PoB дописывает выбранный файл, держим прежние данные.
   if (next.build || next.empty || !chosen) {
     build = next.build; emptyBuild = next.empty; foreignBuild = next.foreign;
     // Закрепляем найденного персонажа, чтобы новый файл его не подменил.
     if (build && !chosen) { profile.pobFile = build.file; store(); }
+    if (build) changeOwner(build.file);
   }
   // Без персонажа и так работают вписанные цифры. Когда он появится, возьмём его данные.
   if (!build && profile.manual) { profile.manual = false; store(); }
@@ -126,7 +157,7 @@ function refreshBuild() {
   if (state !== lastState) { lastState = state; pushCharacter(); }
 }
 function current() {
-  const out = { ...profile };
+  const out = { ...profile, worth };
   if (build && !profile.manual) {
     // Движок уже посчитал персонажа со всеми отметками. Пока он считает, прикидываем сами.
     const e = exact.state().base;
@@ -164,21 +195,27 @@ const named = (list) => list.map((w) => ({ ...w, pobName: w.pobName || w.name, n
 
 // Какой билд стоит за советом. Своих важностей у этапа может не быть, и об этом говорим прямо.
 function guide() {
-  const { name, title, author } = STAGES[profile.stage];
-  return { stage: name, title, author, skill: gem(exact.state().skill || ""), borrowed: !ready(profile.stage), focus: FOCUS[profile.focus].name };
+  const g = GUIDES[profile.target];
+  return { id: profile.target, stage: STAGES[profile.stage].name, title: builder.title(profile), author: g?.author || "", skill: gem(exact.state().skill || ""), borrowed: !!g && !g.weights, focus: FOCUS[profile.focus].name };
 }
 // Билд знает всё надетое, поэтому место без вещи в нём действительно свободно.
 const known = () => (build ? { unread: build.unread.filter((p) => !marks[p]), charms: exact.state().base?.CharmLimit } : false);
 const pending = (item) => { if (isFlask(item.slot)) return false; const s = exact.state(); return s.busy || (s.ready && !exact.get(item)); };
 // Пока движок считает, вывода нет: иначе на миг показался бы один совет, а потом другой.
 function judged(list, p = current()) {
-  return rank(list, p, named(worn()), known(), exact.get).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
+  return rank(list, p, named(worn()), known(), exact.get, others.of).map((r) => (pending(list.find((s) => s.id === r.id).item) ? { ...r, advice: { label: "Считаю…", why: "сравниваю урон и живучесть", tone: "unknown" }, waiting: true } : r));
 }
-// Долгие вопросы движку: что слабее всего. Нужны только открытому окну.
-function askMore(p) {
-  if (!settings || !exact.settled()) return;
+// Долгий вопрос движку: что даёт персонажу каждое свойство и где слабее всего. Две-три секунды один раз на персонажа.
+// Прошлые ответы держим, пока считаются новые: надел вещь, и польза свойств сильно не поменялась.
+let worth = null, worthFor = "";
+function askMore() {
+  const key = exact.state().skill;
+  if (worthFor !== key && exact.state().ready) { worth = null; worthFor = key; }
+  const room = exact.room();
+  if (room) worth = worthOf(room);
+  if (!exact.settled()) return;
   const focus = profile.focus;
-  exact.askRoom(roomPlan(worn(), p), (plan, each) => bestFind(plan, each, focus), focus);
+  exact.askRoom(() => roomPlan(worn(), current()), (plan, each) => bestFind(plan, each, focus), focus);
 }
 // Комплекты ищем, только когда открыта их вкладка: это несколько секунд работы процессора.
 function askSets() {
@@ -192,13 +229,24 @@ function setsShown() {
   const r = exact.sets();
   return r?.list?.some((x) => x.items.some((i) => !seen.some((s) => s.id === i.id))) ? null : r;
 }
+// Все билды для окна: что за билд и какие у него настройки.
+function targets(found) {
+  const broke = others.state().failed;
+  const line = (id, more) => {
+    const s = builder.prefsOf(profile, id), names = (list, from) => from.filter((x) => list.includes(x.id)).map((x) => x.name.toLowerCase());
+    return { id, name: builder.title(profile, id), on: id === profile.target, focus: FOCUS[s.focus].name, keep: names(s.keep, COMFORT), skill: gem(s.skill), fits: found.filter((x) => x.others?.some((o) => o.id === id && o.kind === "better")).map((x) => x.id), ...more };
+  };
+  return [line("me", { kind: "me" }), ...Object.entries(GUIDES).map(([id, g]) => line(id, { kind: "guide", author: g.author, bare: !g.weights })),
+    ...profile.own.map((b) => line(b.id, { kind: "own", file: b.file, fileName: b.file && path.basename(b.file), missing: !!b.file && !stamp(b.file), failed: broke.includes(b.id) }))];
+}
+const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
+  askMore();
   const p = current(), found = judged(seen, p);
-  askMore(p);
   const room = (exact.room() || []).map((r) => ({ ...r, gain: gain(r, profile.focus) })).sort((a, b) => b.gain - a.gain);
   return {
     guide: guide(), charm: charmHint(worn(), p), comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: setsShown(), holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
-    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), noGuide: !ready(profile.stage), focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
+    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, folder: path.join(home, "..", "Builds"),
     fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
     worn: inspect(named(worn()), p), marked: active(marks, build?.worn || []).map(([place]) => place), seen: found, latest,
@@ -208,6 +256,7 @@ function character() {
 }
 const pushCharacter = () => {
   updateExact();
+  updateOthers();
   if (settings) settings.webContents.send("character", character());
 };
 
@@ -216,12 +265,37 @@ const exact = createExact({
   spawn: () => utilityProcess.fork(path.join(__dirname, "engine-worker.js"), [], { serviceName: "Расчёт билда" }),
   log: (entry) => journal(entry),
   changed: (item) => {
+    askMore();
+    updateOthers();
     if (settings) settings.webContents.send("character", character());
     // Карточка ещё на экране: дописываем в неё точные числа.
     if (shownAt && last?.source && (!item || item === last.source)) draw(last.source);
   },
 });
+// Второй движок для своих билдов: персонаж в первом при этом не выгружается.
+const others = builder.createOthers(createExact({
+  spawn: () => utilityProcess.fork(path.join(__dirname, "engine-worker.js"), [], { serviceName: "Расчёт других билдов" }),
+  log: (entry) => journal({ other: true, ...entry }),
+  changed: () => {
+    others.step();
+    if (settings) settings.webContents.send("character", character());
+    if (shownAt && last?.source) draw(last.source);
+  },
+}));
+function updateOthers() {
+  // Билд без файла или тот же персонаж: сравнивать не с чем, там только свои настройки.
+  const list = profile.own.filter((b) => b.file && b.file !== build?.file).map((b) => ({ ...b, ...builder.prefsOf(profile, b.id), time: stamp(b.file), penalty: STAGES[profile.stage].penalty, read: () => fs.readFileSync(b.file, "utf8") })).filter((b) => b.time);
+  // Сначала персонаж: пока он считается, второй движок не запускаем.
+  others.update(exact.settled() ? engine : null, list, seen.map((s) => s.item).filter((i) => !isFlask(i.slot)));
+}
 let engine = null, engineAt = 0;
+// Умение: выбранное игроком или из гайда. Если движок и сам выбрал то же, заново не загружаем: это пять секунд «Считаю…».
+let asked = [];
+function skillsNow() {
+  const guide = GUIDES[profile.target]?.skill;
+  if (profile.skill || !guide || guide !== exact.state().skill) asked = [profile.skill, guide].filter(Boolean);
+  return asked;
+}
 function updateExact() {
   if (!build || profile.manual) return exact.update(null);
   // Ищем PoB не чаще раза в минуту: его могли поставить, пока окно открыто.
@@ -232,7 +306,7 @@ function updateExact() {
     put[place] = toEnglish(m.item);
     if (!put[place]) return exact.update(null);
   }
-  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: [profile.skill, STAGES[profile.stage].skill].filter(Boolean), read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item).filter((i) => !isFlask(i.slot)));
+  exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: skillsNow(), read: () => fs.readFileSync(file, "utf8") }, seen.map((s) => s.item).filter((i) => !isFlask(i.slot)));
 }
 function engineFolders() {
   if (process.env.POB_ENGINE) return [process.env.POB_ENGINE];
@@ -243,7 +317,7 @@ function engineFolders() {
 function setMarks(next, numbers) {
   marks = next;
   if (numbers) { profile = cleanProfile({ ...profile, ...numbers }); store(); }
-  saveText("worn.json", JSON.stringify(marks));
+  saveMarks();
   pushCharacter();
 }
 // Отмечаем вещь надетой. Цифры, вписанные руками, меняем только если знаем, какую вещь она сменила.
@@ -383,9 +457,9 @@ function upgrade(item, r, place) {
   const jewel = item.slot === "jewel";
   if ((jewel || (o && !o.stop)) && place && sure?.exact && !sure.missed.length) {
     const list = variants(item, o);
-    if (list) exact.askUpgrade(item, place, list, jewel ? item.mods.length : 0);
+    if (list) exact.askUpgrade(item, place, list, jewel ? item.mods.length : 0, print(o));
   }
-  return potential(item, r, p, exact.upgrade(item));
+  return potential(item, r, p, exact.upgrade(item, print(o)));
 }
 function upgradeFor(id) {
   const s = seen.find((x) => x.id === id), r = s && rank(seen, current(), named(worn()), known(), exact.get).find((x) => x.id === id);
@@ -436,6 +510,7 @@ function watchGame() {
 // а за выбранным файлом следим по времени изменения.
 let scannedAt = 0;
 function checkBuild() {
+  if (profile.own.some((b) => b.file)) updateOthers(); // свой билд тоже могли пересохранить
   let time = 0;
   try { time = build && fs.statSync(build.file).mtimeMs; } catch { /* файл убрали: обойдём папки */ }
   if (build && time === build.time && Date.now() - scannedAt < 60e3) return;
@@ -470,7 +545,8 @@ ipcMain.handle("save", (_, raw) => {
   // Сохранил цифры, значит сверил их.
   const checked = raw && Object.keys(LIMITS).some((k) => k in raw) ? { numbersAt: Date.now() } : null;
   const before = profile.stage;
-  profile = cleanProfile({ ...profile, ...raw, ...checked });
+  // Сначала меняем билд: остальное в этой же просьбе относится уже к нему.
+  profile = cleanProfile({ ...builder.choose(profile, raw?.target ?? profile.target), ...raw, ...checked });
   // После кампании игра снимает ещё 10% стихий. Вписанные руками цифры сдвигаем, билд из PoB сдвигает current().
   if (profile.stage !== before && !checked) for (const key of ELEMENTS) profile[key] += STAGES[profile.stage].penalty - STAGES[before].penalty;
   const r = store();
@@ -491,6 +567,32 @@ ipcMain.handle("sets", () => askSets());
 ipcMain.handle("tree", () => exact.askTree());
 ipcMain.handle("unwear", (_, place) => unwear(place));
 ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? [] : seen.filter((s) => s.id !== id)));
+function setProfile(next) {
+  profile = cleanProfile(next);
+  const r = store();
+  pushCharacter();
+  return r;
+}
+// Свой билд: из файла Path of Building или только со своими настройками.
+ipcMain.handle("addBuild", async (_, { name = "", file = "", open = false } = {}) => {
+  if (open) {
+    const r = await dialog.showOpenDialog(settings, { title: "Билд из Path of Building", filters: [{ name: "Path of Building", extensions: ["xml"] }], properties: ["openFile"] });
+    if (r.canceled) return { ok: true };
+    file = r.filePaths[0];
+  }
+  if (file) {
+    let b = null;
+    try { b = parseBuild(fs.readFileSync(file, "utf8")); } catch (e) { console.error(e); }
+    if (!b) return { ok: false, error: "Это не билд Path of Building" };
+    if (!b.worn.length) return { ok: false, error: "В этом билде нет вещей, сравнивать не с чем" };
+    name ||= path.basename(file).replace(/\.xml$/i, "");
+  }
+  const r = builder.add(profile, name || "Свои приоритеты", file);
+  if (r.error) return { ok: false, error: r.error };
+  return { ...setProfile(r.profile), id: r.id };
+});
+ipcMain.handle("renameBuild", (_, id, name) => setProfile(builder.rename(profile, id, String(name || ""))));
+ipcMain.handle("removeBuild", (_, id) => setProfile(builder.remove(profile, id)));
 ipcMain.handle("folder", async () => {
   const r = await dialog.showOpenDialog(settings, { title: "Папка с билдами Path of Building", properties: ["openDirectory"] });
   if (r.canceled) return;

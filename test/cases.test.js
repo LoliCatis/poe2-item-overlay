@@ -7,7 +7,8 @@ const { parseItem } = require("../src/item");
 const { judge } = require("../src/judge");
 const { parseBuild } = require("../src/pob");
 const { remember } = require("../src/seen");
-const { DEFAULT_PROFILE: P } = require("../src/build");
+const { DEFAULT_PROFILE: BASE } = require("../src/build");
+const P = { ...BASE, target: "leveling" }; // быстрая оценка по гайду
 
 const S = "--------";
 const ru = (cls, rarity, names, ...rest) => parseItem([`Класс предмета: ${cls}`, `Редкость: ${rarity}`, ...names, S, "Уровень предмета: 65", S, ...rest].join("\r\n"));

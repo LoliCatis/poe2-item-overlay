@@ -8,7 +8,8 @@ const { copyItem } = require("../src/copy");
 const { parseItem } = require("../src/item");
 const { judge } = require("../src/judge");
 const { parseBuild, pickBuild, buildFolders } = require("../src/pob");
-const { DEFAULT_PROFILE } = require("../src/build");
+const { DEFAULT_PROFILE: BASE } = require("../src/build");
+const DEFAULT_PROFILE = { ...BASE, target: "leveling" }; // быстрая оценка по гайду
 
 // Текст набран по скриншоту из русской игры: лук, который окно не узнало.
 const bow = fs.readFileSync(path.join(__dirname, "bow-ru.txt"), "utf8").replace(/\r?\n/g, "\r\n");

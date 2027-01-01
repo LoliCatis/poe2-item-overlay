@@ -3,7 +3,8 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { parseItem, matchLine } = require("../src/item");
 const { judge } = require("../src/judge");
-const { WEIGHTS, weightsFor, DEFAULT_PROFILE: P } = require("../src/build");
+const { WEIGHTS, weightsFor, DEFAULT_PROFILE: BASE } = require("../src/build");
+const P = { ...BASE, target: "leveling" }; // быстрая оценка по гайду
 const TIERS = require("../src/data/tiers.json");
 const LINES = require("../src/data/lines.json");
 const s = require("../src/sample");
@@ -103,7 +104,7 @@ test("предупреждает о потере особого свойства
   const { parsePobItem } = require("../src/pob");
   const w = { ...parsePobItem("Rarity: UNIQUE\nWhisper of the Brotherhood\nSapphire Ring\nItem Level: 60\nImplicits: 1\n+26% to Cold Resistance\n10% increased Skill Speed\n+14 to Dexterity\n100% of Cold Damage Converted to Lightning Damage"), place: "Ring 1" };
   const ring = parseItem(require("fs").readFileSync(require("path").join(__dirname, "ring-ru.txt"), "utf8"));
-  const { DEFAULT_PROFILE } = require("../src/build");
+    const DEFAULT_PROFILE = P;
   assert.deepEqual(judge(ring, DEFAULT_PROFILE, [w]).compare.special, ["10% повышение скорости умений", "100% урона от холода становится уроном от молнии"]);
 });
 test("надетые сапоги со свойством в несколько строк узнаются в игре", () => {

@@ -4,7 +4,6 @@ const { judge, sameItem } = require("./judge");
 const { takeMod } = require("./item");
 
 const { weighBoth, gain, PLACES } = require("./exact");
-const { STAGES, ready } = require("./build");
 const { isFlask, adviseFlask, PLACES: FLASK_PLACES } = require("./flasks");
 const { applyJewel, adviseJewel } = require("./jewel");
 
@@ -104,6 +103,7 @@ function advise(x, best, full, worn) {
   const behind = best && best !== x && best.value >= x.value ? `есть лучше: ${best.item.name}` : "";
   if (open.some((v) => v.unread)) return ["Недостаточно данных", "надетую вещь я не разобрал, сравнить не с чем"];
   if (r.compare?.unsure) return ["Недостаточно данных", r.compare.unsure];
+  if (r.blind) return ["Недостаточно данных", "без Path of Building не знаю, что полезно твоему персонажу. Можно выбрать гайд на вкладке «Билды»"];
   if (r.score == null) return ["Недостаточно данных", "уникальную вещь по статам не сравнить"];
   if (verdict === "worse") return [word.worse, "по статам хуже надетой"];
   if (verdict === "same") return behind ? ["Не нужна", behind] : ["Норм", "по статам как надетая"];
@@ -118,22 +118,16 @@ function advise(x, best, full, worn) {
 // Внутри слота порядок такой: лучше надетой, под вопросом, как надетая, хуже.
 const ORDER = { better: 0, same: 2, worse: 3 };
 
-// Вещь, которая сейчас не нужна, но для билда после кампании лучше надетой и лучше остальных находок.
-// Судим по тирам высокого уровня, иначе «на потом» попало бы почти всё.
-const LATER_LEVEL = 80;
-function keepForLater(list, profile, worn) {
-  if (profile.stage === "farmer" || !ready("farmer")) return null;
-  const later = { ...profile, stage: "farmer", level: Math.max(profile.level, LATER_LEVEL) };
-  for (const key of ["fire", "cold", "lightning"]) later[key] += STAGES.farmer.penalty - STAGES.leveling.penalty;
-  const value = (x) => (x.item.slot === "bow" && x.r.dpsValue) || x.later.score || 0;
-  return list.map((x) => ({ ...x, later: judge(x.item, later, worn) }))
-    .filter((x) => ["good", "top"].includes(x.later.grade) && !x.later.compare?.unsure && !["worse", "same"].includes(x.later.compare?.verdict))
-    .sort((a, b) => value(b) - value(a) || a.id - b.id)[0]?.id ?? null;
+// Вещь, которая тебе не нужна, может быть лучше той, что лежит в другом твоём билде. Тогда её не выбрасываем.
+const SPARE = new Set(["Не нужна", "Не нужен", "Норм", "Похоже, хуже", "Вероятно хуже", "Хуже надетой", "Не надевай", "Рискованно", "Не вставляй"]);
+function keepFor(advice, others) {
+  const fit = SPARE.has(advice) && others.find((o) => o.kind === "better");
+  return fit ? ["На потом", `${fit.sure ? "" : "похоже, "}пригодится билду «${fit.name}»: ${say({ damage: fit.damage || 0, life: fit.life || 0 }) || "там место свободно"}`] : null;
 }
 
 // full: известно всё надетое. unread: места, где вещь есть, но разобрать её не вышло. Без билда пустой слот значит только «ещё не отмечено».
-// exactOf: точный расчёт вещи, если он уже готов.
-function rank(seen, profile, worn, full = false, exactOf = () => null) {
+// exactOf: точный расчёт вещи, если он уже готов. othersOf: что она даст другим билдам игрока.
+function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf = () => []) {
   const slots = new Map();
   // Надетая вещь под тем именем и с тем текстом, что в игре, если её там уже видели.
   const known = { worn, full, game: (place) => { const w = worn.find((x) => x.place === place); return w && (seen.find((s) => sameItem(s.item, w))?.item || w); } };
@@ -152,15 +146,15 @@ function rank(seen, profile, worn, full = false, exactOf = () => null) {
     const sure = list.filter((x) => x.r.compare?.exact);
     const good = sure.filter((x) => !x.r.need && x.r.compare.kind === "better" && !x.r.compare.contest && !risky(x.r.compare, profile)), firm = good.filter((x) => x.r.sure.level !== "low");
     const bestSure = (firm.length ? firm : good).sort((a, b) => gain(b.r.compare.exact, profile.focus) - gain(a.r.compare.exact, profile.focus))[0];
-    const keep = keepForLater(list, profile, worn);
     return list.map((x) => {
       let [advice, why] = x.item.slot === "jewel" ? adviseJewel(x, list, profile) : x.r.compare?.exact ? adviseExact(x, bestSure, profile) : advise(x, bestSure || best, full, worn);
-      if (x.id === keep && ["Не нужна", "Норм", "Похоже, хуже", "Вероятно хуже", "Хуже надетой"].includes(advice)) [advice, why] = ["На потом", `пригодится: ${STAGES.farmer.name.toLowerCase()}`];
       const last = seal([advice, why], { view: x.r.compare, old: known.game(x.r.compare?.place), sure: x.r.sure, profile });
       [advice, why] = last.advice;
+      const others = othersOf(x.item);
+      [advice, why] = keepFor(advice, others) || [advice, why];
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Спорная замена", "Недостаточно данных"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
-      return { ...x.r, sure: last.sure, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
+      return { ...x.r, sure: last.sure, others, id: x.id, time: x.time, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
     }).sort((a, b) => a.order - b.order);
   });
 }

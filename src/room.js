@@ -3,7 +3,6 @@
 // и смотрит, насколько с ней вырастут урон и живучесть. Чем больше прибавка, тем слабее то, что надето.
 const TIERS = require("./data/tiers.json");
 const { slotKey } = require("./judge");
-const { weightsFor } = require("./build");
 const { toEnglish, lines } = require("./english");
 const { isFlask } = require("./flasks");
 const { gain } = require("./exact");
@@ -11,15 +10,15 @@ const { gain } = require("./exact");
 // Хорошая находка: не лучший, а следующий за ним тир, открытый уровню персонажа, со средним значением.
 function roomPlan(worn, profile) {
   return worn.filter((w) => w.slot !== "jewel" && !isFlask(w.slot) && !w.place.endsWith("3")).map((w) => {
-    const now = toEnglish(w), weights = weightsFor(w.slot, profile), adds = { prefix: [], suffix: [] };
+    const now = toEnglish(w), adds = { prefix: [], suffix: [] };
     if (!now) return null;
     for (const [key, group] of Object.entries(TIERS.slots[slotKey(w)] || {})) {
       const refs = key.split(" + "), open = group.tiers.filter((t) => t[0] <= profile.level), tier = open[Math.max(0, open.length - 2)];
-      if (!tier || !refs.some((r) => weights[r] > 0)) continue;
-      adds[group.type].push(refs.map((ref, i) => {
+      if (!tier) continue;
+      adds[group.type].push({ refs, mods: refs.map((ref, i) => {
         const v = Math.round((tier[1][i][0] + tier[1][i][1]) / 2), count = (ref.match(/#/g) || []).length;
         return lines({ ref, value: v, values: Array(count).fill(v) });
-      }));
+      }) });
     }
     const head = [...now.head];
     head[0] = "Rarity: Rare";
@@ -30,7 +29,16 @@ function roomPlan(worn, profile) {
 // Три лучших префикса и три лучших суффикса по отдельной пользе каждого.
 function bestFind(plan, each, focus) {
   const all = [...plan.adds.prefix.map((m) => ["prefix", m]), ...plan.adds.suffix.map((m) => ["suffix", m])].map(([type, m], i) => ({ type, m, g: each[i].error ? -1 : gain(each[i], focus) }));
-  const top = (type) => all.filter((x) => x.type === type && x.g > 0).sort((a, b) => b.g - a.g).slice(0, 3).flatMap((x) => x.m);
+  const top = (type) => all.filter((x) => x.type === type && x.g > 0).sort((a, b) => b.g - a.g).slice(0, 3).flatMap((x) => x.m.mods);
   return { ...plan.blank, mods: [...top("prefix"), ...top("suffix")] };
 }
-module.exports = { roomPlan, bestFind };
+// Сколько урона и живучести даёт каждое свойство этому персонажу. Из двух колец берём то, где пользы больше.
+function worthOf(room) {
+  const out = {};
+  for (const { slot, worth } of room) for (const [ref, e] of Object.entries(worth || {})) {
+    const at = (out[slot] ||= {}), had = at[ref];
+    at[ref] = had ? { damage: Math.max(had.damage, e.damage), life: Math.max(had.life, e.life) } : e;
+  }
+  return out;
+}
+module.exports = { roomPlan, bestFind, worthOf };

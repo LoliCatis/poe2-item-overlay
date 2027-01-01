@@ -13,5 +13,8 @@ contextBridge.exposeInMainWorld("api", {
   unwear: (place) => ipcRenderer.invoke("unwear", place),
   forget: (id) => ipcRenderer.invoke("forget", id),
   folder: () => ipcRenderer.invoke("folder"),
+  addBuild: (b) => ipcRenderer.invoke("addBuild", b),
+  renameBuild: (id, name) => ipcRenderer.invoke("renameBuild", id, name),
+  removeBuild: (id) => ipcRenderer.invoke("removeBuild", id),
   save: (p) => ipcRenderer.invoke("save", p),
 });

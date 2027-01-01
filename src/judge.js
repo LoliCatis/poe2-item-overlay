@@ -1,6 +1,6 @@
 "use strict";
 const TIERS = require("./data/tiers.json");
-const { weightsFor, COMFORT } = require("./build");
+const { weightsFor, measured, COMFORT } = require("./build");
 const { russian, jewelBase } = require("./item");
 const { isFlask, judgeFlask } = require("./flasks");
 
@@ -89,7 +89,8 @@ function rate(item, sums, profile) {
     // Если тиров нет (стат основы или уникальный), судим только по важности.
     const quality = top ? Math.min(1, s.value / top.value) : s.value > 0 ? 0.6 : 0;
     points += weight * Math.max(0, quality);
-    return { s, weight, top, quality, grade: gradeStat(weight, quality) };
+    const blind = !measured(profile, weights, s.ref);
+    return { s, weight, top, quality, blind, grade: blind ? "unknown" : gradeStat(weight, quality) };
   });
   const pick = (type) => Object.keys(table)
     .filter((k) => !k.includes(" + ") && table[k].type === type)
@@ -184,9 +185,9 @@ function judge(item, profile, worn = []) {
   const cmp = options[0];
   const r = cmp?.now || rate(item, sums, mine ? without(sums, profile) : profile);
 
-  const stats = r.rows.map(({ s, weight, top, quality, grade }) => ({
+  const stats = r.rows.map(({ s, weight, top, quality, grade, blind }) => ({
     text: s.count > 1 ? russian(s.ref, s.values) : s.text,
-    ref: s.ref, grade, label: weight ? STAT_LABEL[grade] : "Не нужно", weight,
+    ref: s.ref, grade, label: blind ? "Не посчитал" : weight ? STAT_LABEL[grade] : "Не нужно", weight,
     // Три отдельные оценки: как выпало, нужно ли билду, что меняется против надетой.
     quality: top ? GRADES[quality >= 0.8 ? 3 : quality >= 0.55 ? 2 : quality >= 0.35 ? 1 : 0] : null,
     tier: s.count === 1 && s.tier || null, use: usefulness(weight) + (grade === "trash" && weight >= 3 ? ", но слабо" : ""), range: top ? `${show(s.value)} из ${show(top.value)}` : "",
@@ -209,6 +210,8 @@ function judge(item, profile, worn = []) {
   const dps = bowDps(item);
   const dpsText = dps && !(cmp && bowDps(cmp.worn)) ? `DPS ${dps}` : "";
 
+  // Без гайда и без движка пользу части свойств никто не мерил: балл вышел бы заниженным, поэтому его нет.
+  const blind = !profile.worth && r.rows.some((x) => x.blind) && !(dps && cmp && bowDps(cmp.worn));
   const unique = item.rarity === "unique";
   if (unique) notes.push("Уникальная вещь: её особые свойства могли посчитаться не полностью");
   let compare = null;
@@ -217,9 +220,9 @@ function judge(item, profile, worn = []) {
   else if (cmp) compare = { ...cmp.view, other: options[1]?.view || null };
   return {
     name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, dpsValue: dps, need, early: q.level > profile.level, notes, stats, compare,
-    score: unique ? null : r.score,
-    grade: unique ? "unknown" : r.grade,
-    label: unique ? "Уникальная" : ITEM_LABEL[r.grade],
+    score: unique || blind ? null : r.score, blind,
+    grade: unique || blind ? "unknown" : r.grade,
+    label: unique ? "Уникальная" : blind ? "Не посчитал" : ITEM_LABEL[r.grade],
   };
 }
 

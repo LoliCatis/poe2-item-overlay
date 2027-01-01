@@ -10,7 +10,7 @@ const CELLS = {
   f1: ["life_flask", "Flask 1"], c1: ["charm", "Charm 1"], c2: ["charm", "Charm 2"], c3: ["charm", "Charm 3"], f2: ["mana_flask", "Flask 2"],
 };
 const FLASKS = { life_flask: "flask", mana_flask: "flask", charm: "other" };
-const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["sets", "Комплект"], ["history", "История"], ["tree", "Дерево"], ["settings", "Настройки"]];
+const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["sets", "Комплект"], ["history", "История"], ["tree", "Дерево"], ["builds", "Билды"], ["settings", "Настройки"]];
 const ASCENDANCY = { Deadeye: "Снайпер" };
 const FIRST = 3; // столько мест помечаем цифрами на снаряжении
 let last = null, tab = "hero", picked = null, pickedId = null, whyOpen = false, hopes = {};
@@ -115,7 +115,7 @@ function why(c, x) {
   const minus = [e?.damage <= -0.5 && `урон ${percent(e.damage)}`, e?.life <= -0.5 && `живучесть ${percent(e.life)}`, part(rows.filter((r) => r.good < 0)), ...(x.compare?.special || [])].filter(Boolean).join(", ");
   const notes = [x.compare?.weak, ...(e?.warn || []), g.borrowed && BORROWED, x.need].filter(Boolean);
   const box = el("details", "block why-box", null, el("summary", "", "Почему такой совет?"), el("dl", "", null, ...[
-    ["Совет", `${x.advice.label}. ${upper(x.advice.why)}`], ["Билд", `${g.title}, автор ${g.author}`], ["Этап", g.stage], ["Умение", g.skill || "не определено"], ["Важнее", g.focus.toLowerCase()],
+    ["Совет", `${x.advice.label}. ${upper(x.advice.why)}`], ["Билд", byWhom(g)], ["Где ты", g.stage.toLowerCase()], ["Умение", g.skill || "не определено"], ["Важнее", g.focus.toLowerCase()],
     ["За", plus], ["Против", minus], ["Учти", notes.join(". ")], ["Точность", x.sure && `${SURE[x.sure.level][0].replace("Точность ", "")}, ${x.sure.text}`],
   ].filter((r) => r[1]).flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v)])));
   box.open = whyOpen;
@@ -172,7 +172,7 @@ function drawItem(c) {
       if (body.length) parts.push(el("div", "block", null, ...body));
     }
     if (x.facts) parts.push(factList(x));
-    else parts.push(why(c, x), hope(x));
+    else parts.push(othersOf(x), why(c, x), hope(x));
     const old = slot !== "jewel" && c.worn.find((g) => g.place === x.compare?.place);
     parts.push(...(old ? [sideBySide(old, x)] : statList(x.stats)));
   } else {
@@ -296,6 +296,58 @@ function drawTree(c) {
     el("section", "plate", null, el("h2", "", "Насколько это свежее"), el("p", "", `Дерево из файла от ${when(c.build.time)}. Взял новые очки после этого, импортируй персонажа в Path of Building ещё раз. Смену правил и таланты восхождения не советую, их решай сам.`)))));
 }
 
+// --- Билды ---
+let naming = null, sureRemove = null;
+function drawBuilds(c) {
+  $("pobFile").replaceChildren(new Option(c.builds.length ? "Свежий персонаж" : "Билдов пока нет", ""), ...c.builds.map((x) => new Option(x.name, x.file)));
+  $("pobFile").value = c.builds.some((x) => x.file === c.profile.pobFile) ? c.profile.pobFile : "";
+  const had = $("newFile").value, free = c.builds.filter((x) => x.file !== c.build?.file && !c.targets.some((t) => t.file === x.file));
+  $("newFile").replaceChildren(...(free.length ? free : [{ name: "Других билдов в папках нет", file: "" }]).map((x) => new Option(x.name, x.file)));
+  if (free.some((x) => x.file === had)) $("newFile").value = had;
+  $("addFile").disabled = !free.length;
+  if (naming && $("targets").contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; // имя ещё печатают
+  const about = { me: "Польза каждого свойства измерена на твоём персонаже.", guide: "Важность свойств взята из гайда. Урон и живучесть всё равно твои." };
+  $("targets").replaceChildren(...c.targets.map((t) => {
+    const fits = t.fits.map((id) => c.seen.find((s) => s.id === id)).filter(Boolean);
+    const row = el("article", `target${t.on ? " on" : ""}`);
+    const head = el("h3", "", t.name);
+    if (naming === t.id) {
+      const input = el("input");
+      input.value = t.name; input.maxLength = 60; input.setAttribute("aria-label", "Название билда");
+      const done = (keep) => { if (naming !== t.id) return; naming = null; if (keep && input.value.trim() && input.value !== t.name) window.api.renameBuild(t.id, input.value); else draw(last); };
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); });
+      input.addEventListener("blur", () => done(true));
+      head.replaceChildren(input);
+    }
+    row.append(head, el("p", "", [t.author && `Автор ${t.author}.`, t.kind === "own" ? (t.file ? `Файл «${t.fileName}».` : "Свои приоритеты для твоего персонажа.") : t.bare ? "" : about[t.kind]].filter(Boolean).join(" ")),
+      el("p", "", [t.focus === "Поровну" ? "Урон и живучесть важны поровну" : `Важнее ${t.focus.toLowerCase()}`, t.keep.length && `не терять: ${t.keep.join(", ")}`, t.skill && `умение: ${t.skill}`].filter(Boolean).join("; ")));
+    if (t.bare) row.append(el("p", "warn", `${BORROWED}.`));
+    if (t.missing) row.append(el("p", "warn", "Файл пропал: его переименовали или перенесли. Удали этот билд и добавь заново."));
+    if (t.failed) row.append(el("p", "warn", "Посчитать этот билд не вышло, причина в log.txt рядом с программой."));
+    if (fits.length) row.append(el("div", "fits", null, el("b", "", "Здесь лучше того, что в билде:"), ...fits.slice(0, 8).map((s) => button(s.name, () => open(s.slot, s.id), "link"))));
+    else if (t.file && !t.missing && !t.failed) row.append(el("p", "", c.othersBusy ? "Примеряю твои находки…" : "Из просмотренных вещей ничего не лучше того, что в билде."));
+    const choose = button(t.on ? "Выбран" : "Выбрать", () => save({ target: t.id }));
+    choose.setAttribute("aria-pressed", String(t.on));
+    const tools = el("div", "buttons", null, choose, t.on ? button("Настроить советы", () => go("settings"), "link") : null);
+    if (t.kind === "own") tools.append(button("Переименовать", () => { naming = t.id; draw(last); $("targets").querySelector("input")?.select(); }, "link"),
+      button(sureRemove === t.id ? "Точно удалить?" : "Удалить", () => { if (sureRemove === t.id) { sureRemove = null; window.api.removeBuild(t.id); } else { sureRemove = t.id; draw(last); } }, "link"));
+    row.append(tools);
+    return row;
+  }));
+}
+async function addBuild(what) {
+  const r = await window.api.addBuild(what);
+  $("state").textContent = r.ok ? "" : r.error;
+  if (r.id && !what.file && !what.open) { naming = r.id; draw(last); $("targets").querySelector("input")?.select(); }
+}
+// Что вещь даст другим билдам.
+function othersOf(x) {
+  if (!x.others?.length) return null;
+  const word = { better: "лучше, чем там", trade: "на выбор", same: "как там", worse: "хуже, чем там", breaks: "не надеть" };
+  return el("div", "block others", null, el("h3", "", "Для других билдов"), el("table", "change fit", null, ...x.others.map((o) => el("tr", "", null, el("th", "", o.name),
+    el("td", trend(o.damage), `урон ${percent(o.damage)}`), el("td", trend(o.life), `живучесть ${percent(o.life)}`), el("td", o.kind === "better" ? "up" : o.kind === "trade" ? "" : "down", word[o.kind] + (o.sure ? "" : ", неточно"))))));
+}
+
 // --- Настройки ---
 // Образец карточки: настоящая вещь из истории, а пока её нет, придуманная.
 const SAMPLE = {
@@ -315,7 +367,7 @@ function drawSettings(c) {
   $("clear").parentElement.hidden = !c.seen.length;
   $("clear").textContent = `Забыть просмотренные вещи (${c.seen.length})`;
   $("empty").hidden = !!b;
-  $("why").textContent = c.foreignBuild ? `Билд «${c.foreignBuild}» не импортирован с персонажа. Если он твой, выбери его в списке ниже.` : c.emptyBuild ? `В билде «${c.emptyBuild}» нет вещей, поэтому я его не беру.` : "";
+  $("why").textContent = c.foreignBuild ? `Билд «${c.foreignBuild}» не импортирован с персонажа. Если он твой, выбери его на вкладке «Билды».` : c.emptyBuild ? `В билде «${c.emptyBuild}» нет вещей, поэтому я его не беру.` : "";
   $("why").hidden = !$("why").textContent;
   for (const k of document.querySelectorAll(".key-wear")) k.textContent = c.profile.wearKey;
   $("folder").textContent = c.folder;
@@ -340,8 +392,7 @@ function drawSettings(c) {
   $("skill").replaceChildren(new Option(c.exact.skill && !c.profile.skill ? `Из билда: ${c.exact.skillName}` : "Из билда", ""), ...skills.map((s) => new Option(c.exact.names[s] || s, s)));
   $("skill").value = c.profile.skill;
   $("saveUnknown").checked = c.profile.saveUnknown;
-  $("pobFile").replaceChildren(new Option(c.builds.length ? "Свежий персонаж" : "Билдов пока нет", ""), ...c.builds.map((x) => new Option(x.name, x.file)));
-  $("pobFile").value = c.builds.some((x) => x.file === c.profile.pobFile) ? c.profile.pobFile : "";
+  $("forWhom").textContent = `Советы: ${c.guide.title}`;
   drawSample(c);
 }
 
@@ -361,8 +412,17 @@ function draw(c) {
   $("name").textContent = b ? b.name : "Мой персонаж";
   $("from").textContent = [[auto && (ASCENDANCY[b.className] || b.className), `${c.now.level} уровень`].filter(Boolean).join(", "), c.fresh.text, b?.setTitle && `Комплект «${b.setTitle}»`, c.marked.length && `Отмечено в игре:\u00a0${c.marked.length}`].filter(Boolean).join(". ");
   $("from").className = c.fresh.old ? "warn" : "";
+  $("target").replaceChildren(...[["Мой персонаж", "me"], ["Гайды", "guide"], ["Свои билды", "own"]].map(([label, kind]) => {
+    const list = c.targets.filter((t) => t.kind === kind).map((t) => new Option(t.name, t.id));
+    if (kind === "me") return list[0];
+    if (!list.length) return "";
+    const group = el("optgroup", "", null, ...list);
+    group.label = label;
+    return group;
+  }));
+  $("target").value = c.profile.target;
   const g = c.guide, item = (k, v) => el("span", "", `${k}: `, el("b", "", v));
-  $("guide").replaceChildren(item("Билд", g.title), item("Автор", g.author), ...(g.skill ? [item("Умение", g.skill)] : []),
+  $("facts").replaceChildren(...(g.author ? [item("Автор", g.author)] : []), ...(g.skill ? [item("Умение", g.skill)] : []),
     item("Расчёт", auto && c.exact.on ? "Path of Building" : auto && c.exact.busy ? "запускается…" : "быстрая оценка по статам"), ...(auto && c.exact.problem ? [el("span", "warn", "Точный расчёт не запустился, причина в log.txt рядом с программой")] : []), ...(g.borrowed ? [el("span", "warn", `${BORROWED}.${auto && c.exact.on ? " Урон и живучесть при этом считаются точно." : ""}`)] : []));
   $("stages").replaceChildren(...(c.stages.length > 1 ? c.stages : []).map((s) => {
     const x = button(s.name, () => save({ stage: s.id }));
@@ -385,6 +445,7 @@ function draw(c) {
   if (tab === "sets") drawSets(c);
   if (tab === "history") drawHistory(c);
   if (tab === "tree") drawTree(c);
+  if (tab === "builds") drawBuilds(c);
   if (tab === "settings") drawSettings(c);
 }
 
@@ -395,13 +456,16 @@ async function save(change) {
   clearTimeout(note);
   if (r.ok) note = setTimeout(() => { $("state").textContent = ""; }, 1500);
 }
-for (const id of ["hotkey", "wearKey", "viewKey", "focus", "skill", "pobFile"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+for (const id of ["hotkey", "wearKey", "viewKey", "focus", "skill", "pobFile", "target"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
 for (const id of ["brief", "saveUnknown", "manual"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.checked }));
 for (const id of ["scale", "opacity", "min", "risk"]) {
   // Пока тянут ползунок, меняем только образец, записываем в конце.
   $(id).addEventListener("input", (e) => { $(`${id}Out`).textContent = `${e.target.value}%`; if (!["min", "risk"].includes(id)) drawSample({ ...last, profile: { ...last.profile, [id]: e.target.valueAsNumber } }); });
   $(id).addEventListener("change", (e) => save({ [id]: e.target.valueAsNumber }));
 }
+$("addFile").addEventListener("click", () => addBuild({ file: $("newFile").value }));
+$("openFile").addEventListener("click", () => addBuild({ open: true }));
+$("addOwn").addEventListener("click", () => addBuild({}));
 $("pick").addEventListener("click", () => window.api.folder());
 $("clear").addEventListener("click", () => { pickedId = null; window.api.forget("all"); });
 $("form").addEventListener("submit", (e) => {

@@ -59,6 +59,8 @@ const text = (a) => a.mods.map((m) => russian(m.ref, m.values)).join(" и ");
 const sign = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
 const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${sign(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${sign(e.life)}`].filter(Boolean).join(", ");
 
+// По чему видно, что ответы движка относятся к этому же списку вариантов.
+const print = (o) => (o && !o.stop ? JSON.stringify([!!o.quality, o.adds.map((a) => a.mods.map((m) => [m.ref, m.value]))]) : "");
 // results: { self: вещь против надетой, list: [каждый вариант против самой вещи] } или null, если точного расчёта нет.
 function potential(item, r, profile, results) {
   const o = options(item, profile);
@@ -91,4 +93,4 @@ function potential(item, r, profile, results) {
   const first = (q && gain(q, focus) >= SMALL && steps[0]) || steps.find((s) => !s.sure) || steps[0];
   return { label: "Можно улучшить", tone: "good", why: `${first.sure ? first.name : `${o.orb}`}${first.gives ? `, ${first.gives}` : first.sure ? "" : ", свойство случайное"}`, steps, best: ranked.slice(0, 3).map((x) => ({ text: x.text, gives: say(x.e) })) };
 }
-module.exports = { options, variants, potential };
+module.exports = { options, variants, potential, print };

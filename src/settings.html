@@ -13,7 +13,7 @@
 <div><h1 id="name"></h1><p id="from"></p></div>
 <div id="stages" role="group" aria-label="Этап билда"></div>
 </header>
-<div id="guide"></div>
+<div id="guide"><label>Смотрю на вещи для <select id="target"></select></label><div id="facts"></div></div>
 <nav id="tabs" role="tablist"></nav>
 
 <main id="page-hero" class="two">
@@ -29,6 +29,25 @@
 <main id="page-sets"></main>
 <main id="page-history"></main>
 <main id="page-tree"></main>
+<main id="page-builds" class="builds">
+<div class="stack">
+<section class="plate">
+<h2>Твой персонаж</h2>
+<label>Файл из Path of Building<select id="pobFile"></select></label>
+<div class="buttons"><button class="btn" id="pick" type="button">Выбрать папку с билдами</button></div>
+<p>Надетое, сопротивления и урон всегда берутся отсюда. Выбранный билд их не меняет.</p>
+</section>
+<section class="plate">
+<h2>Добавить билд</h2>
+<label>Из сохранённых в Path of Building<select id="newFile"></select></label>
+<div class="buttons"><button class="btn" id="addFile" type="button">Добавить</button><button class="btn" id="openFile" type="button">Открыть другой файл</button></div>
+<p>Каждую вещь, на которую ты нажмёшь, примерю и в нём. Если она там лучше, скажу оставить на потом.</p>
+<div class="buttons"><button class="btn" id="addOwn" type="button">Добавить свои приоритеты</button></div>
+<p>Тот же персонаж, но другие условия: например, один набор для боссов, другой для фарма.</p>
+</section>
+</div>
+<section class="plate"><h2>Для чего смотреть вещи</h2><div id="targets"></div></section>
+</main>
 
 <main id="page-settings">
 <section class="plate" id="empty">
@@ -53,7 +72,7 @@
 </section>
 <div>
 <section class="plate">
-<h2>Советы</h2>
+<h2 id="forWhom"></h2>
 <label>Чем наносишь урон<select id="skill"></select></label>
 <label>Что важнее при размене<select id="focus"></select></label>
 <label>Прибавка, ради которой стоит менять вещь <output id="minOut"></output><input id="min" type="range" min="1" max="10" step="1"></label>
@@ -67,10 +86,8 @@
 <label>Она на мне<select id="wearKey"></select></label>
 <label>Короче, подробнее<select id="viewKey"></select></label></div>
 </section>
-<section class="plate">
-<h2>Персонаж</h2>
-<label>Билд из Path of Building<select id="pobFile"></select></label>
-<div class="buttons"><button class="btn" id="pick" type="button">Выбрать папку с билдами</button></div>
+<section class="plate" id="byHand">
+<h2>Цифры персонажа</h2>
 <label class="check"><input id="manual" type="checkbox">Вписать цифры вручную</label>
 <form id="form"><div class="grid" id="fields"></div><button class="btn">Сохранить цифры</button></form>
 </section>

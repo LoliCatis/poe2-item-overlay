@@ -164,31 +164,34 @@ function createExact({ spawn, log, changed }) {
     const w = wanted, from = base, done = () => { if (wanted === w) wanted = null; changed(w.item); };
     const r = await c.ask({ cmd: "variants", slot: w.place, items: w.list.slice(w.got.length, w.got.length + 10) }, 20000);
     if (base !== from || job) return;
-    if (r.error) { log({ engine: r.error }); upgrades.set(w.item, null); return done(); }
+    if (r.error) { log({ engine: r.error }); upgrades.set(w.item, { key: w.key, none: true }); return done(); }
     w.got.push(...r.list);
-    const self = w.got[0], against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP), speed: 0, broken: broken(o, b) });
-    if (self.bad) { upgrades.set(w.item, null); return done(); }
+    const self = w.got[0], put = (x) => upgrades.set(w.item, x && { ...x, key: w.key }), against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP), speed: 0, broken: broken(o, b) });
+    if (self.bad) { put({ none: true }); return done(); }
     const found = results.get(w.item);
     if (w.parts && !found?.parts && w.got.length > w.parts) {
       if (found) found.parts = w.got.slice(1, w.parts + 1).map((o) => against(o, self));
       changed(w.item);
     }
     if (w.got.length < w.list.length) return;
-    upgrades.set(w.item, { self: against(self, base), list: w.got.slice(1 + w.parts).map((o) => against(o, self)) });
+    put({ self: against(self, base), list: w.got.slice(1 + w.parts).map((o) => against(o, self)) });
     done();
   }
   // По одному месту за раз: сначала польза каждого свойства, потом находка из лучших.
   async function nextRoom() {
     const w = roomWanted, { left, find, got } = w, from = base, plan = left.shift();
     if (!plan) { room = got; roomWanted = null; return changed(); }
-    const ask = (items) => c.ask({ cmd: "variants", slot: plan.place, items }, 20000), put = (m) => ({ ...plan.blank, mods: m });
+    const ask = (items) => c.ask({ cmd: "variants", slot: plan.place, items }, 20000), adds = [...plan.adds.prefix, ...plan.adds.suffix];
     const against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP) });
-    const r = await ask([plan.blank, ...[...plan.adds.prefix, ...plan.adds.suffix].map(put)]);
+    const r = await ask([plan.blank, ...adds.map((a) => ({ ...plan.blank, mods: a.mods }))]);
     if (base !== from || job || roomWanted !== w) return;
     if (r.error || r.list[0].bad) return log({ engine: "место не посчитано", slot: plan.slot, error: r.error });
-    const last = await ask([find(plan, r.list.slice(1).map((o) => against(o, r.list[0])))]);
+    const each = r.list.slice(1).map((o) => against(o, r.list[0]));
+    const last = await ask([find(plan, each)]);
     if (base !== from || job || roomWanted !== w || last.error || last.list[0].bad) return;
-    got.push({ place: plan.place, slot: plan.slot, ...against(last.list[0], base) });
+    // Свойства, которые выпадают только парой, по отдельности не меряли.
+    const worth = Object.fromEntries(adds.map((a, i) => [a.refs, each[i]]).filter(([refs, e]) => refs.length === 1 && !e.error).map(([refs, e]) => [refs[0], e]));
+    got.push({ place: plan.place, slot: plan.slot, worth, ...against(last.list[0], base) });
   }
   // Комплекты вещей. search: генератор из optimizer.js, он просит посчитать порцию и по ответам решает, что пробовать дальше.
   const CHUNK = 12;
@@ -299,10 +302,11 @@ function createExact({ spawn, log, changed }) {
       run();
     },
     // list: варианты вещи, первым идёт она сама.
-    askUpgrade(item, place, list, parts = 0) { if (base && place && !upgrades.has(item) && wanted?.item !== item) { wanted = { item, place, list, parts, got: [] }; run(); } },
-    upgrade: (item) => (!job && upgrades.get(item)) || null,
+    // k: какие свойства примеряли. Список зависит от билда, а ответы стоят по порядку, поэтому от другого списка они не подходят.
+    askUpgrade(item, place, list, parts = 0, k = "") { if (base && place && upgrades.get(item)?.key !== k && !(wanted?.item === item && wanted.key === k)) { wanted = { item, place, list, parts, key: k, got: [] }; run(); } },
+    upgrade(item, k = "") { const u = !job && upgrades.get(item); return u && !u.none && u.key === k ? u : null; },
     // plan: что примерить на каждое место; find собирает находку из полезных свойств.
-    askRoom(plan, find, k = "") { if (base && roomKey !== k + "!") { roomKey = k + "!"; roomWanted = { left: [...plan], find, got: [] }; run(); } },
+    askRoom(plan, find, k = "") { if (base && roomKey !== k + "!") { roomKey = k + "!"; roomWanted = { left: plan(), find, got: [] }; run(); } },
     // k отличает один подбор от другого, search() его начинает. Посчитанные комплекты помним, пока персонаж тот же.
     askSets(k, search, about) {
       if (!base || job || setsKey === k) return;
