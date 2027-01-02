@@ -45,7 +45,7 @@ const { appraise, appraiseLoot } = require("./appraise");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const aims = require("./aims");
-const { wantsOf, locksOf, cleanLocks } = require("./wants");
+const { wantsOf, guideShare, locksOf, cleanLocks } = require("./wants");
 const { slotsOf, colsOf, rankOf } = require("./slots");
 const { sheetOf, afterCampaign, alertsOf, nextOne } = require("./board");
 const { COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
@@ -662,8 +662,11 @@ function character() {
     const more = { ...r, gain: gain(r, aimNow()), seen: here.length, better: here.some((s) => s.advice.go), hidden: w && missed.length ? linesOf(seen.find((s) => sameItem(s.item, w))?.item || w, missed) : [] };
     const shop = tradeFor(r, p);
     // Новый набор: место тем важнее, чем меньше его целей закрывает надетое. Та же сумма, по которой ищет рынок.
-    const set = shop?.full ? { done: Math.max(0, Math.min(1, shop.worn / 100)) } : null;
-    return { ...more, set, score: set ? (100 - shop.worn) * shop.unit : more.gain, about: aboutFind(more), req: wantsOf({ slot: r.slot, item: w, r, search: shop, aim: aimNow(), gear: gearNow(), guideFirst: aimNow().id === "guide", blind: aimNow().blind, locks: locksAt(r.place, w, r.worth), needs: p.needs, attrs: p, seconds }), shop: shop && { must: shop.must, lends: shop.lends, full: shop.fresh } };
+    // По гайду проще и честнее: какую долю свойств его вещи уже даёт надетая.
+    const req = wantsOf({ slot: r.slot, item: w, r, search: shop, aim: aimNow(), gear: gearNow(), guideFirst: aimNow().id === "guide", blind: aimNow().blind, locks: locksAt(r.place, w, r.worth), needs: p.needs, attrs: p, seconds });
+    const share = refitSet() && aimNow().id === "guide" ? guideShare(r.slot, req) : null;
+    const set = share != null ? { done: share, guide: true } : shop?.full ? { done: Math.max(0, Math.min(1, shop.worn / 100)) } : null;
+    return { ...more, set, score: share != null ? (1 - share) * 100 : set ? (100 - shop.worn) * shop.unit : more.gain, about: aboutFind(more), req, shop: shop && { must: shop.must, lends: shop.lends, full: shop.fresh } };
   }).sort((a, b) => b.score - a.score);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: levelNow(), now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
@@ -688,17 +691,17 @@ function character() {
   const aim = aimNow(), names = (ids) => COMFORT.filter((c) => ids.includes(c.id)).map((c) => c.name.toLowerCase());
   out.aims = aims.AIMS.map((a) => ({ id: a.id, name: a.name, about: a.about, ready: a.id !== "guide" || !!guideSet(), blind: names(a.blind) }));
   out.axes = aims.AXES.map((a) => ({ ...a, max: aims.MOST }));
-  out.cols = colsOf(aim);
-  out.rank = rankOf(refitSet()?.title || "");
+  out.cols = colsOf(aim, !!refitSet());
+  out.rank = { ...rankOf(refitSet()?.title || "", aim), busy: exact.roomBusy() }; // сменили цель: пока busy, примеры ещё под прежнюю
   out.goalNow = guideSet() ? { name: guideSet().title, level: farmer.LEVEL } : null;
   const bars = Object.fromEntries(on.map((w) => [w.place, Object.entries(locksAt(w.place, w, room.find((r) => r.place === w.place)?.worth)).filter(([ref]) => ref.includes("#"))]));
-  out.slots = slotsOf({ was: numbers, items: on, locked: (place, id) => { const item = bars[place]?.length && itemById(id); return !item || bars[place].every(([ref, v]) => trade.has(item, ref) >= Math.floor(v)); }, room, worn: out.worn, seen: found.map((x) => ({ ...x, gain: x.compare?.exact ? gain(x.compare.exact, aim) : 0 })), aim, ready: !!exact.room() && !exact.roomBusy(), blind: names(aim.blind) });
+  out.slots = slotsOf({ set: !!refitSet(), was: numbers, locked: (place, id) => { const item = bars[place]?.length && itemById(id); return !item || bars[place].every(([ref, v]) => trade.has(item, ref) >= Math.floor(v)); }, room, worn: out.worn, seen: found.map((x) => ({ ...x, gain: x.compare?.exact ? gain(x.compare.exact, aim) : 0 })), aim, ready: !!exact.room() && !exact.roomBusy(), blind: names(aim.blind) });
   // Пока движок молчит или числа вписаны рукой, показываем известное: здоровье и сопротивления.
   const sheet = sheetOf(numbers || { life: p.life, pool: p.mana, fire: p.fire, cold: p.cold, lightning: p.lightning, chaos: p.chaos, cap: p.caps });
   out.sheet = sheet && { now: sheet, later: afterCampaign(sheet, later()), plan: sum ? sheetOf(sum.now) : null };
   out.plant = build && !profile.manual ? treeNow() : null;
   out.alerts = alertsOf({ now: sheet, later: out.sheet?.later, needs: p.needs, attrs: p, stale: !profile.manual && out.fresh?.old, tree: out.plant, check: (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length });
-  out.nextOne = nextOne({ full: out.full, next: out.next });
+  out.nextOne = nextOne({ full: out.full, next: out.next, worth: (e) => gain(e, aim), min: profile.min });
   out.death = deathShown(found, seen, named(on));
   out.settled = exact.settled();
   return out;

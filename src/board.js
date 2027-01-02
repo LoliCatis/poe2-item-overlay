@@ -46,13 +46,14 @@ function alertsOf({ now, later = null, needs = {}, attrs = {}, stale = false, tr
 }
 
 // Одно следующее дело. Сначала первый шаг полного плана, он посчитан вместе с остальными, потом общий список дел.
-function nextOne({ full = null, next = [] }) {
+// worth: польза по цели. Вещь без заметной пользы («Примерь» ради бега, а живучесть вниз) первым делом не называем.
+function nextOne({ full = null, next = [], worth = () => Infinity, min = 0 }) {
   const s = full?.steps?.[0];
   if (s) {
     const runes = [...(s.put || []).map((r) => `${r.n > 1 ? `${r.n} × ` : ""}«${r.name}»`), ...(s.over || []).map((o) => `«${o.to}»`)].join(", ");
     return { title: s.kind === "wear" ? `Надень «${s.name}»` : s.kind === "gem" ? `Поддержка «${s.name}» вместо «${s.old}»` : `Вставь руны: ${runes}`, e: s.e, act: { kind: s.kind, slot: s.slot || "", id: s.id ?? null, place: s.place || "" }, why: [s.kind === "wear" && s.old && `Вместо «${s.old}»`, s.kind === "wear" && runes && `Руны: ${runes}`, s.kind === "runes" && s.name && `В «${s.name}»`, s.lost].filter(Boolean) };
   }
-  const n = next[0];
+  const n = next.find((x) => !(x.kind === "wear" && x.e && worth(x.e) < min));
   return n ? { title: n.title || "Найди замену", e: n.e || null, act: { kind: n.kind, slot: n.slot || "", id: n.id ?? null, place: n.place || "", tab: n.tab || "" }, why: n.why || [] } : null;
 }
 module.exports = { sheetOf, afterCampaign, alertsOf, nextOne };

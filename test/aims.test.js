@@ -5,8 +5,9 @@ const assert = require("node:assert/strict");
 const aims = require("../src/aims");
 const { parseItem } = require("../src/item");
 const { searchFor, fullGoals } = require("../src/trade");
-const { wantsOf, locksOf, cleanLocks } = require("../src/wants");
-const { slotsOf, colsOf, PLACES } = require("../src/slots"), { alertsOf, sheetOf } = require("../src/board");
+const { roomPlan, bestFind } = require("../src/room");
+const { wantsOf, guideShare, locksOf, cleanLocks } = require("../src/wants");
+const { slotsOf, colsOf, PLACES } = require("../src/slots"), { alertsOf, sheetOf, nextOne } = require("../src/board");
 const { GUIDES } = require("../src/build");
 
 const SET = GUIDES.farmer.set, make = (cls, base, head, ...mods) => parseItem([`Item Class: ${cls}`, "Rarity: Rare", "Test Thing", base, "--------", ...head, "Item Level: 70", "--------", ...mods].join("\n"));
@@ -78,13 +79,30 @@ test("в рейтинге всегда десять мест, а слабый п
   assert.equal(list[2].main.tone, "even");
   assert.ok(list.slice(3).every((x) => x.gain === null && x.score === null), "непосчитанное не ноль");
 });
-test("у каждой цели свои столбцы, не больше четырёх, а чего движок не знает, помечено", () => {
-  for (const a of aims.AIMS) { const cols = colsOf(aims.of({ aim: a.id })); assert.ok(cols.length >= 1 && cols.length <= 4 && cols.every((c) => c.name.length <= 12), a.id); }
+test("у каждой цели свои столбцы, не больше четырёх, и последний объясняет порядок", () => {
+  for (const a of aims.AIMS) for (const set of [false, true]) { const cols = colsOf(aims.of({ aim: a.id }), set); assert.ok(cols.length > 1 && cols.length <= 4 && cols.every((c) => c.name.length <= 12), a.id); assert.equal(cols.some((c) => c.id === (a.id === "guide" && set ? "done" : "score")), true); }
   const was = { rate: 2, run: 20, flight: 30, mana: { net: -10, seconds: 30 } }, next = { rate: 2.5, run: 25, flight: 30, mana: null };
-  const go = (aim) => slotsOf({ worn, items: [{ ...quiver, place: "Weapon 2" }], aim: aims.resolve(aim), was, ready: true, room: [row("Weapon 2", "quiver", { now: next })] })[0].cells;
+  const go = (aim, more) => slotsOf({ worn, aim: aims.resolve(aim), was, ready: true, set: true, room: [row("Weapon 2", "quiver", { now: next, score: 3, ...more })] })[0].cells;
   const farm = go("farm");
-  assert.deepEqual([farm.run.text, farm.rate.text, farm.flight.text, farm.manakill.text, farm.manakill.blind], ["+5%", "+0,5", "0", "−13", true]);
+  assert.deepEqual([farm.run.text, farm.rate.text, farm.flight.text, farm.score.text], ["+5%", "+0,5", "", "+3%"]);
   assert.deepEqual([go("boss").mana.text, go("boss").drain.text], ["хватит", ""], "секунд нет, число не выдумываем");
+  assert.equal(go("guide", { set: { done: 0.58, guide: true } }).done.text, "58%");
+});
+test("доля гайда: среднее по его свойствам, сверх цели не засчитываем", () => {
+  const r = (now, goal, from = "guide") => ({ now, goal, from });
+  assert.equal(guideShare("ring", { must: [r(60, 30)], want: [r(10, 20), r(0, 9), r(99, 9, "calc")] }), 0.5);
+  assert.equal(guideShare("bow", { must: [], want: [r(1, 2)] }), null, "лук любой самый сильный");
+});
+test("в новом наборе пример не теряет стихии старой вещи: их добирает остальной набор", () => {
+  const plan = roomPlan([{ ...gloves, place: "Gloves" }], { level: 66 })[0], each = [...plan.adds.prefix, ...plan.adds.suffix].map((a) => ({ damage: a.refs[0] === "#% increased Attack Speed" ? 9 : 0, life: 0 }));
+  const cold = (points) => bestFind(plan, each, "even", points).mods.flat().filter((l) => /Cold Resistance/.test(l));
+  assert.deepEqual([cold(null), cold({})], [[], ["+20% to Cold Resistance"]]);
+});
+test("первым делом не советуем вещь, от которой по цели толку нет", () => {
+  const next = [{ kind: "wear", title: "Примерь «A»", e: e(0, -4) }, { kind: "find", title: "" }], go = (v) => nextOne({ next: v, worth: (x) => aims.gain(x, "even"), min: 2 });
+  assert.equal(go(next).act.kind, "find");
+  assert.equal(go([{ ...next[0], e: e(9, 0) }]).act.kind, "wear");
+  assert.equal(go([next[0]]), null);
 });
 test("предупреждаем об отставшем дереве и неизвестных талантах", () => {
   const sheet = sheetOf({ damage: 1, full: { fire: 80, cold: 80, lightning: 80 }, chaos: 50 }), keys = (tree) => alertsOf({ now: sheet, tree }).map((x) => x.key);

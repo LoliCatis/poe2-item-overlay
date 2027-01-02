@@ -67,4 +67,9 @@ function wantsOf({ slot, item, r, search, aim = null, gear = null, guideFirst = 
   }
   return { must, want, keep };
 }
-module.exports = { brief, wantsOf, locksOf, cleanLocks };
+// Какую долю вещи гайда закрывает надетое: среднее по его свойствам, сверх цели не засчитываем. Лук гайд просит любой самый сильный, доли у него нет.
+function guideShare(slot, { must, want }) {
+  const rows = slot === "bow" ? [] : [...must, ...want].filter((x) => x.from === "guide" && x.goal > 0);
+  return rows.length ? rows.reduce((n, x) => n + Math.max(0, Math.min(1, (x.now || 0) / x.goal)), 0) / rows.length : null;
+}
+module.exports = { guideShare, brief, wantsOf, locksOf, cleanLocks };
