@@ -19,7 +19,7 @@ const keys = {}, ipc = {}, on = {}, sent = { result: [], character: [] }, asked 
 const held = new Set(); // какие клавиши заняты прямо сейчас
 let clip = "", stamp = 1, title = "Path of Exile 2";
 class Window {
-  constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)) }; }
+  constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)), on() {}, setZoomFactor() {} }; }
   setAlwaysOnTop() {} setIgnoreMouseEvents() {} loadFile() {} on() {} focus() {} hide() {} showInactive() {} setBounds() {} getBounds() { return { x: 480, y: 520, width: 440, height: 400 }; }
   isVisible() { return true; } isMinimized() { return false; }
 }

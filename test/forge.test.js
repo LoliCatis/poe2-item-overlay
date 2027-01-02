@@ -27,6 +27,12 @@ test("магическая стала редкой, обычная магиче�
   assert.ok(!grown(magic, thing({ base: "Замшевые перчатки" })));
   assert.ok(!grown(magic, thing({ props: { ilvl: 71 } })));
 });
+test("вещь торговца не пара белой вещи игрока, а своя выставленная узнаётся по имени", () => {
+  const white = thing({ rarity: "normal", name: "Кожаные перчатки", base: "", mods: [] }), magic = thing({ rarity: "magic", name: "Кожаные перчатки огня", base: "", mods: [FIRE] }), ask = { amount: 5, currency: "exalted" };
+  assert.ok(previous([rec(white)], magic, NOW));
+  assert.equal(previous([rec(white)], magic, NOW, ask), null);
+  assert.ok(previous([rec(thing())], thing({ mods: [LIFE, FIRE, COLD, DEX] }), NOW, ask));
+});
 test("руна, гнездо, качество и осквернение видны; два одинаковых свойства не путаются", () => {
   const rune = mod("+#% к холоду", 14, { rune: true });
   assert.deepEqual(diff(thing({ sockets: 1 }), thing({ sockets: 2, props: { ilvl: 70, quality: 20 }, corrupted: true, mods: [LIFE, FIRE, COLD, rune] })), { gone: [], came: ["+14% к холоду (руна)", "Осквернена, сферами больше не изменить"], moved: [{ text: "Качество 20%", from: "0" }, { text: "Гнёзд: 2", from: "1" }] });

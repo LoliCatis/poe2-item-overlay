@@ -32,10 +32,11 @@ function diff(old, now) {
   if (now.corrupted && !old.corrupted) came.push("Осквернена, сферами больше не изменить");
   return gone.length || came.length || moved.length ? { gone, came, moved } : null;
 }
+// ask: цена торговца. Вещь с ценой это чужая находка, а не белая вещь игрока после сферы: её узнаём только по имени.
 // Прошлый взгляд на эту же вещь, если с тех пор она изменилась. Записи разных версий не сравниваем: программа могла просто научиться читать свойство.
-function previous(seen, item, now = Date.now()) {
+function previous(seen, item, now = Date.now(), ask = null) {
   if (!item?.slot || item.unidentified) return null;
-  const near = (s) => now - s.time < LATELY, same = (s) => copy(s.item, item) || again(s.item, item) || (near(s) && (alike(s.item, item) || (grown(s.item, item) && (s.item.rarity !== "normal" || now - s.time < FRESH))));
+  const near = (s) => now - s.time < LATELY, same = (s) => copy(s.item, item) || again(s.item, item) || (near(s) && (alike(s.item, item) || (!ask && grown(s.item, item) && (s.item.rarity !== "normal" || now - s.time < FRESH))));
   const s = seen.filter((x) => x.item.slot === item.slot && !x.item.unidentified && same(x)).sort((a, b) => b.time - a.time)[0];
   if (!s || s.item.v !== item.v) return null;
   const change = diff(s.item, item);

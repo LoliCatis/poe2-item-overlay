@@ -1,29 +1,37 @@
 /* Окно персонажа */
-body{background:var(--ink);padding:16px 24px;min-height:100vh;display:flex;flex-direction:column}
+body{background:var(--ink);padding:10px 28px 16px;min-height:100vh;display:flex;flex-direction:column}
+body>*{width:100%;max-width:1400px;margin-inline:auto}
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-header{display:flex;align-items:center;gap:18px}
+header{display:flex;align-items:center;gap:14px}
 header>div:nth-child(2){flex:1}
 header img{flex:none}
-h1{font-size:36px;color:var(--gold);overflow-wrap:anywhere}
+h1{font-size:28px;color:var(--gold);overflow-wrap:anywhere}
 h2{font-size:22px;color:var(--gold)}
 h3{font-size:19px;color:var(--gold)}
-header p{margin-top:4px;color:var(--dim)}
+header p{margin-top:1px;color:var(--dim)}
 .btn{min-height:40px;padding:0 16px;border:1px solid var(--bronze);background:var(--raised);font-weight:500}
 .btn:hover{background:#323740}
 #stages{display:flex;flex:none}
 #stages .btn+.btn{border-left:0}
+#refresh{display:grid;justify-items:start;line-height:1.15;padding-block:3px}#refresh small{color:var(--dim);font-size:14px;font-weight:400}#refresh.old{border-color:#efc35c}#refresh.old small{color:#efc35c}#freshness{color:var(--dim)}#trust{margin:8px 0 14px}
 .btn[aria-pressed=true]{background:#5d4929;border-color:var(--gold);color:#fff}
 #guide{margin-top:10px;display:flex;flex-wrap:wrap;gap:4px 26px;color:var(--dim)}
 #guide b{color:var(--text);font-weight:500}
 #guide .warn{flex-basis:100%}
-#tabs{display:flex;flex-wrap:wrap;gap:0;margin:14px 0 18px;border-bottom:1px solid var(--bronze)}
-#tabs button{min-height:44px;padding:0 8px;border:0;border-bottom:3px solid transparent;background:none;color:var(--dim);font:700 19px/1 Philosopher,"Segoe UI",serif}
-#tabs button:hover{color:var(--text)}
+nav{display:flex;flex-wrap:wrap}
+nav button{border:0;background:none;color:var(--dim)}
+nav button:hover{color:var(--text)}
+nav span{margin-left:6px;padding:1px 7px;border-radius:9px;background:#31402c;color:#a9dc8c;font:600 14px/1.3 "Fira Sans",sans-serif}
+#tabs{gap:2px;margin-top:4px;border-bottom:1px solid var(--bronze)}
+#tabs button{min-height:42px;padding:0 18px;border-bottom:3px solid transparent;font:700 21px/1 Philosopher,"Segoe UI",serif}
+#tabs button:first-child{padding-left:0}
 #tabs button[aria-selected=true]{color:var(--gold);border-bottom-color:var(--gold)}
-#tabs span{margin-left:5px;font:600 16px/1 "Fira Sans",sans-serif;color:#96d274}
-main{flex:1}
+#pages{gap:4px;margin-top:6px}#pages[hidden]{display:none}
+#pages button{min-height:34px;padding:0 14px;font-weight:500;font-size:17px}
+#pages button[aria-selected=true]{background:var(--raised);color:var(--text)}
+main{flex:1;padding-top:12px}
 .two{display:grid;grid-template-columns:minmax(0,10fr) minmax(0,13fr);gap:24px;align-items:start}
 .plate{border:1px solid var(--line);background:var(--panel)}
 .framed{position:relative}
@@ -241,3 +249,73 @@ select.have{width:160px}
 .draft p{margin-bottom:12px}.draft>.buttons{margin-top:12px}
 .deed+.got{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px 58px}
 .disagree .ways{margin:10px 0}.disagree pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:16px;color:var(--dim);margin:8px 0 0}
+
+/* У раскрывающихся строк видна стрелка */
+details>summary{list-style:none}
+details>summary::-webkit-details-marker{display:none}
+details:not(.deed)>summary::before{content:"";display:inline-block;width:7px;height:7px;margin:0 10px 2px 2px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
+details[open]:not(.deed)>summary::before{transform:rotate(45deg)}
+@media(prefers-reduced-motion:reduce){details>summary::before{transition:none!important}}
+
+/* Рост зелёный со стрелкой вверх, потеря красная со стрелкой вниз */
+.shift b,.cells b{color:var(--c)}.shift.even b,.cells .even b{color:var(--dim)}
+.shift.up b::before,.cells .up b::before,.num.up::before{content:"▲ ";font-size:.62em;vertical-align:.2em}
+.shift.down b::before,.cells .down b::before,.num.down::before{content:"▼ ";font-size:.62em;vertical-align:.2em}
+
+/* Главная */
+#page-home:not([hidden]){display:grid;grid-template-columns:minmax(0,11fr) minmax(0,10fr);gap:40px;align-items:start}
+.bigs{display:flex;flex-wrap:wrap;gap:8px 48px}
+.bigs strong{display:block;font:700 60px/1 Philosopher,"Segoe UI",serif;font-variant-numeric:lining-nums;color:var(--text);white-space:nowrap}
+.bigs span{color:var(--dim);font-size:17px}
+.vitals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 20px;margin-top:24px}
+.vital span{display:block;color:var(--dim)}.vital b{font-size:24px;line-height:1.2}.vital small{display:block;color:var(--dim);font-size:15px}
+.orbs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:26px 0 20px;text-align:center}
+.orbs .orb{width:68px;height:68px}.orbs .orb svg{color:#fff}
+.orbs b{display:block;font-size:24px;line-height:1.15}.orbs span,.orbs small{display:block;color:var(--dim)}.orbs small{font-size:15px}
+.orbs .low b{color:#f58370}.orbs .warnish b{color:#efc35c}.orbs .then{color:#efc35c}
+.orbs .fire{--e:#a8431f}.orbs .cold{--e:#2c6f9e}.orbs .lightning{--e:#9a8420}.orbs .chaos{--e:#74408c}
+.todo{display:grid;gap:18px}.todo .plate{padding:18px 20px}
+.todo details p,.self details p,.picker details p{color:var(--dim);margin-top:6px}
+.self .facts{display:flex;flex-wrap:wrap;gap:4px 22px;margin:10px 0;color:var(--dim)}.self .facts b{color:var(--text)}
+.self .damage{display:grid;gap:8px;color:var(--dim)}.self .damage>div{display:grid;grid-template-columns:1fr auto;gap:0 12px}.self .damage b{color:var(--text)}.self .damage small{grid-column:1/-1;font-size:14px}
+.upnext{border-color:var(--bronze)!important;background:linear-gradient(160deg,#2a2620,var(--panel) 60%)!important}
+.deedname{margin:10px 0 4px;font-size:22px;line-height:1.25;font-weight:600}.upnext .calm{font-size:22px;margin:8px 0}
+.upnext .gains{font-size:20px;gap:0 24px}.upnext .buttons{margin:14px 0 10px;align-items:center}
+.todo .alert{display:grid;grid-template-columns:30px minmax(0,1fr) 14px;gap:12px;align-items:center;width:calc(100% + 40px);margin-inline:-20px;padding:11px 20px;border:0;background:none;text-align:left;font-size:18px;font-weight:500}
+.todo .alert:hover{background:var(--raised)}.todo .alert+.alert{border-top:1px solid #292d34}.todo h2+.alert{margin-top:8px}
+.alert i{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font:700 18px/1 "Fira Sans",sans-serif;background:#efc35c;color:#1b1407}.alert.bad i{background:#f58370}
+.alert small{display:block;font-weight:400;font-size:15px;color:var(--dim)}
+.alert::after,.place:not(.head)::after{content:"";width:8px;height:8px;border:solid var(--dim);border-width:2px 2px 0 0;transform:rotate(45deg)}
+
+/* Подбор */
+.ask{font-size:24px}
+.aims{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.aim{min-height:38px;padding:0 16px;border:1px solid var(--line);border-radius:21px;background:var(--panel);font-weight:500}
+.aim:hover{border-color:var(--gold)}.aim[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#1b1407}.aim:disabled{opacity:.45;cursor:default}
+.terms{display:flex;gap:16px;justify-content:space-between;align-items:start;margin:10px 0 8px}.terms details{flex:1}.terms summary{padding:6px 0}.terms>.btn{min-height:36px}#page-pick .terms .purse>.btn{display:none}#page-pick .terms .purse-more .btn{display:block}
+.axes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 24px;margin-top:14px}.blind{margin-top:10px;color:var(--dim)}
+#page-pick .purse{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin:6px 0 4px}
+#page-pick .purse label{font-size:15px}#page-pick .purse>label input{width:130px}#page-pick .purse select{width:auto}#page-pick .purse-more{display:contents}#page-pick .purse p{display:none}
+#page-pick .purse-more label{order:-1}#page-pick .purse-more input{width:100px}
+.picker{display:grid;grid-template-columns:minmax(0,19fr) minmax(0,10fr);gap:24px;align-items:start}
+.place{display:grid;grid-template-columns:24px 28px 114px 124px minmax(0,1fr) 72px 84px 12px;gap:10px;align-items:center;width:100%;min-height:37px;padding:2px 12px;border:0;border-left:3px solid transparent;background:none;text-align:left}
+.place+.place{border-top:1px solid #292d34}.place svg{width:26px;height:26px;color:var(--dim)}
+.place .n{color:var(--gold);font:700 20px/1 Philosopher,serif;text-align:right}.place .seek{display:block;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.place .done{grid-column:span 2}.upnext .stage{color:var(--dim);margin-top:2px}
+.place .num{text-align:right;font-weight:600;color:var(--c);white-space:nowrap}.place .num.even{color:var(--dim);font-weight:400}
+.place:not(.head):hover{background:var(--panel)}.place[aria-pressed=true]{background:var(--raised);border-left-color:var(--gold)}.place[aria-pressed=true] svg{color:var(--gold)}
+.place.head{min-height:24px;color:var(--dim);font-size:15px}.place.head .num{font-weight:400;color:var(--dim)}
+.detail{padding:20px 22px;position:sticky;top:12px}.detail h2{font-size:26px}.detail h3{margin-top:18px}.detail p{color:var(--dim);margin-top:4px}.detail .say{color:var(--text)}
+.detail .buttons{margin:16px 0 0}.extra{margin-top:16px}.detail details{margin-top:12px}
+.cells b{white-space:nowrap}.cells{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:14px}.cells span{display:block;color:var(--dim)}.cells b{font-size:28px;line-height:1.15}
+.wants{list-style:none;padding:0;margin-top:6px}.wants li{padding:7px 0}.wants li+li{border-top:1px solid #292d34}
+
+/* Эндгейм */
+#page-end:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+#page-end .plate{margin:0;padding:18px 20px}#blows{grid-row:span 2}#blows p{color:var(--dim);margin-top:12px}#blows p b{color:var(--text)}
+.blow{display:grid;grid-template-columns:28px 130px minmax(0,1fr) 72px;gap:12px;align-items:center;padding:10px 0}.blow svg{width:28px;height:28px}.blow b{text-align:right;font-size:20px}.blow small{display:block;color:#f58370;font-size:15px}
+.meter{height:10px;background:var(--ink)}.meter i{display:block;height:100%;background:#8b8577}.blow.low .meter i{background:#f58370}
+@media(max-width:1000px){#page-home:not([hidden]),.picker,#page-end:not([hidden]){grid-template-columns:minmax(0,1fr)}.axes{grid-template-columns:1fr 1fr}.detail{position:static}}
+@media(max-width:700px){body{padding-inline:14px}header{flex-wrap:wrap}.place{grid-template-columns:22px 96px minmax(0,1fr) 62px 62px;gap:8px}.place svg,.place::after,.place .use,.place.head span:nth-child(4){display:none}.place .done{grid-column:auto}.place.head span:nth-child(2){display:none}.vitals{grid-template-columns:1fr 1fr}.bigs strong{font-size:44px}}
+/* На большом экране всё крупнее, а не мелко посередине. body не трогаем: по нему считает keep.js */
+@media(min-width:1700px){header,nav,main,footer{zoom:1.2}}

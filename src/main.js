@@ -17,6 +17,7 @@ const forge = require("./forge");
 const death = require("./death");
 const { REASONS, report } = require("./disagree");
 const { openCalc } = require("./calc");
+const { board } = require("./board");
 const { remember: recall, clean, rank, sameBody, surely, altered: changedIn, reforged, twins, merge, GO, LOSES } = require("./seen");
 const { createExact, findEngine, gain, idOf } = require("./exact");
 const { toEnglish, russianName } = require("./english");
@@ -101,7 +102,7 @@ function cleanProfile(raw) {
   out.deaths = Object.fromEntries(Object.entries(plainObject(raw?.deaths) ? raw.deaths : {}).map(([who, list]) => [who, death.clean(list)]).filter(([, list]) => list.length));
   out.route = route.ROUTES[raw?.route] ? raw.route : "";
   // Вид карточки.
-  for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
+  for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100], zoom: [80, 150] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
   out.plain = raw?.plain === true;
   out.pin = cleanPin(raw?.pin);
   out.spot = SPOTS[raw?.spot] && (raw.spot !== "fixed" || out.pin) ? raw.spot : DEFAULT_PROFILE.spot;
@@ -668,6 +669,8 @@ function character() {
   out.aims = Object.entries(fullplan.AIMS).map(([id, name]) => ({ id, name }));
   out.death = deathShown(found, seen, named(on));
   out.settled = exact.settled();
+  const base = profile.manual ? null : exact.state().base;
+  Object.assign(out, board(out, { numbers: base && exact.numbers(base), drop: later(), check: (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length }));
   return out;
 }
 // План прокачки. Пока новый считается, держим прежний: следующий шаг нужен сразу после отметки «взял».
@@ -859,10 +862,12 @@ function createOverlay() {
   overlay.loadFile(path.join(__dirname, "overlay.html"));
 }
 
+const zoomed = () => settings?.webContents.setZoomFactor(profile.zoom / 100);
 function openSettings() {
   if (settings) return settings.focus();
   settings = new BrowserWindow({ width: Math.min(1280, screen.getPrimaryDisplay().workArea.width), height: Math.min(860, screen.getPrimaryDisplay().workArea.height), minWidth: 560, minHeight: 480, title: "Мой персонаж", autoHideMenuBar: true, backgroundColor: "#131519", webPreferences });
   settings.loadFile(path.join(__dirname, "settings.html"));
+  settings.webContents.on("did-finish-load", zoomed);
   settings.on("restore", showCharacter);
   settings.on("closed", () => { settings = null; stopMoving(false); });
 }
@@ -1049,7 +1054,7 @@ async function hold(item, ms) {
 // «Было и стало»: прежний вид вещи держим, пока её не изменят снова, чтобы повторное F4 не стёрло ответ.
 let forged = null;
 function noteForge(item) {
-  const got = forge.previous(seen, item);
+  const got = forge.previous(seen, item, Date.now(), asks.get(item));
   if (got) forged = { ...got, item, at: Date.now() };
   else if (forged && Date.now() - forged.at < forge.LATELY && !forge.diff(forged.item, item) && forged.item.slot === item.slot && forged.item.name === item.name) forged.item = item;
   else forged = null;
@@ -1329,6 +1334,7 @@ ipcMain.handle("save", (_, raw) => {
   // После кампании игра снимает ещё 10% стихий. Вписанные руками цифры сдвигаем, билд из PoB сдвигает current().
   if (profile.stage !== before && !checked) for (const key of ELEMENTS) profile[key] += STAGES[profile.stage].penalty - STAGES[before].penalty;
   const r = store();
+  zoomed();
   refreshBuild();
   pushCharacter();
   return r;
@@ -1546,21 +1552,21 @@ async function steadyTest() {
   settings.setContentSize(760, 260);
   await sleep(1000);
   const data = () => page.send("character", character());
-  const bad = [], seenTabs = await run(`return [...document.querySelectorAll("#tabs [data-tab]")].map((t) => t.dataset.tab)`);
+  const bad = [], seenTabs = await run(`return PAGES`);
   for (const id of seenTabs) {
     // Вкладку нажимает игрок, поэтому фокус остаётся на ней: именно он и тянул страницу наверх.
-    const was = await run(`const t = document.querySelector('[data-tab="${id}"]'); t.focus(); t.click(); await new Promise((r) => setTimeout(r, 300));
+    const was = await run(`go("${id}"); const t = document.querySelector('#pages [data-tab="${id}"]') || document.querySelector('#tabs [aria-selected=true]') || document.getElementById("refresh"); t.focus(); t.click(); await new Promise((r) => setTimeout(r, 300));
       const d = document.querySelector("main:not([hidden]) details"); if (d) d.open = true;
       scrollTo(0, 1e6); await new Promise((r) => setTimeout(r, 60)); scrollBy(0, -20); await new Promise((r) => setTimeout(r, 60)); return { y: scrollY, open: !!d };`);
     for (let i = 0; i < 4; i++) { data(); await sleep(60); }
     const now = await run(`return { y: scrollY, open: !!document.querySelector("main:not([hidden]) details[open]") }`);
     if (!(was.y > 0) || Math.abs(now.y - was.y) > 1 || now.open !== was.open) bad.push([id, was, now]);
   }
-  await run(`document.querySelector('[data-tab="market"]').click(); await new Promise((r) => setTimeout(r, 200)); const i = document.getElementById("budget"); i.focus(); i.value = "123";`);
+  await run(`go("market"); await new Promise((r) => setTimeout(r, 200)); const i = document.getElementById("budget"); i.focus(); i.value = "123";`);
   for (let i = 0; i < 3; i++) { data(); await sleep(60); }
   const typed = await run(`const i = document.getElementById("budget"); return i.value === "123" && document.activeElement === i;`);
   // Данные стали короче и снова длиннее: возвращаемся туда, где читали.
-  const back = await run(`document.querySelector('[data-tab="history"]').click(); scrollTo(0, 1e6); scrollBy(0, -20); const y = scrollY, c = last; draw({ ...c, seen: [], own: null }); draw(c); return [y, scrollY];`);
+  const back = await run(`go("history"); scrollTo(0, 1e6); scrollBy(0, -20); const y = scrollY, c = last; draw({ ...c, seen: [], own: null }); draw(c); return [y, scrollY];`);
   console.log("STEADY", JSON.stringify({ tabs: seenTabs.length, bad, typed, back }));
   if (bad.length || !typed || Math.abs(back[0] - back[1]) > 1) throw new Error("Перерисовка сбивает прокрутку, подробности или набранный текст");
   settings.destroy();
