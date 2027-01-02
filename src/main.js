@@ -44,7 +44,7 @@ const fullplan = require("./upgrade");
 const farmer = require("./farmer");
 const pricing = require("./market");
 const { createLens } = require("./lens");
-const { priceList } = require("./lists");
+const { priceList, example: listExample } = require("./lists");
 const { appraise, appraiseLoot } = require("./appraise");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
@@ -1069,13 +1069,15 @@ const lens = createLens({
     return w;
   },
   spawn: () => utilityProcess.fork(path.join(__dirname, "ocr-worker.js"), [], { serviceName: "Чтение списка" }),
-  toDip: (rect) => screen.screenToDipRect(null, rect),
-  market, active: () => gameActive(), pressed: (vk) => win.pressed(vk), say: (error) => { again = null; show({ error }); }, log: journal,
+  toDip: (rect) => (rect ? screen.screenToDipRect(null, rect) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds),
+  market, active: () => gameActive(), pressed: (vk) => win.pressed(vk), log: journal,
+  keys: () => ({ list: profile.listKey, item: profile.hotkey }),
 });
 async function readList() {
   if (busy || moving) return;
   // Своя карточка в снимок попасть не должна.
-  if (overlay.isVisible()) { hide(); await sleep(80); }
+  if (overlay.isVisible()) hide();
+  if (overlay.isVisible() || lens.shown()) await sleep(80);
   await lens.press();
 }
 let again = null; // как перерисовать то, что сейчас на экране
@@ -1552,6 +1554,7 @@ ipcMain.handle("checkGame", (_, raw) => {
   setRecord({ check: game && { at: Date.now(), key: gearKey(), game } });
   pushCharacter();
 });
+ipcMain.handle("example", () => listExample({ priceOf: market.priceOf, rates: market.state().off ? null : market.rates() }));
 ipcMain.handle("moveCard", (_, step, sample) => { if (step === "start") startMoving(sample); else stopMoving(step === "done"); });
 // Адрес собираем здесь сами: окно называет только место, чужую ссылку через него не открыть.
 ipcMain.handle("shop", async (_, place, step) => {
@@ -1753,7 +1756,48 @@ async function steadyTest() {
   settings.destroy();
 }
 // Настоящее чтение экрана в Windows: рисуем список, снимаем своё окно тем же кодом, что и игру, и сверяем каждую строку.
+// Настоящая панель наград: снимок лежит в чужом репозитории, сборка берёт его только на время проверки.
+const PANEL_EN = ["Ancient Rune of Splinters×1", "Rune of the Blossom×1", "Rune of Culmination×1", "Rune of Vitality×1", "Armourer's Scrap×6", "Greater Adept Rune×1", "Greater Glacial Rune×1", "Armourer's Scrap×4", "Adept Rune×1", "Glacial Rune×1"];
+const PANEL_RU = ["Большая сфера царей (3)", "Совершенная сфера превращения (1)", "Чародейский расплав (Уровень 18) (1)", "Руна живучести (1)", "Радужный сплав (1)", "Древняя руна механизма (2)", "Сага Медведя (1)", "Неогранённый камень умения (Уровень 19) (1)", "Сфера хаоса (10)", "Деталь доспеха (6)"];
+async function panelTest(tag) {
+  const file = process.env.SELF_TEST_PANEL;
+  if (!file || !(await lens.ask({ cmd: "has", tag })).has) return;
+  let picture = nativeImage.createFromPath(file);
+  const { width: w, height: h } = picture.getSize(), russian = tag === "ru-RU";
+  if (russian) {
+    // Русского снимка нет: на той же панели пишем русские строки вместо английских.
+    const page = new BrowserWindow({ show: false, webPreferences });
+    await page.loadFile(path.join(__dirname, "lens-sample.html"));
+    const url = await page.webContents.executeJavaScript(`(async () => {
+      await document.fonts.load("700 22px Philosopher", "Руна");
+      const c = document.createElement("canvas"), g = c.getContext("2d"), raw = Uint8ClampedArray.from(atob("${picture.toBitmap().toString("base64")}"), (x) => x.charCodeAt(0));
+      c.width = ${w}; c.height = ${h};
+      for (let i = 0; i < raw.length; i += 4) { const b = raw[i]; raw[i] = raw[i + 2]; raw[i + 2] = b; }
+      g.putImageData(new ImageData(raw, ${w}, ${h}), 0, 0);
+      g.font = "700 22px Philosopher"; g.textAlign = "right"; g.textBaseline = "middle"; g.fillStyle = "#231c14";
+      ${JSON.stringify(PANEL_RU)}.forEach((t, i) => { const y = 111 + 63 * i; for (let x = 262; x < 690; x += 98) g.drawImage(c, 262, y - 20, Math.min(98, 690 - x), 40, x, y - 20, Math.min(98, 690 - x), 40); g.fillText(t, 686, y); });
+      return c.toDataURL();
+    })()`);
+    page.destroy();
+    picture = nativeImage.createFromDataURL(url);
+  }
+  const bits = picture.toBitmap(), want = russian ? PANEL_RU.map((t) => { const n = /\((\d+)\)$/.exec(t); return `${t.slice(0, n.index).replace(/ \(Уровень (\d+)\)/, ", ур. $1")}×${n[1]}`; }) : PANEL_EN.map((t) => t.replace(/^(.+)×/, (_, n) => `${priceList([[[{ text: n, x: 0, y: 0, w: 9, h: 9 }]], [[{ text: n, x: 0, y: 0, w: 9, h: 9 }]]], { priceOf: () => ({ div: 1 }), rates: { exalted: 1 } })[0].name}×`));
+  // Как в игре 1920x1080; потом короткий список из двух наград.
+  for (const rows of [want.length, 2]) {
+    const W = 1920, H = 1080, all = Buffer.alloc(W * H * 4, 40), tall = rows === 2 ? 205 : h;
+    for (let y = 0; y < tall; y++) bits.copy(all, ((y + 120) * W + 40) * 4, y * w * 4, (y + 1) * w * 4);
+    const r = await lens.ask({ cmd: "read", tag, image: { bgra: all, w: W, h: H } }), need = want.slice(0, rows);
+    const got = r.passes ? priceList(r.passes, { priceOf: () => ({ div: 1 }), rates: { exalted: 1 } }).map((x) => (x.kind === "price" ? `${x.name}×${x.n}` : `${x.name}: ${x.text}`)) : [];
+    const lost = need.filter((x) => !got.includes(x)), odd = got.filter((x) => !need.includes(x));
+    console.log("PANEL", JSON.stringify({ tag, rows, ms: r.ms, box: r.box, error: r.error, lost, odd, text: lost.length || odd.length ? r.passes?.map((p) => p.map((l) => l.map((x) => x.text).join(" "))) : undefined }));
+    // Цена не той вещи недопустима всегда, ни одной непрочитанной строки: на такой чёткой картинке тоже.
+    if (lost.length || odd.length) panelFailed = 1;
+  }
+}
+let panelFailed = 0;
 async function lensTest() {
+  for (const tag of ["en-US", "ru-RU"]) await panelTest(tag);
+  if (panelFailed) throw new Error("Панель наград прочитана неверно");
   const has = await lens.ask({ cmd: "has", tag: "ru-RU" });
   console.log("OCR", JSON.stringify(has));
   if (!has.has) {

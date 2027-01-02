@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("api", {
   onResult: (cb) => ipcRenderer.on("result", (_, r) => cb(r)),
   onLens: (cb) => ipcRenderer.on("lens", (_, r) => cb(r)),
   size: (w, h, more) => ipcRenderer.send("size", { ...more, w, h }),
+  example: () => ipcRenderer.invoke("example"),
   character: () => ipcRenderer.invoke("character"),
   onCharacter: (cb) => ipcRenderer.on("character", (_, c) => cb(c)),
   moveCard: (step, sample) => ipcRenderer.invoke("moveCard", step, sample),

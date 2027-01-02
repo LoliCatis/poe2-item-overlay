@@ -939,7 +939,7 @@ function drawSettings(c) {
   $("empty").hidden = !!b;
   $("why").textContent = c.foreignBuild ? `Билд «${c.foreignBuild}» не импортирован с персонажа. Если он твой, выбери его на вкладке «Билды».` : c.emptyBuild ? `В билде «${c.emptyBuild}» нет вещей, поэтому я его не беру.` : "";
   $("why").hidden = !$("why").textContent;
-  for (const k of document.querySelectorAll(".key-wear")) k.textContent = c.profile.wearKey;
+  for (const [name, id] of [["wear", "wearKey"], ["list", "listKey"], ["item", "hotkey"]]) for (const k of document.querySelectorAll(`.key-${name}`)) k.textContent = c.profile[id];
   $("folder").textContent = c.folder;
   // Форму не трогаем, пока в ней печатают.
   if (!$("form").contains(document.activeElement)) for (const id of Object.keys(FIELDS)) $(`f-${id}`).value = c.profile[id];

@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { priceList, look, clean, NAMES, ENDINGS } = require("../src/lists");
+const { priceList, look, region, clean, NAMES, ENDINGS } = require("../src/lists");
 
 const H = 20;
 // Строка на экране: слова шириной по 10 точек на букву, между ними обычный пробел.
@@ -93,4 +93,17 @@ test("«ур» внутри слова это не уровень", () => {
 test("путевой камень: цена только по точному уровню", () => {
   assert.equal(one("Путевой камень (Ур. 15)").en, "Waystone (Tier 15)");
   for (const t of ["Путевой камень", "Путевой камень (Ур. 1S)", "Путевой камень (Ур. 99)"]) assert.equal(one(t).unsure, "level", t);
+});
+test("римская цифра могла потерять палочку: цену просим проверить", () => {
+  const priced = { priceOf: () => ({ div: 1 }), rates: market.rates }, sub = (t) => priceList([[line(t)], [line(t)]], priced)[0].sub;
+  assert.match(sub("Сонаправленность I"), /что не II/); assert.match(sub("Сонаправленность II"), /что не III/); assert.equal(sub("Сонаправленность III"), ""); assert.equal(sub("Сфера хаоса"), "");
+});
+test("место списка: по строкам и заголовку, с запасом, внутри кадра", () => {
+  assert.equal(region([line("Инвентарь")], 1920, 1080), null);
+  const r = region([line("Сфера хаоса (3)", 1500, 500), line("Рунотворческие комбинации", 1400, 400)], 1920, 1080);
+  assert.ok(r.sure && r.x <= 1120 && r.y <= 160 && r.x + r.w <= 1920 && r.y + r.h >= 1000);
+  assert.equal(region([line("Сфера хаоса", 10, 10)], 1920, 1080).sure, false);
+});
+test("огранённый камень в наградах: честное «нет цены», а не цена неогранённого", () => {
+  for (const t of ["Уровень умения 20: Горькая смерть (1)", "1x Skill Level 20: Bitter Dead"]) assert.deepEqual(go([line(t)]).map((x) => [x.kind, x.sub]), [["none", "камень уже огранён"]], t);
 });
