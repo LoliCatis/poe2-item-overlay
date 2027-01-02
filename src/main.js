@@ -1082,8 +1082,9 @@ const lens = createLens({
 async function readList() {
   if (busy || moving) return;
   // Своя карточка в снимок попасть не должна.
+  const ours = overlay.isVisible() || lens.shown();
   if (overlay.isVisible()) hide();
-  if (overlay.isVisible() || lens.shown()) await sleep(80);
+  if (ours) await sleep(80); // Windows убирает окно с экрана не сразу
   await lens.press();
 }
 let again = null; // как перерисовать то, что сейчас на экране
