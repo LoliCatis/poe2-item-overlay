@@ -315,9 +315,12 @@ function setGrown(more) { profile.grown = { ...profile.grown, [owner]: { level: 
 // Сменился этап: игра снимает другой процент стихий. Вписанные руками цифры сдвигаем, билд из PoB сдвигает current().
 const shiftStage = (before) => { for (const key of ELEMENTS) profile[key] += STAGES[profile.stage].penalty - STAGES[before].penalty; };
 const gamelog = createLog({
-  locate: () => (win ? findLog("CDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((d) => `${d}:\\`)) : ""),
+  // Диск C: сам не просматриваем, так просил игрок. Если игра там, файл указывают кнопкой.
+  locate: () => (win ? findLog("DEFGHIJKLMNOPQRSTUVWXYZ".split("").map((d) => `${d}:\\`)) : ""),
   log: (x) => journal(x),
-  found(r) {
+  found(r, who) {
+    // Персонажа сменили, пока журнал читался: это не о нём. Сразу переходим к новому.
+    if (who !== mineInLog()) return void followLog();
     if (r.reset) { reset = r.reset; return pushCharacter(); }
     const was = profile.grown[owner] || {}, up = r.level > (was.level || 0), maps = r.map && profile.stage === "leveling" && !was.stay;
     if (!up && !maps) return;
@@ -330,8 +333,9 @@ const gamelog = createLog({
   },
 });
 // За кем следить: только за импортированным персонажем, имя остальных сверить не с чем. Читаем с того времени, когда сохранён файл.
+const mineInLog = () => (profile.readLog && !profile.manual && build?.who.startsWith("игрок:") ? build.who.slice(6).toLowerCase() : "");
 function followLog() {
-  const who = profile.readLog && !profile.manual && build?.who.startsWith("игрок:") ? build.who.slice(6).toLowerCase() : "";
+  const who = mineInLog();
   const next = who ? { who, since: record().now?.changed || build.time, file: profile.logFile } : null;
   if (!next || next.who !== followed?.who || next.since !== followed?.since) reset = 0;
   followed = next;
@@ -811,7 +815,7 @@ function syncView(p, list) {
   return {
     file: build.name, saved: build.time, changed: r.now?.changed || build.time, old: freshness().old, imported: build.imported, newer, busy: engine.busy, engine: engine.ready,
     // Что игрок поправил после файла и чего в файле ещё нет.
-    log: { on: profile.readLog, able: build.who.startsWith("игрок:"), found: !!gamelog.state().file, error: gamelog.state().error, level: logged() || null, at: logged() ? profile.grown[owner].at : null, reset: reset || null },
+    log: { on: profile.readLog, able: build.who.startsWith("игрок:"), found: !!gamelog.state().file, odd: gamelog.state().odd, error: gamelog.state().error, level: logged() || null, at: logged() ? profile.grown[owner].at : null, reset: reset || null },
     need: treeNow().behind, pob: !!pobExe(),
     edits: [...(logged() > build.level ? [{ kind: "level", name: `Уровень ${logged()}`, text: "из журнала игры", at: profile.grown[owner].at }] : []), ...(profile.grown[owner]?.moved > (r.now?.changed || build.time) && profile.stage === "farmer" ? [{ kind: "stage", name: STAGES.farmer.name, text: "уровень взят на карте", at: profile.grown[owner].moved }] : []), ...all.filter((x) => x.state === "user_confirmed").map((x) => ({ kind: "reward", id: x.id, name: x.name, text: x.bonus, at: r.at[x.id] || null })), ...mine.map(([place, m]) => ({ kind: "item", place, slot: m.item.slot, name: m.item.name, at: m.time || null }))],
     // Отметки, которые новый файл уже подтвердил или заменил: в расчёт они второй раз не идут.
@@ -1783,7 +1787,7 @@ async function panelTest(tag) {
     page.destroy();
     picture = nativeImage.createFromDataURL(url);
   }
-  const bits = picture.toBitmap(), want = russian ? PANEL_RU.map((t) => { const n = /\((\d+)\)$/.exec(t); return `${t.slice(0, n.index).replace(/ \(Уровень (\d+)\)/, ", ур. $1")}×${n[1]}`; }) : PANEL_EN.map((t) => t.replace(/^(.+)×/, (_, n) => `${priceList([[[{ text: n, x: 0, y: 0, w: 9, h: 9 }]], [[{ text: n, x: 0, y: 0, w: 9, h: 9 }]]], { priceOf: () => ({ div: 1 }), rates: { exalted: 1 } })[0].name}×`));
+  const bits = picture.toBitmap(), want = russian ? PANEL_RU.map((t) => { const n = /\((\d+)\)$/.exec(t); return `${t.slice(0, n.index).trim().replace(/ \(Уровень (\d+)\)/, ", ур. $1")}×${n[1]}`; }) : PANEL_EN.map((t) => t.replace(/^(.+)×/, (_, n) => `${priceList([[[{ text: n, x: 0, y: 0, w: 9, h: 9 }]], [[{ text: n, x: 0, y: 0, w: 9, h: 9 }]]], { priceOf: () => ({ div: 1 }), rates: { exalted: 1 } })[0].name}×`));
   // Как в игре 1920x1080; потом короткий список из двух наград.
   for (const rows of [want.length, 2]) {
     const W = 1920, H = 1080, all = Buffer.alloc(W * H * 4, 40), tall = rows === 2 ? 205 : h;

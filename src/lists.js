@@ -59,10 +59,10 @@ function parse(text) {
   if ((m = HEAD.exec(s))) { take(s.slice(m[0].length), m[2]); if (TORN.test(m[1])) n = null; }
   else if ((m = /\s*[(\[{][^\s()[\]{}]{0,3}$/.exec(s))) take(s.slice(0, m.index), ""); // скобка не закрыта: число могло прочитаться не целиком
   else if ((m = BRACKET.exec(s)) || (m = TAIL.exec(s))) take(s.slice(0, m.index), m[1]);
-  const told = !!m;
+  const told = !!m, end = told && !led; // end: число в конце, значок перед названием его не портит
   let level;
   if ((m = LEVEL.exec(s))) { const t = m[1] ?? m[2]; level = /^\d{1,2}$/.test(t) ? Number(t) : null; s = s.slice(0, m.index); }
-  return { name: clean(s), n, level, led, told };
+  return { name: clean(s), n, level, led, told, end };
 }
 
 // --- Названия ---
@@ -139,7 +139,7 @@ function look(piece) {
   while (!r) {
     const m = /^(\S{1,2}|\S*\d\S*) (.+)$/.exec(name);
     if (!m) break;
-    name = m[2]; p.n = null; cut = true;
+    name = m[2]; if (!p.end) p.n = null; cut = true;
     r = find(name);
   }
   if (!r) return null;

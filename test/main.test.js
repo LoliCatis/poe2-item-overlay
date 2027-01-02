@@ -226,6 +226,30 @@ test("отметки идут за персонажем, когда папку �
   ipc.save({ pobFile: main });
   assert.deepEqual(ipc.character().marked, mine);
 });
+test("сменили персонажа, пока журнал читается: уровень и этап прежнего ему не достаются", async () => {
+  const { print } = require("../src/gamelog"), main = ipc.character().build.file, log = path.join(root, "Race.txt"), stage = ipc.character().profile.stage;
+  const [one, two] = ["Pervyj", "Vtoroj"].map((name) => { const f = path.join(root, "Builds", `${name}.xml`); fs.writeFileSync(f, fs.readFileSync(main, "utf8").replace("<Import ", `<Import lastCharacterHash="${print(name)}" `)); return f; });
+  const day = `${new Date().getFullYear() + 1}/01/02 10:00:00 1 a [INFO Client 1] `;
+  fs.writeFileSync(log, `${day}Generating level 68 area "MapSeepage" with seed 1\n${day}: Pervyj (Снайпер) достигает 97 уровня\n${day}: Vtoroj (Снайпер) достигает 71 уровня\n`);
+  electron.dialog.showOpenDialog = async () => ({ filePaths: [log] });
+  ipc.save({ pobFile: one, stage: "leveling" });
+  await ipc.gameLog({ pick: true });
+  const reading = ipc.gameLog({ on: true });
+  ipc.save({ pobFile: two });
+  await reading;
+  assert.notEqual(ipc.character().now.level, 97);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, "profile.json"), "utf8")).grown[`игрок:${print("Vtoroj")}`]?.level === 97, false);
+  await ipc.gameLog({ on: true });
+  assert.equal(ipc.character().now.level, 71); // свой уровень при этом не потерян
+  // Указали не тот файл: так и говорим.
+  const other = path.join(root, "notes.txt");
+  fs.writeFileSync(other, "просто заметки\n");
+  electron.dialog.showOpenDialog = async () => ({ filePaths: [other] });
+  await ipc.gameLog({ pick: true });
+  assert.equal(ipc.character().sync.log.odd, true);
+  await ipc.gameLog({ on: false });
+  ipc.save({ pobFile: main, stage });
+});
 test("уровень и конец кампании берутся из журнала игры, отменяются и не спорят с игроком", async () => {
   const { print } = require("../src/gamelog"), main = ipc.character().build.file, file = path.join(root, "Builds", "Logged.xml"), log = path.join(root, "Client.txt"), stage = ipc.character().profile.stage;
   fs.writeFileSync(file, fs.readFileSync(main, "utf8").replace("<Import ", `<Import lastCharacterHash="${print("Testerka")}" `));

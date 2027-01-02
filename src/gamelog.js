@@ -43,9 +43,9 @@ async function startAt(file, size, since) {
   return lo;
 }
 
-// Следит за одним персонажем. found получает { level, at, map } и { reset }.
+// Следит за одним персонажем. found получает { level, at, map } или { reset } и отпечаток того, о ком это.
 function createLog({ locate, found, log = () => {} }) {
-  let want = null, file = "", pos = 0, rest = Buffer.alloc(0), state = {}, busy = false, lookedAt = -Infinity, error = "";
+  let want = null, file = "", pos = 0, rest = Buffer.alloc(0), state = {}, busy = false, lookedAt = -Infinity, error = "", odd = false;
   const restart = () => { pos = -1; rest = Buffer.alloc(0); state = {}; };
   async function tick() {
     if (busy || !want) return;
@@ -65,7 +65,7 @@ function createLog({ locate, found, log = () => {} }) {
         // Размер спрашиваем у открытого файла: в папке у файла, который пишет игра, он отстаёт.
         const { size } = await f.stat();
         if (size < pos) restart();
-        if (pos < 0) { const from = await startAt(f, size, mine.since); if (want !== mine) return; pos = from; }
+        if (pos < 0) { const from = await startAt(f, size, mine.since), alien = size > 0 && !(await lastOf(file)); if (want !== mine) return; pos = from; odd = alien; }
         const buf = Buffer.alloc(Math.min(PART, Math.max(0, size - pos)));
         while (pos < size && want === mine) {
           const { bytesRead } = await f.read(buf, 0, Math.min(buf.length, size - pos), pos);
@@ -75,7 +75,7 @@ function createLog({ locate, found, log = () => {} }) {
           rest = all.length - end > PART ? Buffer.alloc(0) : Buffer.from(all.subarray(end));
           for (const line of all.toString("utf8", 0, end).split(/\r?\n/)) {
             const r = read(line, mine.who, state);
-            if (r && (r.at || r.reset) >= mine.since && want === mine) found(r);
+            if (r && (r.at || r.reset) >= mine.since && want === mine) found(r, mine.who);
           }
         }
         error = "";
@@ -94,7 +94,7 @@ function createLog({ locate, found, log = () => {} }) {
       if (!next || next.file !== want?.file) { file = ""; lookedAt = -Infinity; }
       want = next; restart();
     },
-    state: () => ({ on: !!want, file, error }),
+    state: () => ({ on: !!want, file, error, odd: !!file && odd }), // odd: файл есть, но это не журнал игры
   };
 }
 
