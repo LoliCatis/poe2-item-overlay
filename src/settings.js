@@ -132,6 +132,8 @@ function sideBySide(now, next) {
   return el("table", "side", null, el("thead", "", null, el("tr", "", null, el("th", "", null, el("small", "", "На тебе"), now.name), el("th", "", null, el("small", "", "Найдена"), next.name))),
     el("tbody", "", null, ...all.map((k) => el("tr", "", null, cell(now.stats, k), cell(next.stats, k)))));
 }
+// Чья вещь и за сколько: чтобы в списке просмотренных было видно, что ещё надо купить.
+const seller = (s) => (s.have === "shop" ? `${s.stall ? "У торговца" : "На сайте"}${s.price ? ` за ${asked(s.price)}` : ""}` : s.price ? `Твоя цена ${asked(s.price)}` : "");
 function drawItem(c) {
   if (boxOpen) return;
   if (!picked) return $("item").replaceChildren(el("div", "block", last?.worn.length ? "Нажми на вещь слева или оцени любую в игре." : `Здесь пока пусто. Наведи в игре курсор на надетую вещь и нажми ${c.profile.wearKey}, или загрузи персонажа из Path of Building на вкладке «Настройки».`));
@@ -147,7 +149,7 @@ function drawItem(c) {
     b.setAttribute("aria-pressed", String(r === x));
     return b;
   };
-  const rows = seen.map((s) => [s.order, row(s, s.advice.label, s.advice.tone, upper(s.advice.why), () => { pickedId = s.id; })]);
+  const rows = seen.map((s) => [s.order, row(s, s.advice.label, s.advice.tone, [seller(s), upper(s.advice.why)].filter(Boolean).join(". "), () => { pickedId = s.id; })]);
   // Надетые стоят между теми, что лучше, и остальными.
   const at = rows.filter(([o]) => o < 1).length;
   const worn = gems.length ? gems.map((g) => [0, row(g, "Вставлен", "worn", "", () => { pickedId = g.place; })])
@@ -164,6 +166,7 @@ function drawItem(c) {
   if (rows.length > 1) parts.push(el("div", "list", null, ...rows.map((r) => r[1])));
   if (x.id && two) parts.push(el("div", "hands", null, el("span", "", "Надел? Какое кольцо снял:"), ...hands.map((h) => button(h.name, put(h.place)))));
   parts.push(verdict(x, x.id ? null : el("span", "why-not", x.name)));
+  if (x.id && seller(x)) parts.push(el("p", "price", `${seller(x)}${x.price?.at ? `, видел ${when(x.price.at)}` : ""}`));
   if (x.id) {
     // Оба кольца рядом: что будет, если снять каждое из них.
     for (const v of [x.compare, x.compare?.other].filter(Boolean)) {
@@ -254,7 +257,7 @@ function pageBest(c) {
   s.setAttribute("aria-live", "polite");
   return s;
 }
-const goodsList = (s) => el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", i.mine ? "уже есть у тебя" : `${i.ask ? asked(i.ask) : ""}${i.ask?.seller ? `, продавец ${i.ask.seller}` : ""}`), i.level ? el("small", "", `наденешь с ${i.level} уровня`) : "")); return el("li", "", null, b); }));
+const goodsList = (s) => el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", i.mine ? "уже есть у тебя" : `${i.ask ? asked(i.ask) : ""}${i.stall ? ", у торговца в игре" : i.ask?.seller ? `, продавец ${i.ask.seller}` : ""}`), i.level ? el("small", "", `наденешь с ${i.level} уровня`) : "")); return el("li", "", null, b); }));
 // Несколько мест сразу: что купить вместе, чтобы хватило денег. Движок примеряет набор целиком, проценты не складываем.
 function buysPlate(c) {
   const r = c.buys;
@@ -287,7 +290,7 @@ function drawMarket(c) {
   rows.sort((a, b) => !!a.over - !!b.over || by(a, b));
   const sort = el("div", "choice", null, ...[["gain", "Больше пользы"], ["rate", "Выгоднее за цену"], ["cost", "Дешевле"]].map(([id, t]) => { const b = button(t, () => { order = id; draw(last); }); b.setAttribute("aria-pressed", String(order === id)); return b; }));
   const line = (r) => el("div", `log goods ${r.x.advice.tone}${fresh.includes(r.id) ? " fresh" : ""}`, null, icon(r.x.slot),
-    el("div", "", null, button(r.x.name, () => open(r.x.slot, r.id), "open"), el("small", "", [placeName(r.x.slot, r.x.compare?.place), r.ask?.seller && `продавец ${r.ask.seller}`, when(r.ask?.at || r.x.time)].filter(Boolean).join(", "))),
+    el("div", "", null, button(r.x.name, () => open(r.x.slot, r.id), "open"), el("small", "", [placeName(r.x.slot, r.x.compare?.place), r.stall ? "у торговца в игре" : r.ask?.seller && `продавец ${r.ask.seller}`, when(r.ask?.at || r.x.time)].filter(Boolean).join(", "))),
     el("div", "", null, el("b", "", r.x.advice.label), el("small", "", r.e ? say(r.e) : upper(r.x.advice.why))),
     el("div", "cost", null, el("strong", "", r.ask ? asked(r.ask) : "цены нет"), el("small", "", r.over ? "дороже твоего предела" : r.rate ? `${short(r.rate)} экз. за 1% пользы` : !r.ask ? "продавец её не указал" : r.ask.firm ? "" : "можно торговаться")),
     el("div", "buttons", null, button("Купил", () => window.api.have([r.id], "yes")), button("Убрать", () => window.api.forget(r.id))));
@@ -314,7 +317,7 @@ const ONTO = { "Body Armour": "нагрудник", Helmet: "шлем", Gloves: 
 function planStep(c, x) {
   const where = placeName(x.slot, x.place).toLowerCase(), price = x.cost != null ? `Руны стоят около ${String(Math.round(x.cost * 10) / 10).replace(".", ",")} сферы возвышения` : "";
   const runes = [...(x.put || []).map((r) => `${r.n > 1 ? `${r.n} × ` : ""}«${r.name}»`), ...(x.over || []).map((o) => `«${o.to}»`)].join(", "), over = (x.over || []).map((o) => `«${o.to}» встанет поверх «${o.from}», прежняя пропадёт`);
-  const t = x.kind === "wear" ? { title: `Надень «${x.name}»${runes ? `, руны: ${runes}` : ""}`, more: [x.old ? `Вместо «${x.old}»` : `Место свободно: ${where}`, x.lost && upper(x.lost), x.have === "shop" ? `Её ещё надо купить${x.ask ? ` за ${x.ask.amount} ${x.ask.currency}` : ""}` : !["yes", "stash", "later"].includes(x.have) && "Есть ли она у тебя, не отмечено", price], act: ["Открыть вещь", () => open(x.slot, x.id)] }
+  const t = x.kind === "wear" ? { title: `Надень «${x.name}»${runes ? `, руны: ${runes}` : ""}`, more: [x.old ? `Вместо «${x.old}»` : `Место свободно: ${where}`, x.lost && upper(x.lost), x.have === "shop" ? `Её ещё надо купить${x.ask ? ` за ${asked(x.ask)}` : ""}` : !["yes", "stash", "later"].includes(x.have) && "Есть ли она у тебя, не отмечено", price], act: ["Открыть вещь", () => open(x.slot, x.id)] }
     : x.kind === "runes" ? { title: `В ${ONTO[x.place] || where}: ${runes}`, more: [x.name && `Это «${x.name}»`, ...over, price, "Вынуть руну нельзя, только заменить другой"], act: ["Открыть «Руны»", () => go("runes")] }
     : { title: `Поддержка «${x.name}» вместо «${x.old}»`, more: ["Проверь, что камень у тебя есть"], act: ["Открыть «Умения»", () => go("gems")] };
   return { key: `${x.kind}${x.place || ""}`, e: x.e, ...t };
@@ -415,7 +418,7 @@ function draftPlate(c) {
   const rows = DRAFT.map(([slot, place]) => {
     const box = el("select"), mine = d.list.find((x) => x.place === place), on = c.worn.find((w) => w.place === place)?.name;
     box.id = `draft-${place}`;
-    box.append(new Option(on ? `На мне: ${on}` : "Пусто", ""), ...d.options.filter((o) => o.slot === slot && (o.id === mine?.id || !d.list.some((x) => x.id === o.id))).map((o) => new Option(`${o.name}${o.level > c.now.level ? `, с ${o.level} ур.` : ""}`, o.id)));
+    box.append(new Option(on ? `На мне: ${on}` : "Пусто", ""), ...d.options.filter((o) => o.slot === slot && (o.id === mine?.id || !d.list.some((x) => x.id === o.id))).map((o) => new Option(`${o.name}${o.ask ? `, ${asked(o.ask)}` : ""}${o.level > c.now.level ? `, с ${o.level} ур.` : ""}`, o.id)));
     box.value = mine ? String(mine.id) : "";
     box.addEventListener("change", () => window.api.draft(place, box.value ? Number(box.value) : null));
     return el("label", mine ? "fresh" : "", null, el("span", "", placeName(slot, place)), box);
@@ -486,7 +489,7 @@ function drawHistory(c) {
   const twin = (s) => { const o = c.twins[s.id] && all.find((x) => x.id === c.twins[s.id]); return o ? el("p", "twin", "Есть запись с тем же именем и другими числами. Если это одна перекованная вещь, ", button("оставь только эту", () => window.api.mergeItems(s.id, o.id), "link")) : null; };
   const back = c.undo ? el("div", "mass", null, el("span", "", `Отмечено: ${c.undo}.`), button("Вернуть как было", () => window.api.undoHave())) : null;
   $("page-history").replaceChildren(...[el("div", "filters", null, pick("slot", "Слот", [["", "Все слоты"], ...Object.entries(PLACES)]), pick("kind", "Совет", Object.entries(KINDS)), pick("have", "Наличие", [["", "Любое"], ["none", "Не отмечено"], ["own", "Всё, что есть"], ...Object.entries(c.have)]), el("p", "", `Показано ${list.length} из ${all.length}`)), mass, back,
-    el("div", "plate", null, ...(list.length ? list.map((s) => el("div", `log ${s.advice.tone}`, null, icon(s.slot), el("div", "", null, name(s), el("small", "", `${PLACES[s.slot]}${s.time ? `, ${when(s.time)}` : ""}`)),
+    el("div", "plate", null, ...(list.length ? list.map((s) => el("div", `log ${s.advice.tone}`, null, icon(s.slot), el("div", "", null, name(s), el("small", "", [PLACES[s.slot], seller(s).toLowerCase(), s.time && when(s.time)].filter(Boolean).join(", "))),
       el("div", "why", null, el("b", "", s.advice.label), el("small", "", upper(s.advice.why))), haveBox(c, s), button("Убрать", () => window.api.forget(s.id)), twin(s))) : [el("div", "block", all.length ? "Под такие условия ничего не подходит." : `Здесь появятся вещи, которые ты оценишь клавишей ${c.profile.hotkey}.`)]))].filter(Boolean));
   if (held) $("page-history").querySelector(`[data-have="${held}"]`)?.focus({ preventScroll: true });
 }

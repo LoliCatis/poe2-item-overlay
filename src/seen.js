@@ -8,7 +8,7 @@ const { isFlask, adviseFlask, PLACES: FLASK_PLACES } = require("./flasks");
 const { goalOf, owed, saves, keepOld } = require("./goals");
 const { applyJewel, adviseJewel } = require("./jewel");
 
-const { owned, lost, trim, clean: cleanHave } = require("./stock");
+const { owned, lost, trim, where, clean: cleanHave } = require("./stock");
 // С этими советами вещь пора примерить.
 const GO = new Set(["Надень", "Надень с оговоркой", "Вероятно лучше", "Вставь", "Вероятно поможет"]);
 const { bar, levelOf, quickLevel, againLost, unseen, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
@@ -51,11 +51,13 @@ function twins(seen) {
 let lastId = 0;
 // Увидел ту же вещь ещё раз: номер записи и отметка «есть у меня» остаются. Проданную или выброшенную снова видно в игре: наличие опять не известно.
 // worn: какие записи лежат на персонаже, их предел истории не трогает. have: отметка для вещи, которая ещё не твоя (с торговли).
-function remember(seen, item, time = Date.now(), worn, have = "") {
+// ask: цена торговца в игре. Такая вещь живёт в своём пределе и находки не вытесняет. Кого раньше видели без цены, тот нашёлся у самого игрока
+// и выставлен им же: он остаётся находкой. found ставим с этой версии, про прежние записи этого не знаем.
+function remember(seen, item, time = Date.now(), worn, have = "", ask = null) {
   const same = seen.filter((s) => copy(s.item, item)), near = same.length ? null : seen.findLast((s) => again(s.item, item)), old = near ? [near] : same;
-  const mark = old.find(owned), before = mark || old.at(-1);
+  const mark = old.find(owned), before = mark || old.at(-1), found = old.some((s) => s.found) || (!have && !ask), stall = !!ask && !have && !mark && !found;
   if (!before) lastId = Math.max(Date.now(), lastId + 1, ...seen.map((s) => s.id + 1));
-  return trim([...seen.filter((s) => !old.includes(s)), { id: before ? before.id : lastId, time, item, ...(mark ? { have: mark.have, haveAt: mark.haveAt, ...(mark.haveBy ? { haveBy: mark.haveBy } : {}) } : have ? { have, haveAt: time } : {}) }], worn);
+  return trim([...seen.filter((s) => !old.includes(s)), { id: before ? before.id : lastId, time, item, ...(mark ? { have: mark.have, haveAt: mark.haveAt, ...(mark.haveBy ? { haveBy: mark.haveBy } : {}) } : have ? { have, haveAt: time } : stall ? { have: "shop", haveAt: time, stall } : {}), ...(ask ? { ask: { ...ask, at: time } } : {}), ...(found ? { found } : {}) }], worn);
 }
 // Игрок сказал, что это одна вещь после перековки: прежняя запись уходит, её отметка переходит к новой.
 function merge(seen, id, from) {
@@ -127,7 +129,7 @@ const EXACT_VERDICT = { better: "better", same: "same", worse: "worse", trade: "
 const EXACT_ORDER = ["better", "trade", "same", "worse", "breaks"];
 
 // Про вещь, которую ты только смотрел, не говорим так, будто она у тебя лежит.
-const ahead = (x) => `${owned(x) ? "" : "среди просмотренных "}есть лучше: ${x.item.name}`;
+const ahead = (x) => `${owned(x) ? "" : "среди просмотренных "}есть лучше: ${x.item.name}${x.have === "shop" ? `, она ${where(x)}` : ""}`;
 const digit = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
 function adviseExact(x, best, profile) {
   const { kind, split, contest: doubt, falls, lift, free, again, more, exact: e } = x.r.compare, word = WORDS[x.r.sure.level];
@@ -209,7 +211,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
     if (worn.some((w) => sameItem(w, item) || sameBody(w, item))) continue;
     const r = isFlask(item.slot) ? judge(item, profile, worn) : applyExact(judge(item, profile, worn), exactOf(item), item, profile, known);
     if (r.error) continue;
-    const x = { id, time, item, have: s.have, r, value: (item.slot === "bow" && r.dpsValue) || r.score || 0 };
+    const x = { id, time, item, have: s.have, ask: s.ask, stall: s.stall, r, value: (item.slot === "bow" && r.dpsValue) || r.score || 0 };
     slots.set(item.slot, [...(slots.get(item.slot) || []), x]);
   }
   return [...slots.values()].flatMap((list) => {
@@ -239,7 +241,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
       else if (x.r.compare?.owed?.length) why = keepOld(advice, why, goalOf(profile), known.game(x.r.compare.place));
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Спорная замена", "Недостаточно данных"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
-      return { ...x.r, sure: last.sure, others, runes, id: x.id, time: x.time, have: x.have, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) && !bar(x.r.compare?.exact).hard }, order };
+      return { ...x.r, sure: last.sure, others, runes, id: x.id, time: x.time, have: x.have, price: x.ask || null, stall: !!x.stall, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) && !bar(x.r.compare?.exact).hard }, order };
     }).sort((a, b) => a.order - b.order);
   });
 }

@@ -627,3 +627,15 @@ test("похожую вещь F4 за надетую не принимает, а
   assert.deepEqual([card().worn, mine().item.name], ["new", "Sad Song"]);
   ipc.draft(); ipc.unwear("Weapon 1");
 });
+test("вещь торговца запоминается с ценой, а без цены в сумке становится обычной находкой", async () => {
+  const text = (ask) => ["Item Class: Rings", "Rarity: Rare", "Stall Loop", "Gold Ring", "--------", "Item Level: 60", "--------", "+41 to maximum Life", "+17% to Fire Resistance", ...(ask ? ["--------", `Note: ~b/o ${ask}`] : [])].join("\n");
+  await press("F4", text("5 chaos"));
+  let r = row("Stall Loop");
+  assert.deepEqual([r.have, r.stall, r.price.amount, r.price.currency], ["shop", true, 5, "chaos"]);
+  assert.equal(ipc.character().shop.find((x) => x.id === r.id).stall, true);
+  assert.equal(ipc.character().pick, null, "это не страница сайта, победителя на ней не ищем");
+  await press("F4", text());
+  r = row("Stall Loop");
+  assert.deepEqual([r.have, r.stall, r.price], [undefined, false, null]);
+  ipc.forget(r.id);
+});

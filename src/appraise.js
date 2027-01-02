@@ -8,7 +8,7 @@ const { say } = require("./market");
 const DEAR = 1, SELL = 5; // от дивайна вещь дорогая; от пяти экзальтов её уже есть смысл нести игрокам, а не торговцу
 const COIN = { chaos: ["сфера хаоса", "сферы хаоса", "сфер хаоса"], exalted: ["экзальт", "экзальта", "экзальтов"], divine: ["дивайн", "дивайна", "дивайнов"] };
 const near = (n) => String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).replace(".", ",");
-const coins = (n, unit) => { const t = near(n), f = COIN[unit]; return `${t} ${/,/.test(t) ? f[1] : many(Number(t), ...f).split(/\s/).slice(1).join(" ")}`; };
+const coins = (n, unit) => { const t = near(n), f = COIN[unit]; if (!f) return `${t} ${unit}`; return `${t} ${/,/.test(t) ? f[1] : many(Number(t), ...f).split(/\s/).slice(1).join(" ")}`; };
 // Цена продавца. Переплатой её не называем: у одной уникальной бывают разные варианты, а цена в снимке на всех одна.
 function against(ask, asked) {
   if (!ask || !COIN[ask.currency]) return null;
@@ -55,4 +55,4 @@ function appraiseLoot(thing, market, now = Date.now()) {
     price: { text: n > 1 ? `${say(p.div * n, rates)} за ${n} шт.` : `примерно ${say(p.div, rates)}`, sub: `${n > 1 ? `1 шт.: ${say(p.div, rates)}, ` : ""}сделки за ${p.hours} ч: ${many(p.sold, "штука", "штуки", "штук")}, ${clock(p.at, now)}` },
     note: doubt(p), more: spread ? `Обычно отдают за ${say(p.low, rates, p.high)}` : "", source: "обмен игры", league: p.league };
 }
-module.exports = { appraise, appraiseLoot };
+module.exports = { coins, appraise, appraiseLoot };
