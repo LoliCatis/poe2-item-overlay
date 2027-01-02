@@ -126,13 +126,14 @@ const GUIDES = {
     // Цели полного набора, вариант Early. Одни на поиск и на «Комплект». Сопротивления считаем после кампании.
     set: { title: "Farmer Early", res: 75, chaos: 30, run: 30, spirit: 30, charms: 2, attrs: { str: 35, dex: 90, int: 20 },
       // Свойства вещей варианта Early из файла гайда. У «Adds # to #» это середина. Обязательное отдельно: его поиск требует сразу.
+      // В гайде у лука «+2 ко всем умениям атак». Обычным свойством на лук выпадают только умения снарядов, для Стрелы молнии это то же самое.
       gear: {
-        bow: [["# to Level of all Projectile Skills", 2], ["#% increased Physical Damage", 155], ["Adds # to # Lightning Damage", 24.5]],
+        bow: [["# to Level of all Projectile Skills", 2], ["#% increased Physical Damage", 155], ["Adds # to # Physical Damage", 28.5], ["Adds # to # Lightning Damage", 24.5]],
         quiver: [["# to Level of all Projectile Skills", 1], ["#% increased Attack Speed", 14], ["#% increased Projectile Speed", 36], ["#% increased Damage with Bow Skills", 36], ["Adds # to # Lightning damage to Attacks", 30.5]],
         helmet: [["# to maximum Life", 140], ["#% to Fire Resistance", 26], ["#% to Chaos Resistance", 20], ["# to Evasion Rating", 108]],
-        body_armour: [["#% increased Evasion Rating", 92], ["#% to Cold Resistance", 31], ["#% to Chaos Resistance", 24]],
+        body_armour: [["#% increased Evasion Rating", 92], ["#% to Cold Resistance", 31], ["#% to Chaos Resistance", 24], ["# to Evasion Rating", 142], ["# to Dexterity", 25]],
         gloves: [["#% increased Attack Speed", 14], ["Adds # to # Lightning damage to Attacks", 24.5], ["Adds # to # Cold damage to Attacks", 20.5], ["Adds # to # Physical Damage to Attacks", 14]],
-        boots: [["#% increased Movement Speed", 35], ["# to maximum Life", 100], ["#% to Lightning Resistance", 31], ["#% to Cold Resistance", 21]],
+        boots: [["#% increased Movement Speed", 35], ["# to maximum Life", 100], ["#% to Lightning Resistance", 31], ["#% to Cold Resistance", 21], ["# to Evasion Rating", 80], ["# to Dexterity", 28]],
         amulet: [["# to Level of all Projectile Skills", 3], ["# to maximum Life", 120]],
         belt: [["# to maximum Life", 120], ["# to Strength", 31], ["#% to Fire Resistance", 31], ["#% to Cold Resistance", 31]],
         ring: [["Adds # to # Cold damage to Attacks", 20.5], ["Adds # to # Lightning damage to Attacks", 21], ["Adds # to # Physical Damage to Attacks", 10.5], ["#% to Chaos Resistance", 12]],
