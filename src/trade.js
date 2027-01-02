@@ -206,7 +206,7 @@ function stallAsk(text) {
 // Цена у торговцев игры: дань ритуала или золото, «Цена: 1 000 дани». В другую валюту не переводим, такого курса нигде нет.
 const SHOP_LINE = /^(?:[^:\n\d]{1,20}:\s*)?(\d[\d \u00a0\u202f.,]*?)[ \u00a0\u202f]*[xх×]?[ \u00a0\u202f]*(дан[ьи]|(?:ritual )?tribute|золот[оа]|gold)[ \t]*\r?$/im;
 function shopAsk(text) {
-  const m = SHOP_LINE.exec(String(text)), amount = m && Number(m[1].replace(/\D/g, ""));
+  const head = /^(дань|tribute|золото|gold):\s*(\d[\d \u00a0\u202f.,]*)\r?$/im.exec(String(text)), m = head ? [head[0], head[2], head[1]] : SHOP_LINE.exec(String(text)), amount = m && Number(m[1].replace(/\D/g, ""));
   return amount > 0 ? { amount, currency: /дан|tribute/i.test(m[2]) ? "tribute" : "gold", firm: true, shop: true } : null;
 }
 // Сама строка цены для журнала. Имени продавца и чужого текста в ней нет.

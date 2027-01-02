@@ -87,11 +87,13 @@ function ownMods(item, base) {
 // Где ступень одна (самоцветы), смотрим место числа в её пределах.
 const MARKS = { top: "сильное", mid: "среднее", trash: "слабое", unknown: "спрос не знаю" };
 function saleOf(table, seen, unknown, wanted, young) {
-  const share = (m) => { const t = m.of === 1 && table.mods[m.key]?.tiers[0][1], [a, b] = t ? [Math.min(...t.map(Math.abs)), Math.max(...t.map(Math.abs))] : [0, 0]; return b > a ? Math.min(1, Math.max(0, (Math.abs(m.value) - a) / (b - a))) : young ? m.young : m.q; };
+  const share = (m) => { const t = m.of === 1 && table.mods[m.key]?.tiers[0][1], [a, b] = t ? [Math.min(...t.map(Math.abs)), Math.max(...t.map(Math.abs))] : [0, 0]; if (t && a === b) return null; return b > a ? Math.min(1, Math.max(0, (Math.abs(m.value) - a) / (b - a))) : young ? m.young : m.q; };
   const list = seen.map((m) => {
     if (m.q == null || (m.of > 1 && m.q >= STRONG && !wanted(m))) return { text: m.text, ref: m.ref, grade: "unknown", mark: MARKS.unknown, step: "" };
     if (wanted(m) < 2) return { text: m.text, ref: m.ref, grade: "", mark: "", step: "" };
-    const q = share(m), grade = q >= STRONG ? "top" : q >= FAIR ? "mid" : "trash";
+    const q = share(m);
+    if (q == null) return { text: m.text, ref: m.ref, grade: "mid", mark: "нужное", step: "" }; // число у всех одно, сравнивать не с чем
+    const grade = q >= STRONG ? "top" : q >= FAIR ? "mid" : "trash";
     return { text: m.text, ref: m.ref, grade, mark: MARKS[grade], step: young ? "для своего уровня" : m.of > 1 ? (m.rank === 1 ? "лучшая ступень" : `${m.rank}-я ступень из ${m.of}`) : "" };
   });
   const order = ["top", "mid", "trash", "unknown", ""];
@@ -192,8 +194,10 @@ function worth(item) {
     const young = DEMAND.archetypes.filter((a) => !a.slots || a.slots.includes(slot)).map((a) => ({ name: a.name, mine: seen.filter((m) => a.wants[m.ref] >= 2 && m.young >= STRONG) })).sort((x, y) => y.mine.length - x.mine.length)[0];
     if (young?.mine.length >= EARLY_OF) return out("early", { ...rest, sale: saleOf(table, seen, item.unknown, wanted, true), good: young.mine.map((m) => ({ text: m.text, ref: m.ref, mark: "почти предел для этого уровня", rank: m.rank })), builds: [young.name], why: `почти предел для вещи ${lvl} уровня: нужных свойств ${young.mine.length}. Такие берут на прокачку, чаще в начале лиги`, rules: ["VAL-L1"] });
   }
+  const best1 = good.filter((g) => g.rank === 1 && g.mark);
+  const peak = best1.length >= 2 || best1.some((g) => wanted(g) >= 3);
   const some = seen.filter((m) => m.q >= FAIR && wanted(m) >= 2).reduce((n, m) => n + (m.lines || 1), 0);
-  if (good.length || some >= 2) return say("plain", good.length ? "сильное свойство одно, остальное слабое" : "свойства нужные, но средние", ["VAL-R4"]);
+  if (good.length || some >= 2) return { ...say("plain", good.length > 1 ? "сильные свойства есть, но для разных билдов" : good.length ? "сильное свойство одно, остальное слабое" : "свойства нужные, но средние", ["VAL-R4"]), peak };
   return say("low", item.rarity === "normal" ? "обычная основа без особенностей" : "нужных другим сильных свойств нет", ["VAL-R5"]);
 }
 // Физический урон на оружии бывает двумя строками, чистой и двойной, а бьёт их сумма: судим её как одну строку.

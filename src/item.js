@@ -168,7 +168,7 @@ function parseItem(text) {
       if (/^(Unidentified|Неопознано)/.test(line)) { item.unidentified = true; continue; }
       if (/^[^:]{1,20}: ~(b\/o|price)\s/i.test(line)) continue; // цена, которую продавец написал на вещи: «Note: ~b/o 5 exalted»
       if (/^(?:[^:]{1,20}:\s*)?\d+\s*[xх×]?\s*(Сфера хаоса|Сфера возвышения|Божественная сфера|Chaos Orb|Exalted Orb|Divine Orb)$/i.test(line)) continue; // то же словами
-      if (/^(?:[^:\d]{1,20}:\s*)?\d[\d\s.,]*[xх×]?\s*(?:дан[ьи]|(?:ritual )?tribute|золот[оа]|gold)$/i.test(line)) continue; // цена у торговцев игры: дань ритуала или золото
+      if (/^(?:дань|tribute|золото|gold):\s*\d[\d\s.,]*$/i.test(line) || /^(?:[^:\d]{1,20}:\s*)?\d[\d\s.,]*[xх×]?\s*(?:дан[ьи]|(?:ritual )?tribute|золот[оа]|gold)$/i.test(line)) continue; // цена у торговцев игры: дань ритуала или золото
       const req = line.match(/^(?:Requires|Требуется): (.+)$/);
       if (req) {
         const r = req[1];

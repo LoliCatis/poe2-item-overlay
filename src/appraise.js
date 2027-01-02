@@ -32,17 +32,18 @@ const about = (t) => (/–|^меньше/.test(t) ? t : `около ${t.replace(
 function sale(item, { w, ask, asked, p, l, rates }) {
   const shop = ask?.shop ? coins(ask.amount, ask.currency) : "", dust = ask?.currency === "tribute", it = item.slot === "jewel" ? "ый" : "ая";
   const upto = l && !l.keep, save = dust ? "Дань лучше сберечь" : "";
-  const course = shop ? `Стоит ли это ${shop}, решать тебе: курса у меня нет` : "", player = ask && !shop ? against(ask, asked)?.text : "";
+  const course = shop ? `Стоит ли это ${shop}, решать тебе: курса у меня нет` : "", player = ask && !shop ? against(ask, asked)?.text || "продавец просит валюту, которую я не пересчитываю" : ""; // чужой товар: «на продажу» про него не говорим
   const out = (label, tone, sell, ...why) => ({ label, tone, sell, why: why.filter(Boolean).map((t) => t[0].toUpperCase() + t.slice(1)).join(". ") });
   if (p) {
     const usual = about(say(p.loose ? p.low : p.div, rates, p.loose ? p.high : undefined)), weak = doubt(p);
-    // Чужое объявление: вопрос один, есть ли смысл брать ради перепродажи.
-    if (player && asked != null && rates?.exalted > 0) {
+    // Чужое объявление: вопрос один, есть ли смысл брать ради перепродажи. Твёрдо отвечаем, только когда обе цены известны точно.
+    if (player) {
+      if (asked == null || !(rates?.exalted > 0) || p.loose || p.few || p.old) return out("Проверь цену", "unknown", false, player, `обычная такая ${usual}`, weak);
       const mid = p.div * rates.exalted;
       if (!upto && asked <= mid * 0.6) return out("Просят дёшево, проверь", "good", false, player, `обычная такая ${usual}`, weak);
       return out("Не бери на продажу", "trash", false, player, `обычная такая ${usual}`, weak);
     }
-    if (upto) return out(p.few || p.old || p.loose ? `Похоже, дешёв${it}, не бери` : `Дешёв${it}, не бери`, "trash", false, `игроки просят ${usual}`, weak, save);
+    if (upto) return out(p.few || p.old || p.loose ? `Похоже, дешёв${it}, не бери` : `Дешёв${it}, не бери`, "trash", false, `игроки просят ${usual}`, weak || (item.corrupted ? "осквернённая стоит иначе" : "с лучшими числами бывает дороже"), save);
     if (p.loose) return out("Может стоить дорого, проверь", "good", true, `игроки просят ${usual}`, weak, course);
     return out(`На продажу, ${usual}`, l.tone, true, weak || "столько просят игроки за обычную такую", course);
   }
@@ -51,6 +52,8 @@ function sale(item, { w, ask, asked, p, l, rates }) {
   if (w.level === "dear" || w.level === "combo") return out("Может стоить дорого, проверь", "top", !player, w.why, player, course);
   if (w.level === "check") return out("Цены не знаю, проверь", "unknown", false, w.why, player, course);
   if (w.keep) return out("Можно продать, проверь цену", "good", !player, w.why, player, course);
+  // Предельное свойство в одиночку иногда и покупают, а проверить это нечем.
+  if (w.peak) return out("Цены не знаю, проверь", "unknown", false, w.why, player, course);
   return out(`Скорее дешёв${it}, не бери`, "trash", false, w.why, player, save);
 }
 
