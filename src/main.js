@@ -1707,7 +1707,7 @@ async function lensTest() {
     }
     return lens.stop();
   }
-  const page = new BrowserWindow({ width: 1500, height: 480, frame: false, alwaysOnTop: true, webPreferences });
+  const page = new BrowserWindow({ width: 1000, height: 560, frame: false, alwaysOnTop: true, webPreferences });
   await page.loadFile(path.join(__dirname, "lens-sample.html"));
   page.focus();
   await sleep(1500);
