@@ -26,7 +26,7 @@ function start(files, more = {}, act = "") {
       BrowserWindow: any, Tray: any, Menu: any, clipboard: any, globalShortcut: any, dialog: any, utilityProcess: any, nativeImage: any, screen: { getPrimaryDisplay: () => ({ workArea: { width: 1000, height: 1000 } }) }, ipcMain: { on: none, handle: (n, f) => { ipc[n] = f; } } };
     Module._load = function (id, ...r) { return id === "electron" ? electron : load.call(this, id, ...r); };
     require(${JSON.stringify(path.join(home, "src", "main.js"))});
-    setTimeout(() => { const c = ipc.character(); ipc.save(null, { min: 3 }); const at = (f) => ${JSON.stringify(path.join(root, "Builds"))} + "/" + f, log = []; ${act}; process.stdout.write(JSON.stringify({ log, start: c.start, stage: c.profile.stage, marked: c.marked, spoiled: c.spoiled, build: c.build && c.build.name })); process.exit(); }, 50);`;
+    setTimeout(() => { const c = ipc.character(); ipc.save(null, { min: 3 }); const at = (f) => ${JSON.stringify(path.join(root, "Builds") + path.sep)} + f, log = []; ${act}; process.stdout.write(JSON.stringify({ log, start: c.start, stage: c.profile.stage, marked: c.marked, spoiled: c.spoiled, build: c.build && c.build.name })); process.exit(); }, 50);`;
   const env = { ...process.env, NODE_PATH: path.join(__dirname, "..", "node_modules") };
   delete env.POB_ENGINE;
   const out = JSON.parse(execFileSync(process.execPath, ["-e", code], { env, encoding: "utf8" }));
