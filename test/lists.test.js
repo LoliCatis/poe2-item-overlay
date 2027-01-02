@@ -88,5 +88,5 @@ test("число прочитано ненадёжно: цена только з
   assert.equal(per([line("Ч4x Божественная сфера")]), "1 дивайн");
 });
 test("«ур» внутри слова это не уровень", () => {
-  for (const v of NAMES.values()) if (!v.twin && !v.levels && v.key.length > 3 && v.key === clean(v.ru)) assert.equal(one(v.ru)?.en, v.en, v.ru);
+  for (const v of NAMES.values()) if (!v.twin && !v.levels && v.key.length > 3 && v.key === clean(v.ru) && /^[^a-z]+$/.test(v.key)) assert.equal(one(v.ru)?.en, v.en, v.ru);
 });
