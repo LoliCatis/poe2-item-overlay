@@ -261,12 +261,12 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     }
     // Вещь узнаём по содержимому: под одним номером разные вопросы могли иметь в виду разные вещи.
     const mark = (id) => { w.marks ||= new Map(); if (!w.marks.has(id)) w.marks.set(id, hash(JSON.stringify(w.source(id)))); return w.marks.get(id); };
-    const { list, final } = w.ask, keyOf = (s) => JSON.stringify([!!final, s.items.map((i) => [i.place, mark(i.id)]), Object.entries(s.runes).sort()]);
+    const { list, final, had = [] } = w.ask, twice = (s) => had.filter((n) => Object.values(s.runes).flat().includes(n)), keyOf = (s) => JSON.stringify([!!final, ...twice(s), s.items.map((i) => [i.place, mark(i.id)]), Object.entries(s.runes).sort()]);
     const part = list.filter((s) => !tried.has(keyOf(s))).slice(0, final ? PART_FINAL : PART);
     if (!part.length) { w.answers = list.map((s) => tried.get(keyOf(s))); w.ask = null; return; }
     const items = {};
     for (const x of part.flatMap((s) => s.items)) items[mark(x.id)] ||= w.source(x.id);
-    const r = await c.ask({ cmd: "runes", final: !!final, later: w.later, items, sets: part.map((s) => ({ items: s.items.map((x) => ({ slot: x.place, key: mark(x.id) })), runes: s.runes })) }, 30000);
+    const r = await c.ask({ cmd: "runes", had, final: !!final, later: w.later, items, sets: part.map((s) => ({ items: s.items.map((x) => ({ slot: x.place, key: mark(x.id) })), runes: s.runes })) }, 30000);
     if (base !== from || job || !quests.includes(w)) return;
     if (r.error) { log({ engine: "руны не посчитаны", error: r.error }); return end({ error: r.error }); }
     part.forEach((s, i) => tried.set(keyOf(s), r.list[i]));

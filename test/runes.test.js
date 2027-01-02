@@ -66,9 +66,9 @@ test("примерил вещь и вернул прежнюю: сопротив
   }
 });
 // Одно гнездо и заданные числа: живучесть и сопротивления сейчас и после кампании для каждой руны.
-function table(rows, pick = "") {
+function table(rows, pick = "", late = undefined) {
   const at = (r, i) => { const full = { fire: 75, cold: 75, lightning: 75, ...(r?.[i + 2] || {}) }; return { damage: 0, hit: 0, life: r?.[i] || 0, broken: [], was: view(engine({ items: [], runes: {} })), now: { ...full, full, cap } }; };
-  const g = runes.plan({ ...ask, holes: { Helmet: 1 }, rivals: [], pick }, (o) => ({ ...at(rows[o.name], 0), later: at(rows[o.name], 1) }));
+  const g = runes.plan({ ...ask, holes: { Helmet: 1 }, rivals: [], pick, goals: { ehp: 2, hits: 2, pool: 0, resist: 0, late } }, (o) => ({ ...at(rows[o.name], 0), later: at(rows[o.name], 1) }));
   let r = g.next();
   while (!r.done) r = g.next(r.value.list.map((s) => ({ ...engine(s), name: Object.values(s.runes).flat()[0] })));
   return r.value;
@@ -81,6 +81,23 @@ test("первым идёт лучший на оба этапа, лучший с
   const other = table({ "Body Rune": [23.9, 21.6], "Desert Rune": [20.2, 26.2] });
   assert.deepEqual([other.variants[0].key, other.ahead, other.swap], ["*:Desert Rune", "*:Body Rune", null]);
   assert.equal(table(rows, "*:Desert Rune").variants[0].key, "*:Body Rune", "выбор игрока порядок не меняет");
+});
+test("кампания почти пройдена: первым идёт набор, который сильнее после неё", () => {
+  const rows = { "Body Rune": [26.9, 29], "Desert Rune": [21.8, 31.8] };
+  assert.equal(table(rows, "", runes.lateOf(40)).variants[0].key, "*:Body Rune");
+  for (const level of [65, 67, 100]) assert.equal(table(rows, "", runes.lateOf(level)).variants[0].key, "*:Desert Rune");
+  assert.equal(runes.lateOf(null), 0.5, "уровень неизвестен, этапы равны");
+});
+test("особую руну в надетой вещи узнаём по строке из игры, вторую такую движок не разрешит", () => {
+  const { THINGS = require("../src/data/loot.json").things } = {}, { matchLine } = require("../src/item");
+  const line = THINGS["The Greatwolf's Rune of Willpower"][3]["Body Armour"][0], mod = { ...matchLine(line), text: line, rune: true };
+  const name = "The Greatwolf's Rune of Willpower";
+  assert.deepEqual(runes.rareIn([{ slot: "body_armour", mods: [mod] }]), [name]);
+  assert.deepEqual(runes.rareIn([{ slot: "body_armour", mods: [{ ...mod, rune: false }] }]), [], "обычное свойство это не руна");
+  assert.deepEqual(runes.rareIn([{ slot: "body_armour", mods: [mod], runes: [name] }]), [], "из файла имя известно самому движку");
+  assert.deepEqual(runes.rareIn([{ slot: "ring", mods: [mod] }]), []);
+  const g = runes.plan({ ...ask, rivals: [], had: [name] }, compare);
+  assert.deepEqual(g.next().value.had, [name], "движок получает занятые руны с каждым вопросом");
 });
 test("при равной живучести выше набор, которому меньше не хватает до предела, а полностью равный показан вторым", () => {
   const lack = (k, n) => [{ [k]: n }, { [k]: n }];
