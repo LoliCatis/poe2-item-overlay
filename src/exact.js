@@ -85,7 +85,7 @@ const gain = (e, focus = "even") => (e.damage || 0) * FOCUS[focus].damage + (e.l
 // min: прибавка меньше этого процента не стоит смены вещи.
 function weigh(e, focus = "even", min = 1) {
   const kind = weighAll(e, focus), up = Math.max(e.damage || 0, e.life || 0), down = Math.max(-e.damage || 0, -e.life || 0);
-  if (e.broken?.length || e.speed || up >= min || kind === "same") return kind;
+  if (e.broken?.length || Math.abs(e.speed || 0) >= RUN || up >= min || kind === "same") return kind;
   return down < min ? "same" : "worse";
 }
 // Урон считаем дважды: со всеми эффектами и обычным выстрелом. Если выводы разные, прямо говорим об этом и решает игрок.
@@ -96,8 +96,9 @@ function weighBoth(e, focus = "even", min = 1) {
   const split = `обычным выстрелом урон ${show(e.hit)}, со всеми эффектами ${show(e.damage)}${Math.abs(e.life) >= 1 ? `, живучесть ${e.life > 0 ? "+" : "−"}${Math.abs(Math.round(e.life))}%` : ""}`;
   return { kind: [all, hit].every((k) => k === "same" || k === "worse") ? "same" : "trade", split };
 }
+const RUN = 5; // скорость бега меньше этого вывода не меняет
 function weighAll(e, focus) {
-  const { speed, broken: lost = [] } = e;
+  const { broken: lost = [] } = e, speed = Math.abs(e.speed || 0) >= RUN ? e.speed : 0;
   const d = (e.damage ?? 0) * FOCUS[focus].damage, l = (e.life ?? 0) * FOCUS[focus].life;
   const up = Math.max(d, 0) + Math.max(l, 0), down = Math.max(-d, 0) + Math.max(-l, 0);
   if (lost.length) return "breaks";

@@ -88,10 +88,19 @@ function encode(query) {
 }
 const linkOf = (query, league) => `${SITE}${encodeURIComponent(league || LEAGUE)}/${encode(query)}`;
 // Цена, которую сайт дописывает к скопированной вещи: «Note: ~b/o 5 exalted». Это просьба продавца, а не сделка.
+// На прилавке игрока цена бывает и словами: «4x Сфера хаоса».
+const STALL = { "сфера хаоса": "chaos", "chaos orb": "chaos", "сфера возвышения": "exalted", "exalted orb": "exalted", "божественная сфера": "divine", "divine orb": "divine" };
+const STALL_LINE = new RegExp(`^(?:[^:\\n]{1,20}:\\s*)?(\\d+)\\s*[xх×]?\\s*(${Object.keys(STALL).join("|")})\\s*$`, "im");
+function stallAsk(text) {
+  const m = STALL_LINE.exec(String(text));
+  return m && +m[1] > 0 ? { amount: +m[1], currency: STALL[m[2].toLowerCase()], firm: true } : null;
+}
+// Сама строка цены для журнала. Имени продавца и чужого текста в ней нет.
+const priceLine = (text) => (/~(?:b\/o|price)\s+[\d.,/]+\s+[a-z-]+/i.exec(String(text)) || STALL_LINE.exec(String(text)) || [""])[0].trim();
 function askOf(text) {
   const m = String(text).match(/~(b\/o|price)\s+(\d+(?:[.,]\d+)?)(?:\/(\d+(?:[.,]\d+)?))?\s+([a-z][a-z-]*)/i), n = (s) => parseFloat(s.replace(",", "."));
   const amount = m && n(m[2]) / (m[3] ? n(m[3]) : 1);
-  return m && amount > 0 && Number.isFinite(amount) ? { amount: round(amount, 1000), currency: m[4].toLowerCase(), firm: m[1].toLowerCase() === "price" } : null;
+  return m && amount > 0 && Number.isFinite(amount) ? { amount: round(amount, 1000), currency: m[4].toLowerCase(), firm: m[1].toLowerCase() === "price" } : stallAsk(text);
 }
 // В экзальтах, чтобы сравнивать. Курса нет или валюта редкая: честно не знаем.
 const ORBS = { regal: "Regal Orb", vaal: "Vaal Orb", alch: "Orb of Alchemy", annul: "Orb of Annulment", aug: "Orb of Augmentation", transmute: "Orb of Transmutation", chance: "Orb of Chance", mirror: "Mirror of Kalandra" };
@@ -106,4 +115,4 @@ function inExalted(ask, rates, priceOf = () => null) {
 }
 // Из одного копирования может прийти и несколько вещей, если игрок собрал их текст вместе.
 const itemsIn = (text) => String(text || "").replace(/^\uFEFF/, "").split(/^(?=\s*(?:Item Class|Класс предмета):\s)/m).filter((t) => /^\s*(?:Item Class|Класс предмета):\s/.test(t));
-module.exports = { searchFor, linkOf, askOf, inExalted, itemsIn, MONEY, SITE, CATEGORY, STEPS };
+module.exports = { searchFor, linkOf, askOf, priceLine, inExalted, itemsIn, MONEY, SITE, CATEGORY, STEPS };

@@ -356,7 +356,7 @@ function looked(w) {
   // Гнёзд на вещи меньше не становится: верим той записи, где их больше.
   return it.sockets == null || w.sockets == null ? it : { ...it, sockets: Math.max(it.sockets, w.sockets) };
 }
-const emptyIn = (w) => runes.empty(looked(w));
+const emptyIn = (w) => runes.forRunes(looked(w));
 // Следующий этап снимет ещё часть сопротивлений, а руну потом не вынуть. После кампании этап один.
 const laterPenalty = () => (STAGES[profile.stage].penalty > STAGES.farmer.penalty ? STAGES.farmer.penalty : null);
 let planned = { pick: "", chain: [] }, plannedFor = ""; // выбранный набор рун и замены поверх него
@@ -403,12 +403,19 @@ function runesShown(c = choice()) {
   const result = !r ? null : r.error ? r : { ...r, busy: r.busy || set !== hadSet || (from === hadFrom && plan !== hadPlan), ...(from !== hadFrom || from === RIVALS_WAIT ? { next: [], chain: [], partial: true } : {}) };
   return { list, count: Object.values(holes).reduce((n, x) => n + x, 0), tier: profile.runeTier, tiers: Object.entries(runes.TIERS).map(([id, t]) => ({ id, name: t.name })), twoStages: laterPenalty() != null, soon: runes.lateOf(build?.level) > 0.5, stage: STAGES[profile.stage].name, axes: Object.entries(runes.AXES).map(([id, name]) => ({ id, name })), result: priced(result) };
 }
+// Сколько экзальтов стоят вставки. null: хотя бы для одной цены нет.
+function runesCost(list = []) {
+  const unit = priceOf("Exalted Orb")?.div, all = list.map((en) => priceOf(en)?.div);
+  return unit && all.length && all.every(Number.isFinite) ? all.reduce((n, x) => n + x / unit, 0) : null;
+}
+// Ядра дороже этого в совет не берём: за сотни экзальтов они добавляют доли процента.
+const CORE_TOP = 200, coreCost = (en) => runesCost([en]) || 0;
 // Новая вещь с рунами: спрашиваем про ту, что на карточке, и только если пустые гнёзда есть у неё или у надетой.
 function fitOrder(item, place) {
-  const on = worn().find((w) => w.place === place), mine = runes.empty(item) || 0, theirs = (on && emptyIn(on)) || 0;
+  const on = worn().find((w) => w.place === place), rule = runes.ruleOf(item), cores = rule === "core" && place ? runes.coresFor(item, place).filter((x) => !(coreCost(x.rune) > CORE_TOP)) : null, mine = (rule === "core" ? runes.empty(item) : runes.forRunes(item)) || 0, theirs = (on && emptyIn(on)) || 0;
   const sure = exact.get(item), { runeTier: tier, focus } = profile, goals = runeAims();
   if (!place || !(mine || theirs) || !sure?.exact) return null;
-  return { mine, theirs, key: JSON.stringify([place, mine, theirs, tier, goals, focus]), start: (compare) => runes.fit({ id: 1, place, mine, theirs, tier, goals, focus }, compare) };
+  return { mine, theirs, key: JSON.stringify([place, mine, theirs, tier, goals, focus, rule]), start: (compare) => runes.fit({ id: 1, place, mine, theirs, tier, goals, focus, cores }, compare) };
 }
 function askFit(item, place) {
   const o = fitOrder(item, place);
@@ -748,18 +755,21 @@ let again = null; // как перерисовать то, что сейчас �
 function showOther(item, at) {
   const r = { name: item.name, base: item.base, rarity: item.rarity, icon: "other", stats: [], facts: [], slot: "", grade: "unknown", loot: true };
   again = () => showOther(item, shownAt);
-  show({ ...r, advice: { label: "Не для твоего билда", why: `${item.itemClass ? `${item.itemClass}: ` : ""}для себя такие вещи не оцениваю`, tone: "unknown" }, market: appraise(item, market) }, at);
+  show({ ...r, advice: { label: "Не для твоего билда", why: `${item.itemClass ? `${item.itemClass}: ` : ""}для себя такие вещи не оцениваю`, tone: "unknown" }, market: valued(item) }, at);
 }
 
 // Одно нажатие игрока: одно Ctrl+C и одно чтение буфера. Обе клавиши берут вещь под курсором заново,
 // поэтому отметить прошлую вещь вместо этой нельзя.
 async function copyUnderCursor(key) {
   const r = await copyItem({ active: gameActive, press: win.pressCopy, stamp: win.clipboardStamp, hasText: win.clipboardHasText, read: () => clipboard.readText(), sleep });
-  journal({ key, reason: r.reason, ...r.log });
+  journal({ key, reason: r.reason, ...(r.reason === "item" ? { ask: trade.priceLine(r.text) } : {}), ...r.log });
   // Посторонний текст на диск не попадает, нераспознанная вещь только с разрешения.
   if (r.reason === "item" || (r.reason === "unknown" && profile.saveUnknown)) saveText("last-item.txt", r.text);
   return r;
 }
+// Цена продавца из того же копирования. Живёт, пока жива сама вещь: в историю не пишем, завтра она другая.
+const asks = new WeakMap();
+const valued = (item) => { const ask = asks.get(item) || null; return appraise(item, market, Date.now(), ask, trade.inExalted(ask, market.rates(), market.priceOf)); };
 const onKey = (use, key, loot) => async () => {
   if (busy || moving) return;
   busy = true;
@@ -770,7 +780,7 @@ const onKey = (use, key, loot) => async () => {
     const r = await copyUnderCursor(key);
     if (r.reason === "away") return hide();
     if (r.reason !== "item") return show({ error: ERRORS[r.reason] });
-    try { const thing = readLoot(r.text); if (thing) loot(thing); else { timing = key === profile.hotkey ? { at, read: Date.now() - at } : null; await use(parseItem(r.text)); } }
+    try { const thing = readLoot(r.text); if (thing) loot(thing); else { const item = parseItem(r.text), ask = trade.askOf(r.text); if (item && ask) asks.set(item, ask); timing = key === profile.hotkey ? { at, read: Date.now() - at } : null; await use(item); } }
     catch (e) { journal({ error: String(e.stack || e) }); show({ error: "Не смог разобрать эту вещь. Её текст лежит в last-item.txt рядом с программой" }); }
   } finally { busy = false; }
 };
@@ -801,7 +811,7 @@ async function judgeItem(item) {
     // Запись на диск и окно персонажа подождут, пока появится карточка.
     setTimeout(() => setSeen(seen), 50);
   }
-  if (result.error) { const m = item && appraise(item, market); return m && !item.slot ? showOther(item) : show(m ? { ...result, market: m } : result); }
+  if (result.error) { const m = item && valued(item); return m && !item.slot ? showOther(item) : show(m ? { ...result, market: m } : result); }
   recent = item.slot;
   slow = timing && { item, at: timing.at };
   // Одна вещь считается быстро: даём движку мгновение, чтобы карточка появилась сразу с ответом и не мигала.
@@ -837,7 +847,7 @@ function draw(item) {
   const mine = seen.find((s) => s.item === item)?.have;
   // Сравнили ещё не со всеми соперницами этого места или не посчитали руны: слово может смениться, и это видно.
   if (!on && !result.error && !result.waiting && result.advice && result.compare?.exact && (result.unfitted || near.some((x) => x.waiting))) result.advice = { ...result.advice, early: true };
-  show({ ...result, have: !on && mine ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, market: appraise(item, market), source: item }, shownAt);
+  show({ ...result, have: !on && mine ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, owned: !!on || ["yes", "stash", "later"].includes(mine), rule: runes.empty(item) ? runes.ruleOf(item) : "", runes: result.runes && { ...result.runes, cost: runesCost(result.runes.put) }, market: valued(item), source: item }, shownAt);
   // В журнал: через сколько после нажатия готовы руны и ответ про улучшение.
   if (slow?.item !== item) return;
   const o = options(item, current()), list = (item.slot === "jewel" || (o && !o.stop)) && place && exact.get(item)?.exact && !exact.get(item).missed.length && variants(item, o);

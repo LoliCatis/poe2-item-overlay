@@ -679,7 +679,12 @@ local function withRunes(key, item, names)
 	inserted[id] = false
 	for _, name in ipairs(names) do
 		local rune, found = data.itemMods.Runes[name], false
-		for _, kind in ipairs(rune and (broad == narrow and { broad } or { broad, narrow }) or {}) do
+		local kinds = broad == narrow and { broad } or { broad, narrow }
+		-- Ядра душ могут действовать и как в чужой вещи: «как если бы он также был и перчатками».
+		for kind in pairs(item.socketedSoulCoreTypes or {}) do
+			if rune and rune[kind] and rune[kind].type == "SoulCore" and kind ~= broad and kind ~= narrow then kinds[#kinds + 1] = kind end
+		end
+		for _, kind in ipairs(rune and kinds or {}) do
 			local mod = rune[kind]
 			if mod then
 				if (mod.levelReq or 0) > build.characterLevel then return false end
