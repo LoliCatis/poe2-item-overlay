@@ -25,10 +25,13 @@ function decide(r, c) {
   const up = e ? Math.max(e.damage || 0, 0) + Math.max(e.life || 0, 0) : 0, down = e ? Math.max(-e.damage || 0, 0) + Math.max(-e.life || 0, 0) : 0;
   // Размен берём, только если выигрыш вдвое больше потери и ничего из закреплённого и неизвестного не мешает.
   const swap = label === "Спорная замена", runed = label === "Придержи" && /^с рунами/.test(why) && r.runes?.runes.length;
-  const yes = YES.has(label) || runed || (swap && up >= 10 && up >= down * 2 && !/просил не терять|неизвестн|выиграет она/.test(why)), no = NO.has(label) || (swap && !yes);
+  const block = r.bar?.hard || (swap && r.bar?.soft) || "";
+  const yes = !block && (YES.has(label) || runed || (swap && up >= 10 && up >= down * 2 && !/просил не терять|неизвестн|выиграет она/.test(why))), no = NO.has(label) || ((swap || block) && !yes);
   if (!yes && !no && !LATER.has(label)) return null;
-  const sure = !r.sure || r.sure.level === "high", word = (a) => (sure && !early ? a : `Скорее ${a[0].toLowerCase()}${a.slice(1)}`);
+  const sure = block || !r.sure || r.sure.level === "high", word = (a) => (sure && !early ? a : `Скорее ${a[0].toLowerCase()}${a.slice(1)}`);
   const cost = runed && r.runes.cost ? `, это ещё ${shortNumber(r.runes.cost)} экз.` : "", reason = runed ? `Вставь ${stack(r.runes.runes)}: ${[["живучесть", r.runes.e.life], ["урон", r.runes.e.damage]].filter(([, n]) => Math.round(n)).map(([t, n]) => `${t} ${percent(n)}`).join(", ")}${cost}` : why;
+  // Одна причина, без процентов: они крупно стоят ниже.
+  if (block && (YES.has(label) || runed || swap)) return { label: r.owned ? "Оставь свою" : "Не бери", why: block[0].toUpperCase() + block.slice(1), tone: "trash", early };
   // Вставки тоже надо купить: если за каждый процент просят слишком много, вещь не стоит брать ради них.
   if (runed && !(r.runes.cost != null && r.runes.cost <= PER_PERCENT * Math.max(1, r.runes.e.life + r.runes.e.damage))) return { label: r.owned ? "Оставь свою" : "Не бери", why: `Лучше твоей станет только с ${r.runes.cores ? "ядрами душ" : "рунами"} ${r.runes.cost ? `за ${shortNumber(r.runes.cost)} экз.` : "неизвестной цены"}: ${[["живучесть", r.runes.e.life], ["урон", r.runes.e.damage]].filter(([, n]) => Math.round(n)).map(([t, n]) => `${t} ${percent(n)}`).join(", ")}`, tone: "trash", early };
   if (LATER.has(label) && !runed) return { label: r.owned ? "Оставь на потом" : "Бери на потом", why: reason, tone: "good", early };

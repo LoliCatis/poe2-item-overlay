@@ -4,7 +4,7 @@
 const { PLACES, PAIR } = require("./wear");
 const { GUIDES } = require("./build");
 const { weighBoth } = require("./exact");
-const { comfort } = require("./advice");
+const { comfort, bar } = require("./advice");
 // К чему ведём набор, уже после кампании. Цели общие с поиском на рынке и лежат в гайде.
 const { res, chaos } = GUIDES.farmer?.set || { res: 75, chaos: 30 }, GOALS = { fire: res, cold: res, lightning: res, chaos };
 const ELEMENTS = ["fire", "cold", "lightning", "chaos"], NAMES = { fire: "огонь", cold: "холод", lightning: "молния", chaos: "хаос" };
@@ -54,9 +54,9 @@ function verdict(picks, { focus, min }) {
     return { ...p, closed, score: p.e.damage + p.e.life + closed * 0.5 - p.e.broken.length * 20 };
   }).sort((a, b) => b.score - a.score), best = all[0];
   if (!best) return null;
-  const { e, closed } = best, kind = weighBoth(e, focus, min).kind, lost = e.broken.length, yes = !lost && best.score > min && (kind === "better" || (kind !== "worse" && closed > 0) || closed >= 15);
+  const { e, closed } = best, { hard } = bar(e), kind = weighBoth(e, focus, min).kind, lost = e.broken.length, yes = !lost && !hard && best.score > min && (kind === "better" || (kind !== "worse" && closed > 0) || closed >= 15);
   const parts = [Math.round(e.damage) && `урон ${signed(e.damage)}`, Math.round(e.life) && `живучесть ${signed(e.life)}`, closed >= 1 ? `закроет ещё ${Math.round(closed)}% сопротивлений` : closed <= -1 ? `откроет дыру в ${Math.round(-closed)}% сопротивлений` : ""].filter(Boolean);
-  return { place: best.place, e, yes, why: lost ? `Набору не хватит ${e.broken.join(" и ")}` : `В новом наборе: ${parts.join(", ") || "ничего не меняет"}` };
+  return { place: best.place, e, yes, why: lost ? `Набору не хватит ${e.broken.join(" и ")}` : hard ? `В новом наборе ${hard}` : `В новом наборе: ${parts.join(", ") || "ничего не меняет"}` };
 }
 // Сравнение для карточки: было в наборе, стало с этой вещью.
 const view = (v, name) => ({ place: v.place, name, exact: v.e, resists: ELEMENTS.map((key) => ({ key, from: v.e.was[key], to: v.e.now[key] })).filter((x) => x.from !== x.to), comfort: [], extra: comfort({}, v.e), special: [], lost: [], verdict: v.yes ? "better" : "worse" });
