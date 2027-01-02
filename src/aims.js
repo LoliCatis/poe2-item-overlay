@@ -5,8 +5,11 @@
 const AXES = [
   { id: "damage", name: "Урон по обычным" }, { id: "boss", name: "Урон по боссу" },
   { id: "life", name: "Живучесть" }, { id: "hits", name: "Пережить сильный удар" }, { id: "pool", name: "Здоровье" }, { id: "resist", name: "Сопротивления" },
-  { id: "run", name: "Скорость бега" }, { id: "arrows", name: "Число снарядов" }, { id: "loot", name: "Редкость находок" }, { id: "mana", name: "Запас маны" },
+  { id: "run", name: "Скорость бега" }, { id: "arrows", name: "Число снарядов" }, { id: "loot", name: "Редкость находок" }, { id: "mana", name: "Мана на бою" },
+  { id: "flight", name: "Скорость снарядов" }, { id: "rate", name: "Скорость атаки", inside: true }, { id: "crit", name: "Шанс крита", inside: true },
 ];
+// Скорость атаки и крит урон уже посчитал. Своего веса у них нет: ползунок просит такое свойство в поиске и решает, что выше при одинаковой пользе.
+const LEADS = { rate: ["#% increased Attack Speed"], crit: ["#% increased Critical Hit Chance", "#% increased Critical Hit Chance for Attacks"], flight: ["#% increased Projectile Speed"] };
 // blind: что для этой цели важно, а движок в числа не переводит. Это свойства из COMFORT, их называем словами и ищем условием.
 const AIMS = [
   { id: "clear", name: "Зачистка", about: "Толпы: урон, снаряды, бег", w: { damage: 2, life: 0.5, hits: 0.5, arrows: 0.5, run: 0.5 }, blind: ["pierce", "flight"] },
@@ -19,10 +22,11 @@ const AIMS = [
   { id: "custom", name: "Своя цель", about: "Важность задаёшь сам", w: null, blind: [] },
   { id: "glass", name: "Стеклянная пушка", about: "Только урон, живучесть упадёт", w: { damage: 1, life: 0.05 }, blind: [] }, // включает только сам игрок
 ];
+const INSIDE = new Set(AXES.filter((a) => a.inside).map((a) => a.id));
 const BY = Object.fromEntries(AIMS.map((a) => [a.id, a])), MOST = 3;
 const MOVES = 5; // столько вещей самое большее меняем за один план или комплект
-const HIT = ["damage", "boss"], TOUGH = ["life", "hits", "pool", "resist"], REST = ["run", "arrows", "loot", "mana"];
-const START = { damage: 2, boss: 0, life: 1, hits: 1, pool: 0, resist: 0, run: 0, arrows: 0, loot: 0, mana: 0 };
+const HIT = ["damage", "boss"], TOUGH = ["life", "hits", "pool", "resist"], REST = ["run", "arrows", "loot", "mana", "flight"];
+const START = { damage: 2, boss: 0, life: 1, hits: 1, pool: 0, resist: 0, run: 0, arrows: 0, loot: 0, mana: 0, flight: 0, rate: 0, crit: 0 };
 const total = (w, ids) => ids.reduce((n, k) => n + (w[k] || 0), 0);
 
 // Прежние «важнее» жили отдельно: они называли урон и живучесть одним словом.
@@ -30,13 +34,32 @@ const OLD = { damage: { id: "damage", name: "Урон", w: { damage: 2, life: 1 
 const round = (n) => Math.round(n * 100) / 100;
 function cleanCustom(raw) {
   const out = Object.fromEntries(AXES.map(({ id }) => [id, Number.isFinite(raw?.[id]) ? Math.max(0, Math.min(MOST, round(raw[id]))) : START[id]]));
-  return total(out, [...HIT, ...TOUGH]) > 0 ? out : { ...START };
+  // Без урона и защиты выбирать нельзя: программа отдала бы всё ради одной редкости. Остальные ползунки держим.
+  return total(out, [...HIT, ...TOUGH]) > 0 ? out : { ...out, ...Object.fromEntries([...HIT, ...TOUGH].map((k) => [k, START[k]])) };
 }
-// Меньшая из двух главных сторон весит 1: тогда порог «не меньше 2%» значит одно и то же для любой цели.
+// Меньшая из двух главных сторон весит 1: тогда порог «не меньше 2%» значит одно и то же для любой цели. Но большая не тяжелее 4, иначе с ползунком на единице любая мелочь прошла бы порог.
+const HEAVY = 4;
 function weighted(custom) {
-  const sides = [total(custom, HIT), total(custom, TOUGH)].filter((n) => n > 0), k = 1 / Math.min(...sides);
-  return { ...BY.custom, w: Object.fromEntries(Object.entries(custom).filter(([, v]) => v > 0).map(([id, v]) => [id, round(v * k * (REST.includes(id) ? 0.5 : 1) * (id === "mana" ? 0.4 : 1))])) };
+  const sides = [total(custom, HIT), total(custom, TOUGH)].filter((n) => n > 0), k = 1 / Math.max(Math.min(...sides), Math.max(...sides) / HEAVY), on = Object.entries(custom).filter(([, v]) => v > 0), top = Math.max(...on.map(([, v]) => v));
+  return { ...BY.custom, w: Object.fromEntries(on.filter(([id]) => !INSIDE.has(id)).map(([id, v]) => [id, round(v * k * (REST.includes(id) ? 0.5 : 1) * (id === "mana" ? 0.4 : 1))])),
+    lead: Object.fromEntries(on.filter(([id]) => LEADS[id]).map(([id, v]) => [id, round(v / top)])) };
 }
+// Ползунки 0–100 и веса 0–3. Урон по обычным и по боссу растут вместе, живучесть и сильный удар тоже. Поэтому сторона весит столько, сколько её старший ползунок, а остальные только делят её между собой.
+const FULL = 100;
+const byRest = (from, of) => Object.fromEntries(AXES.filter(({ id }) => !HIT.includes(id) && !TOUGH.includes(id)).map(({ id }) => [id, of(from[id] || 0)]));
+function fromMix(mix) {
+  const at = Object.fromEntries(AXES.map(({ id }) => [id, Number.isFinite(mix?.[id]) ? Math.max(0, Math.min(FULL, mix[id])) * MOST / FULL : 0])), out = byRest(at, (v) => v);
+  for (const side of [HIT, TOUGH]) { const sum = total(at, side), max = Math.max(...side.map((k) => at[k])); for (const k of side) out[k] = sum > 0 ? max * at[k] / sum : 0; }
+  return cleanCustom(out);
+}
+function toMix(raw) {
+  const custom = cleanCustom(raw), out = byRest(custom, (v) => v);
+  for (const side of [HIT, TOUGH]) { const sum = total(custom, side), max = Math.max(...side.map((k) => custom[k])); for (const k of side) out[k] = max > 0 ? sum * custom[k] / max : 0; }
+  const k = FULL / Math.max(MOST, ...Object.values(out));
+  return Object.fromEntries(Object.entries(out).map(([id, v]) => [id, Math.round(v * k)]));
+}
+// Какие свойства просить сверх расчёта. Ползунок ниже половины самого большого поиск не сужает.
+const leadRefs = (aim) => Object.entries(resolve(aim).lead || {}).filter(([, v]) => v >= 0.5).flatMap(([id]) => LEADS[id]);
 // Какой целью считать. profile: { aim, custom }. guide: есть ли у этого персонажа гайд с целями; без него остаётся баланс.
 function of({ aim, custom } = {}, guide = true) {
   if (aim === "custom") return weighted(cleanCustom(custom));
@@ -81,6 +104,10 @@ function manaGain({ was, now }) {
 }
 const more = (e, k) => pct(100 + (e.now?.[k] ?? NaN), 100 + (e.was?.[k] ?? NaN));
 const AXIS = {
+  rate: (e) => pct(e.now?.rate, e.was?.rate) ?? 0,
+  crit: (e) => pct(e.now?.crit, e.was?.crit) ?? 0,
+  // Бывает, что скорость снарядов прибавляет урон. Тогда она уже посчитана там.
+  flight: (e) => e.flight ?? (e.now?.flying || e.was?.flying ? 0 : more(e, "flight") ?? 0),
   damage: (e) => e.damage || 0,
   boss: (e) => e.boss ?? pct(e.now?.boss, e.was?.boss) ?? (e.damage || 0),
   life: (e) => e.life || 0,
@@ -100,8 +127,10 @@ function terms(e, aim) {
 }
 const gain = (e, aim = "even") => terms(e, aim).reduce((n, t) => n + t.v * t.w, 0);
 const isGlass = (aim) => resolve(aim).id === "glass" || total(resolve(aim).w, TOUGH) < 0.1;
+// Чем решать, когда польза одинаковая: рост того, что просит игрок, хотя в пользу он второй раз не идёт.
+const leadOf = (e, aim) => Object.entries(resolve(aim).lead || {}).reduce((n, [id, v]) => n + v * AXIS[id](e), 0);
 // Ядра душ судим только по общей живучести: их строки часто закрывают один удар из пяти.
 const endured = (aim) => { const a = resolve(aim); return { ...a, w: { ...a.w, life: total(a.w, TOUGH), hits: 0, pool: 0, resist: 0 } }; };
 // По какому пути растить дерево: там направлений три.
 const wayOf = (aim) => { const { w } = resolve(aim), a = total(w, HIT), b = total(w, TOUGH); return a >= b * 1.5 ? "damage" : b >= a * 1.5 ? "life" : "even"; };
-module.exports = { AXES, AIMS, START, MOST, MOVES, of, resolve, migrate, cleanCustom, axes, terms, gain, hitsGain, isGlass, endured, wayOf };
+module.exports = { AXES, AIMS, LEADS, fromMix, toMix, leadRefs, leadOf, START, MOST, MOVES, of, resolve, migrate, cleanCustom, axes, terms, gain, hitsGain, isGlass, endured, wayOf };

@@ -226,8 +226,11 @@ function createExact({ spawn, log, changed, boss = () => false, first = () => ({
     }
     gone();
     const each = done.slice(1).map((o) => against(o, done[0]));
-    const { want = [], refs = [], made = [], ...thing } = find(plan, each), last = await ask([thing]);
+    const { want = [], refs = [], made = [], ...thing } = find(plan, each);
+    // Сдвинули ползунок, а пример на место вышел тот же: второй раз движок не спрашиваем.
+    const same = JSON.stringify(["пример", plan.place, thing]), last = measured.get(same) || await ask([thing]);
     if (base !== from || job || roomWanted !== w || last.error || last.list[0].bad) return;
+    measured.set(same, last);
     // Свойства, которые выпадают только парой, по отдельности не меряли.
     const worth = Object.fromEntries(adds.map((a, i) => [a.refs, each[i], a.at]).filter(([refs, e]) => refs.length === 1 && !e.error).map(([refs, e, at]) => [refs[0], { ...e, at }]));
     got.push({ place: plan.place, slot: plan.slot, worth, want, refs, made, now: numbers(last.list[0]), cost: { was: base.ManaPerSecondCost || 0, now: last.list[0].ManaPerSecondCost || 0 }, spirit: { was: base.Spirit || 0, now: last.list[0].Spirit ?? base.Spirit ?? 0 }, charms: { was: base.CharmLimit ?? 0, now: last.list[0].CharmLimit ?? base.CharmLimit ?? 0 }, ...against(last.list[0], base) });

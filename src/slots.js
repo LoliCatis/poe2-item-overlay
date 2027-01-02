@@ -2,6 +2,7 @@
 // Рейтинг всех десяти мест для подбора: столбцы цели, важность, что искать. Показатели и предупреждения Главной в board.js.
 // Ничего не считает заново: берёт ответы движка и раскладывает их в одном виде. Чего движок не посчитал, остаётся null.
 const { brief } = require("./wants");
+const { leadOf } = require("./aims");
 const comma = (n, d = 1) => String(Math.round(Math.abs(n) * 10 ** d) / 10 ** d).replace(".", ",");
 const PLACES = [["Weapon 1", "bow"], ["Weapon 2", "quiver"], ["Body Armour", "body_armour"], ["Helmet", "helmet"], ["Gloves", "gloves"], ["Boots", "boots"], ["Belt", "belt"], ["Amulet", "amulet"], ["Ring 1", "ring"], ["Ring 2", "ring"]];
 const AXES = [["damage", "урон"], ["boss", "урон по боссу"], ["life", "живучесть"], ["hits", "сильный удар"], ["run", "бег"], ["arrows", "снаряды"], ["loot", "редкость находок"]];
@@ -21,7 +22,7 @@ const SHOWN = { clear: ["damage", "rate", "arrows", "pierce", "flight", "run", "
 // Последний столбец отвечает, почему место стоит здесь: по нему и порядок. По гайду это закрытая доля его вещей, и она первая.
 const byGuide = (aim, set) => set && aim.id === "guide";
 function colIds(aim, set, room = [], was = null) {
-  const all = SHOWN[aim.id] || Object.entries(aim.w).filter(([k]) => COLS[k]).sort((a, b) => b[1] - a[1]).map(([k]) => k), rows = room.filter((r) => !isStrong(r));
+  const all = SHOWN[aim.id] || Object.entries({ ...aim.w, ...aim.lead }).filter(([k]) => COLS[k]).sort((a, b) => b[1] - a[1]).map(([k]) => k), rows = room.filter((r) => !isStrong(r));
   const full = rows.length ? all.filter((id) => rows.some((r) => cellOf(id, r, was).tone !== "even")) : all, own = (full.length ? full : all).slice(0, 3);
   return byGuide(aim, set) ? ["done", ...own] : [...own, "score"];
 }
@@ -66,7 +67,9 @@ function slotsOf({ room = [], worn = [], seen = [], aim, ready = false, blind = 
   });
   // Пустое место первым: туда подойдёт любая вещь. Непосчитанные в конце.
   const rank = (x) => (!x.worn ? 1e9 : x.score ?? -1e9);
-  return rows.sort((a, b) => rank(b) - rank(a)).map((x, i) => ({ n: i + 1, ...x }));
+  // Польза показана целым числом. Где она одинаковая, выше то, что игрок просил ползунком, хотя в урон это уже вошло.
+  const lead = (x) => { const r = aim.lead && room.find((y) => y.place === x.place); return r?.now && was ? leadOf({ was, now: r.now }, aim) : 0; };
+  return rows.sort((a, b) => (aim.lead ? Math.round(rank(b)) - Math.round(rank(a)) || lead(b) - lead(a) : 0) || rank(b) - rank(a)).map((x, i) => ({ n: i + 1, ...x }));
 }
 const SCORE = "Польза в баллах цели, не в процентах", FILL = "Это прогноз: остальной набор должен ещё добрать стихии";
 const rankOf = (set, aim) => (!set ? { kind: "one", text: `Выше то место, где замена одной вещи даёт больше. ${SCORE}` } : byGuide(aim, set) ? { kind: "set", text: `Выше то место, где надетое дальше от ${set}. ${FILL}` } : { kind: "set", text: `Набор ${set}. ${SCORE}. ${FILL}` });

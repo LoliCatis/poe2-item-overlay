@@ -139,7 +139,7 @@ function mixPlate(c) {
 function wishPlate(c) {
   const x = c.wish;
   if (!x) return null;
-  const row = (r, i) => { const b = button(null, () => { spotted = r.place; draw(last); }, "wishrow"); b.setAttribute("aria-pressed", String(r.place === spotted)); b.append(el("span", "n", i + 1), icon(r.slot), el("span", "", null, el("b", "", placeName(r.slot, r.place)), r.prop && r.prop.toLowerCase() !== x.name.toLowerCase() ? el("small", "", r.prop) : null), el("span", "num", null, `${plain(r.now ?? 0, r.unit)} → `, el("b", "up", plain(r.can, r.unit))), el("small", r.loss ? "loss" : "", r.loss || "ничего не теряешь")); return b; };
+  const row = (r, i) => { const b = button(null, () => { spotted = r.place; draw(last); }, "wishrow"); b.setAttribute("aria-pressed", String(r.place === spotted)); b.append(el("span", "n", i + 1), icon(r.slot), el("span", "", null, el("b", "", placeName(r.slot, r.place)), r.prop && r.prop.toLowerCase() !== x.name.toLowerCase() ? el("small", "", r.prop) : null), el("span", "num", null, `${plain(r.now ?? 0, r.unit)} → `, el("b", "up", plain(r.can, r.unit))), el("small", r.loss ? "loss" : "", r.loss || "есть и в лучшей вещи этого места")); return b; };
   const top = x.rows.slice(0, 4), rest = x.rows.slice(4);
   return el("section", "plate wishes", null, el("h2", "", `${upper(x.name)}: где выгоднее взять`), x.rows.length ? el("div", "", null, ...top.map(row)) : null, rest.length ? more(`Ещё места: ${rest.length}`, ...rest.map((r, i) => row(r, i + 4))) : null, x.note ? el("p", "blind", x.note) : x.rows.length ? null : el("p", "", "На вещах это не взять."));
 }

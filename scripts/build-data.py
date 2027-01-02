@@ -119,12 +119,19 @@ for mod in mods.values():
         values.append([round(sum(n[0] for n in nums) / len(nums), 2), round(sum(n[-1] for n in nums) / len(nums), 2)])
     key = " + ".join(refs)
     for slot in slots:
-        tiers.setdefault(slot, {}).setdefault(key, {"type": mod["generation_type"], "tiers": []})["tiers"].append(
-            [mod["required_level"], values])
+        family = tiers.setdefault(slot, {}).setdefault(key, {"type": mod["generation_type"], "tiers": [], "groups": []})
+        family["tiers"].append([mod["required_level"], values])
+        family.setdefault("both", {}).setdefault(mod["generation_type"], []).append([mod["required_level"], values])
+        # Два свойства из одной группы на одной вещи не уживаются.
+        family["groups"] = sorted({*family["groups"], *mod["groups"]})
 
 for table in tiers.values():
     for group in table.values():
         group["tiers"].sort(key=lambda t: (t[0], t[1]))
+        # Редкость бывает и префиксом, и суффиксом: тогда на вещи их может быть две.
+        both = group.pop("both")
+        if len(both) > 1:
+            group["both"] = {k: sorted(v, key=lambda t: (t[0], t[1])) for k, v in both.items()}
 
 for name, data in {"tiers": {"version": version, "slots": tiers}, "lines": lines, "bases": bases, "names": names, "passives": passives}.items():
     (out / f"{name}.json").write_text(

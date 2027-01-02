@@ -7,7 +7,7 @@ const { gzipSync } = require("zlib");
 const TIERS = require("./data/tiers.json");
 const { stats: STATS } = require("./data/trade.json");
 const { slotKey } = require("./judge");
-const { gain, resolve } = require("./aims");
+const { gain, resolve, leadRefs } = require("./aims");
 const { COMFORT } = require("./build");
 const { russian } = require("./item");
 
@@ -88,7 +88,7 @@ function partsOf(good, top, weigh, count, find) {
   const goal = new Set([...top("prefix"), ...top("suffix")].map((x) => x.ref)), have = (x) => weigh(x.ref) * count(x.ref) * find / 100;
   return [...good.filter((x) => goal.has(x.ref)).map((x) => ({ ref: x.ref, v: x.g - have(x) })), { ref: null, v: -good.filter((x) => !goal.has(x.ref)).reduce((n, x) => n + have(x), 0) }];
 }
-function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0, budget = 0, money = "exalted", rates = null, step = 0, upto = now.level, full = null, rule = null, locks = {} }) {
+function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0, budget = 0, money = "exalted", rates = null, step = 0, upto = now.level, full = null, rule = null, locks = {}, wish: more = null }) {
   if (!CATEGORY[slot] || !item) return null;
   const fresh = !!full; // собирает новый набор
   if (!FULL.has(slot)) full = null; // на луке и колчане сопротивлений нет, там счёт прежний, только старых свойств не требуем
@@ -160,14 +160,22 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   // Что игрок закрепил сам: держим на любой ступени и у любой цели.
   const held = Object.entries(locks).filter(([ref]) => idOf(ref, slot));
   for (const [ref, v] of held) if (!asks.some((a) => a.ref === ref)) { need(ref, v); notes.push(`закреплено: ${say(ref, v)}`); }
+  // «Хочу больше…»: свойство обязательно на каждой ступени, меняется только сколько. Страница подходит, если его хотя бы больше, чем на надетом.
+  const ask = more && idOf(more.ref, slot) ? { ref: more.ref, min: more.mins[Math.min(step, more.mins.length - 1)] } : null;
+  if (ask) {
+    const same = must.find((m) => m.id === idOf(ask.ref, slot)), row = asks.find((a) => a.ref === ask.ref);
+    if (!same) need(ask.ref, ask.min); else if (same.value.min < ask.min) { same.value.min = ask.min; row.min = ask.min; }
+    notes.push(`хочу больше: ${say(ask.ref, ask.min)}`);
+  }
   // Чего движок не мерит, а цели нужно (пробивание, полёт снарядов): просим хотя бы одно, веса ему не выдумываем.
-  const blind = resolve(focus).blind || [], wish = COMFORT.filter((c) => blind.includes(c.id)).flatMap((c) => c.refs.filter((ref) => table[ref] && idOf(ref, slot) && !must.some((m) => m.id === idOf(ref, slot))).map((ref) => ({ ref, name: c.name.toLowerCase() })));
+  // То же для ползунков, которые уже внутри урона: игрок просил именно это свойство.
+  const blind = resolve(focus).blind || [], wish = [...leadRefs(focus).map((ref) => [ref, { "#% increased Attack Speed": "скорость атаки", "#% increased Projectile Speed": "скорость снарядов" }[ref] || "шанс крита"]), ...COMFORT.filter((c) => blind.includes(c.id)).flatMap((c) => c.refs.map((ref) => [ref, c.name.toLowerCase()]))].filter(([ref]) => table[ref] && idOf(ref, slot) && !must.some((m) => m.id === idOf(ref, slot))).map(([ref, name]) => ({ ref, name }));
   if (how.res && wish.length) { groups.push({ type: "count", value: { min: 1 }, filters: wish.map((x) => ({ id: idOf(x.ref, slot), value: { min: 1 } })) }); notes.push(`${[...new Set(wish.map((x) => x.name))].join(" или ")}`); }
   // Условия гайда проверяем и при выборе: страницу игрок мог открыть не нашей кнопкой. Бег берём по мягкой ступени.
-  const fits = (x) => held.every(([ref, v]) => has(x, ref) >= Math.floor(v)) && (!asked || ((slot !== "boots" || has(x, RUN) >= asked.run - 5) && (slot !== "amulet" || has(x, "# to Spirit", true) >= asked.spirit) && (slot !== "belt" || has(x, "Has # Charm Slot") + has(x, "# Charm Slot") >= asked.charms)));
+  const fits = (x) => (!ask || has(x, ask.ref) >= more.mins.at(-1)) && held.every(([ref, v]) => has(x, ref) >= Math.floor(v)) && (!asked || ((slot !== "boots" || has(x, RUN) >= asked.run - 5) && (slot !== "amulet" || has(x, "# to Spirit", true) >= asked.spirit) && (slot !== "belt" || has(x, "Has # Charm Slot") + has(x, "# Charm Slot") >= asked.charms)));
   const query = { status: { option: how.any ? "available" : "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : []), ...groups], filters };
   // unit: сколько процентов пользы в одном очке суммы. С ним вещи на разных местах можно сравнивать.
-  return { query, min, full: !!full, fresh, sum, fits, unit: find / 100, worn: Math.round(worn), parts: partsOf(good, top, weigh, count, find), worth: Object.fromEntries(good.map((x) => [x.ref, { g: x.g, at: x.at }])), must: notes, asks, lack: full?.attrs || null, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
+  return { query, min, full: !!full, fresh, sum, fits, unit: find / 100, worn: Math.round(worn), parts: partsOf(good, top, weigh, count, find), worth: Object.fromEntries([...(pure ? Object.entries(use).filter(([ref, e]) => /^(# to|#% increased) Evasion Rating$/.test(ref) && e.at > 0 && e.g > 0).map(([ref, e]) => ({ ref, ...e })) : []), ...good].map((x) => [x.ref, { g: x.g, at: x.at }])), must: notes, asks, lack: full?.attrs || null, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
 }
 
 // Флакон и обереги гайда: основа и, если важно, одно свойство.

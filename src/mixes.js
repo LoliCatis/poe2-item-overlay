@@ -6,8 +6,9 @@ const LIMIT = 6, NAME = 30, TOP = 100;
 const plain = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const named = (s, fallback) => (typeof s === "string" && s.trim().slice(0, NAME)) || fallback;
 const weights = (raw) => Object.fromEntries(aims.AXES.map(({ id }) => [id, Number.isFinite(raw?.[id]) ? Math.max(0, Math.min(TOP, Math.round(raw[id]))) : 0]));
-const fromCustom = (custom) => weights(Object.fromEntries(Object.entries(custom || {}).map(([id, v]) => [id, (v / aims.MOST) * TOP])));
-const toCustom = (w) => aims.cleanCustom(Object.fromEntries(aims.AXES.map(({ id }) => [id, ((w[id] || 0) / TOP) * aims.MOST])));
+// Урон по обычным и по боссу почти одно число, живучесть и сильный удар тоже. Как не посчитать их дважды, знает aims.js.
+const fromCustom = (custom) => weights(aims.toMix(custom));
+const toCustom = (w) => aims.fromMix(w);
 const nextId = (list) => `m${Math.max(0, ...list.map((m) => Number(m.id.slice(1)))) + 1}`;
 
 function cleanList(raw) {
