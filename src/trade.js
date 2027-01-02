@@ -83,6 +83,11 @@ function fullWorth(worth, full, focus) {
 
 const priceOf = (budget, money, rates) => { const inEx = money === "div" ? (rates?.exalted ? budget * rates.exalted : null) : budget; return budget > 0 ? (inEx ? { max: round(inEx, 10) } : { max: budget, option: "divine" }) : null; };
 // place: строка из exact.room() с пользой каждого свойства. item: что сейчас на этом месте. now: персонаж. drop: сколько стихий снимет игра после кампании.
+// Чего надетому не хватает до цели, по свойствам: вместе это ровно та «Польза», по которой стоит место. ref null: всё прочее полезное на надетом, оно уже засчитано.
+function partsOf(good, top, weigh, count, find) {
+  const goal = new Set([...top("prefix"), ...top("suffix")].map((x) => x.ref)), have = (x) => weigh(x.ref) * count(x.ref) * find / 100;
+  return [...good.filter((x) => goal.has(x.ref)).map((x) => ({ ref: x.ref, v: x.g - have(x) })), { ref: null, v: -good.filter((x) => !goal.has(x.ref)).reduce((n, x) => n + have(x), 0) }];
+}
 function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0, budget = 0, money = "exalted", rates = null, step = 0, upto = now.level, full = null, rule = null, locks = {} }) {
   if (!CATEGORY[slot] || !item) return null;
   const fresh = !!full; // собирает новый набор
@@ -162,7 +167,7 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   const fits = (x) => held.every(([ref, v]) => has(x, ref) >= Math.floor(v)) && (!asked || ((slot !== "boots" || has(x, RUN) >= asked.run - 5) && (slot !== "amulet" || has(x, "# to Spirit", true) >= asked.spirit) && (slot !== "belt" || has(x, "Has # Charm Slot") + has(x, "# Charm Slot") >= asked.charms)));
   const query = { status: { option: how.any ? "available" : "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : []), ...groups], filters };
   // unit: сколько процентов пользы в одном очке суммы. С ним вещи на разных местах можно сравнивать.
-  return { query, min, full: !!full, fresh, sum, fits, unit: find / 100, worn: Math.round(worn), must: notes, asks, lack: full?.attrs || null, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
+  return { query, min, full: !!full, fresh, sum, fits, unit: find / 100, worn: Math.round(worn), parts: partsOf(good, top, weigh, count, find), worth: Object.fromEntries(good.map((x) => [x.ref, { g: x.g, at: x.at }])), must: notes, asks, lack: full?.attrs || null, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
 }
 
 // Флакон и обереги гайда: основа и, если важно, одно свойство.
