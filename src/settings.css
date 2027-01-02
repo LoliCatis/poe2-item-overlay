@@ -19,10 +19,10 @@ header p{margin-top:4px;color:var(--dim)}
 #guide b{color:var(--text);font-weight:500}
 #guide .warn{flex-basis:100%}
 #tabs{display:flex;flex-wrap:wrap;gap:0;margin:14px 0 18px;border-bottom:1px solid var(--bronze)}
-#tabs button{min-height:44px;padding:0 11px;border:0;border-bottom:3px solid transparent;background:none;color:var(--dim);font:700 20px/1 Philosopher,"Segoe UI",serif}
+#tabs button{min-height:44px;padding:0 8px;border:0;border-bottom:3px solid transparent;background:none;color:var(--dim);font:700 19px/1 Philosopher,"Segoe UI",serif}
 #tabs button:hover{color:var(--text)}
 #tabs button[aria-selected=true]{color:var(--gold);border-bottom-color:var(--gold)}
-#tabs span{margin-left:8px;font:600 16px/1 "Fira Sans",sans-serif;color:#96d274}
+#tabs span{margin-left:5px;font:600 16px/1 "Fira Sans",sans-serif;color:#96d274}
 main{flex:1}
 .two{display:grid;grid-template-columns:minmax(0,10fr) minmax(0,13fr);gap:24px;align-items:start}
 .plate{border:1px solid var(--line);background:var(--panel)}
@@ -225,3 +225,6 @@ select.have{width:160px}
 #page-runes .under>.plate{padding:16px 18px}
 .seek{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}.seek>.btn{margin-right:20px}
 .purse{display:grid;grid-template-columns:minmax(0,1fr) 150px auto;gap:12px;align-items:end;margin-top:14px}.purse p{grid-column:1/-1;margin:0}
+.goods{grid-template-columns:36px minmax(0,1.2fr) minmax(0,1fr) 210px 200px}.goods.fresh{background:var(--raised)}.goods .cost{text-align:right}.goods .cost strong{color:var(--gold)}.goods .buttons{margin:0}
+#page-market p{color:var(--dim)}#page-market section{padding:18px 20px}#page-market .plate+.plate{margin-top:18px}#page-market .choice{margin-top:14px}
+@media(max-width:960px){.goods{grid-template-columns:36px minmax(0,1fr) auto}.goods .buttons{grid-column:2/-1}}

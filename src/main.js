@@ -469,7 +469,9 @@ function character() {
     return { ...more, about: aboutFind(more), shop: shop && { must: shop.must, lends: shop.lends } };
   }).sort((a, b) => b.gain - a.gain);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
+  const rates = market.rates();
   const out = {
+    shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: profile.budget ? trade.inExalted({ amount: profile.budget, currency: profile.money === "div" ? "divine" : "exalted" }, rates) : null,
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
@@ -1036,16 +1038,24 @@ ipcMain.handle("shop", async (_, place, wide) => {
   return { ok: true };
 });
 // Вещь, которую игрок скопировал кнопкой на сайте. Одно нажатие, одно чтение буфера.
+const SHOP_MOST = 20; // за одно копирование: больше руками не собирают
 ipcMain.handle("shopItem", async () => {
-  const text = await clipboard.readText();
-  if (!isItem(text || "")) return { error: "В буфере нет вещи. Нажми на сайте «Копировать» возле вещи и вернись сюда" };
-  let item = null;
-  try { item = parseItem(text); } catch (e) { journal({ error: String(e.stack || e) }); }
-  if (!item?.slot || judge(item, current(), named(worn())).error) return { error: "Такую вещь я не оцениваю: она не для твоего персонажа или её текст не узнал" };
-  const next = remember(seen, item), s = next.at(-1);
-  setSeen(stock.owned(s) ? next : stock.put(next, [s.id], "shop"));
+  const text = (await clipboard.readText()) || "", list = trade.itemsIn(text.slice(0, 200000)).slice(0, SHOP_MOST), got = [];
+  if (!list.length) return { error: "В буфере нет вещи. Нажми на сайте «Копировать» возле вещи и вернись сюда" };
+  let next = seen;
+  for (const one of list) {
+    let item = null;
+    try { item = parseItem(one); } catch (e) { journal({ error: String(e.stack || e) }); }
+    if (!item?.slot || judge(item, current(), named(worn())).error) continue;
+    next = remember(next, item);
+    const s = next.at(-1), ask = trade.askOf(one), kept = stock.owned(s) ? next : stock.put(next, [s.id], "shop");
+    next = kept.map((x) => (x.id === s.id && !stock.owned(x) ? { ...x, ask: ask && { ...ask, at: Date.now() } } : x));
+    got.push(s.id);
+  }
+  if (!got.length) return { error: "Такую вещь я не оцениваю: она не для твоего персонажа или её текст не узнал" };
+  setSeen(next);
   updateExact();
-  return { slot: item.slot, id: s.id };
+  return { ids: got, skipped: list.length - got.length };
 });
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());

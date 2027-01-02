@@ -68,4 +68,20 @@ function encode(query) {
   return z.toString("base64url");
 }
 const linkOf = (query, league) => `${SITE}${encodeURIComponent(league || LEAGUE)}/${encode(query)}`;
-module.exports = { searchFor, linkOf, MONEY, SITE, CATEGORY };
+// Цена, которую сайт дописывает к скопированной вещи: «Note: ~b/o 5 exalted». Это просьба продавца, а не сделка.
+function askOf(text) {
+  const m = String(text).match(/~(b\/o|price)\s+(\d+(?:[.,]\d+)?)(?:\/(\d+(?:[.,]\d+)?))?\s+([a-z][a-z-]*)/i), n = (s) => parseFloat(s.replace(",", "."));
+  const amount = m && n(m[2]) / (m[3] ? n(m[3]) : 1);
+  return m && amount > 0 && Number.isFinite(amount) ? { amount: round(amount, 1000), currency: m[4].toLowerCase(), firm: m[1].toLowerCase() === "price" } : null;
+}
+// В экзальтах, чтобы сравнивать. Курса нет или валюта редкая: честно не знаем.
+function inExalted(ask, rates) {
+  if (!ask) return null;
+  if (ask.currency === "exalted") return ask.amount;
+  if (!(rates?.exalted > 0)) return null;
+  if (ask.currency === "divine") return ask.amount * rates.exalted;
+  return ask.currency === "chaos" && rates.chaos > 0 ? ask.amount * rates.exalted / rates.chaos : null;
+}
+// Из одного копирования может прийти и несколько вещей, если игрок собрал их текст вместе.
+const itemsIn = (text) => String(text || "").replace(/^\uFEFF/, "").split(/^(?=\s*(?:Item Class|Класс предмета):\s)/m).filter((t) => /^\s*(?:Item Class|Класс предмета):\s/.test(t));
+module.exports = { searchFor, linkOf, askOf, inExalted, itemsIn, MONEY, SITE, CATEGORY };

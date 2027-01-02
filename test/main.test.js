@@ -533,8 +533,10 @@ test("вещь с сайта торговли: читаем буфер один 
   clip = "просто текст";
   assert.match((await ipc.shopItem()).error, /нет вещи/);
   clip = ring("From Site", 90);
-  const r = await ipc.shopItem();
-  assert.equal(r.slot, "ring");
+  clip += "\n--------\nNote: ~price 5 exalted\n";
+  const { ids: [id] } = await ipc.shopItem(), r = { id };
+  const good = ipc.character().shop.find((x) => x.id === id);
+  assert.equal(good.cost, 5); assert.equal(good.ask.firm, true);
   assert.equal(row("From Site").have, "shop");
   assert.ok(!ipc.character().own?.some((x) => x.id === r.id));
   // Купил и отметил: отметка обычная, повторное чтение с сайта её не портит.

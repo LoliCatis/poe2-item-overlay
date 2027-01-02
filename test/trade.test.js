@@ -56,3 +56,16 @@ test("у местных и общих свойств разные номера",
   const [local, global] = stats["#% increased Attack Speed"];
   assert.notEqual(local, global);
 });
+
+test("цена продавца: торг, дробь, незнакомая валюта и её отсутствие", () => {
+  const { askOf, inExalted, itemsIn } = require("../src/trade"), rates = { exalted: 400, chaos: 20 };
+  assert.deepEqual(askOf("Note: ~b/o 2.5 divine"), { amount: 2.5, currency: "divine", firm: false });
+  assert.equal(askOf("Note: ~price 1/2 exalted").amount, 0.5);
+  assert.equal(askOf("Note: продам дорого"), null); assert.equal(askOf("Note: ~price 0 exalted"), null);
+  assert.equal(inExalted({ amount: 2, currency: "divine" }, rates), 800);
+  assert.equal(inExalted({ amount: 10, currency: "chaos" }, rates), 200);
+  assert.equal(inExalted({ amount: 2, currency: "divine" }, null), null); // курса нет, выдумывать нечего
+  assert.equal(inExalted({ amount: 2, currency: "mirror" }, rates), null);
+  assert.equal(itemsIn("Item Class: Rings\nRarity: Rare\nA\nItem Class: Belts\nRarity: Rare\nB").length, 2);
+  assert.equal(itemsIn("просто текст").length, 0);
+});

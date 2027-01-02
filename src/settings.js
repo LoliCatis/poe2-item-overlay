@@ -10,7 +10,7 @@ const CELLS = {
   f1: ["life_flask", "Flask 1"], c1: ["charm", "Charm 1"], c2: ["charm", "Charm 2"], c3: ["charm", "Charm 3"], f2: ["mana_flask", "Flask 2"],
 };
 const FLASKS = { life_flask: "flask", mana_flask: "flask", charm: "other" };
-const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["runes", "Руны"], ["sets", "Комплект"], ["history", "История"], ["gems", "Умения"], ["tree", "Дерево"], ["rewards", "Награды"], ["sync", "Обновление"], ["builds", "Билды"], ["settings", "Настройки"]];
+const TABS = [["hero", "Персонаж"], ["plan", "Что менять"], ["runes", "Руны"], ["sets", "Комплект"], ["market", "Рынок"], ["history", "История"], ["gems", "Умения"], ["tree", "Дерево"], ["rewards", "Награды"], ["sync", "Обновление"], ["builds", "Билды"], ["settings", "Настройки"]];
 const ASCENDANCY = { Deadeye: "Снайпер" };
 const FIRST = 3; // столько мест помечаем цифрами на снаряжении
 let last = null, tab = "hero", picked = null, pickedId = null, whyOpen = false, hopes = {};
@@ -208,7 +208,9 @@ async function shop(place, wide = false) {
 async function shopItem() {
   const r = await window.api.shopItem();
   if (r.error) { $("state").textContent = r.error; return; }
-  open(r.slot, r.id);
+  fresh = r.ids;
+  go("market");
+  if (r.skipped) $("state").textContent = `Не для твоего персонажа: ${r.skipped}`;
 }
 const list_ = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} и ${a.at(-1)}` : a[0]);
 function shopBlock(r) {
@@ -221,14 +223,39 @@ function shopBlock(r) {
 const purse = el("input");
 Object.assign(purse, { type: "number", min: 0, step: "any", placeholder: "без предела", id: "budget" });
 purse.addEventListener("change", () => save({ budget: purse.value === "" ? 0 : Number(purse.value) }));
-function shopBar(c) {
+function shopBar(c, help) {
   if (document.activeElement !== purse) purse.value = c.profile.budget || "";
   const money = el("select");
   money.append(new Option("экзальтов", "exalted"), new Option("дивайнов", "div"));
   money.value = c.profile.money;
   money.setAttribute("aria-label", "Валюта");
   money.addEventListener("change", () => save({ money: money.value }));
-  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Оценить вещь с сайта", shopItem), el("p", "", "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Понравилась вещь: скопируй её на сайте и нажми «Оценить вещь с сайта», я примерю её на тебя."));
+  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Оценить вещь с сайта", shopItem), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Понравилась вещь: скопируй её на сайте и нажми «Оценить вещь с сайта», я примерю её на тебя."));
+}
+
+// Вещи с сайта рядом: сколько каждая даёт тебе и во что это обходится.
+let fresh = [], order = "gain";
+const MONEY_NAMES = { exalted: ["экзальт", "экзальта", "экзальтов"], divine: ["дивайн", "дивайна", "дивайнов"], chaos: ["сфера хаоса", "сферы хаоса", "сфер хаоса"] };
+const short = (n) => String(Math.round(n * (n < 10 ? 10 : 1)) / (n < 10 ? 10 : 1)).replace(".", ",");
+const asked = (a) => { const w = MONEY_NAMES[a.currency]; return !w ? `${short(a.amount)} ${a.currency}` : Number.isInteger(a.amount) ? MANY(a.amount, ...w) : `${short(a.amount)} ${w[1]}`; };
+function drawMarket(c) {
+  const rows = c.shop.map((s) => ({ ...s, x: c.seen.find((v) => v.id === s.id) })).filter((r) => r.x).map((r) => {
+    const e = r.x.compare?.exact, { gain } = r;
+    return { ...r, e, rate: gain >= 1 && r.cost > 0 ? r.cost / gain : null, over: c.limit && r.cost > c.limit };
+  });
+  // Без ответа движка и без цены вещь не прячем, но вперёд не ставим.
+  const by = { gain: (a, b) => (b.gain ?? -1e9) - (a.gain ?? -1e9), rate: (a, b) => (a.rate ?? 1e9) - (b.rate ?? 1e9) || (b.gain ?? -1e9) - (a.gain ?? -1e9), cost: (a, b) => (a.cost ?? 1e9) - (b.cost ?? 1e9) }[order];
+  rows.sort((a, b) => !!a.over - !!b.over || by(a, b));
+  const sort = el("div", "choice", null, ...[["gain", "Больше пользы"], ["rate", "Выгоднее за цену"], ["cost", "Дешевле"]].map(([id, t]) => { const b = button(t, () => { order = id; draw(last); }); b.setAttribute("aria-pressed", String(order === id)); return b; }));
+  const line = (r) => el("div", `log goods ${r.x.advice.tone}${fresh.includes(r.id) ? " fresh" : ""}`, null, icon(r.x.slot),
+    el("div", "", null, button(r.x.name, () => open(r.x.slot, r.id), "open"), el("small", "", `${placeName(r.x.slot, r.x.compare?.place)}, скопирована ${when(r.ask?.at || r.x.time)}`)),
+    el("div", "", null, el("b", "", r.x.advice.label), el("small", "", r.e ? say(r.e) : upper(r.x.advice.why))),
+    el("div", "cost", null, el("strong", "", r.ask ? asked(r.ask) : "цены нет"), el("small", "", r.over ? "дороже твоего предела" : r.rate ? `${short(r.rate)} экз. за 1% пользы` : !r.ask ? "продавец её не указал" : r.ask.firm ? "" : "можно торговаться")),
+    el("div", "buttons", null, button("Купил", () => window.api.have([r.id], "yes")), button("Убрать", () => window.api.forget(r.id))));
+  const typing = document.activeElement === purse;
+  $("page-market").replaceChildren(el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Скопируй вещь на сайте и нажми «Оценить вещь с сайта». Можно сразу несколько, если собрать их тексты вместе."), rows.length > 1 ? sort : null),
+    el("div", "plate", null, ...(rows.length ? rows.map(line) : [el("div", "block", null, "Пока пусто. ", button("Открой поиск", () => go("plan"), "link"), ", скопируй на сайте понравившуюся вещь и нажми «Оценить вещь с сайта».")])));
+  if (typing) purse.focus();
 }
 
 // --- Что менять ---
@@ -850,6 +877,7 @@ function draw(c) {
   if (tab === "plan") drawPlan(c);
   if (tab === "runes") drawRunes(c);
   if (tab === "sets") drawSets(c);
+  if (tab === "market") drawMarket(c);
   if (tab === "history") drawHistory(c);
   if (tab === "gems") drawGems(c);
   if (tab === "tree") drawTree(c);
