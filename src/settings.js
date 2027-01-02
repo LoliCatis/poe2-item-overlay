@@ -263,7 +263,7 @@ function buysPlate(c) {
   if (c.exact.on) window.api.buys();
   if (r.error) return box(el("p", "", "Посчитать не вышло. Причина записана в log.txt рядом с программой."));
   if (r.waiting) return box(el("p", "", "Подбираю…"));
-  if (!r.list.length) return box(el("p", "", "Ничего: твои вещи не хуже."));
+  if (!r.list.length) return box(el("p", "", r.why ? `Пока ничего не бери. ${r.why}.` : "Ничего: твои вещи не хуже."));
   if (r.set) {
     const [s] = r.list, holes = s.lacks.map((x) => (x.need ? `${x.name} ${x.have} из ${x.need}%` : x.name));
     return box(el("p", "sum", null, el("strong", "", `${sum(s.cost)} из ${sum(r.budget)}`), ` ${upper(say(s.e))}`), goodsList(s),

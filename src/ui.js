@@ -168,6 +168,7 @@ function pageAnswer(r, exact) {
   if (!r.done && !r.waiting && !exact.on && !exact.busy) return said("Сравнить пока не могу", "unknown", "Нужен Path of Building рядом с программой и импортированный персонаж.");
   if (r.waiting || (!r.done && r.fits && exact.busy)) return { ...said("Примеряю вещи на тебя", "unknown", `Осталось ${r.waiting || r.fits} из ${r.all}.`), waiting: true };
   const rest = [r.fits > r.done && `Не смог примерить: ${r.fits - r.done}.`, r.dear && `Дороже твоего предела: ${r.dear}.`, r.unpriced && `Без понятной цены: ${r.unpriced}.`].filter(Boolean);
+  if (r.none) return said("Пока ничего не бери", "trash", `${r.none}.`, rest);
   if (!best && beyond) return said("Не покупай: лучшее не по бюджету", "mid", `${beyond.name}: ${beyond.cost == null ? "цена непонятна" : `около ${MANY(Math.round(beyond.cost), "экзальта", "экзальтов", "экзальтов")}`}. ${upper(say(beyond.compare.exact))}.`, rest);
   if (!best) return said("Ничего не покупай", "trash", `Твоя лучше всех ${n} с этой страницы.`, rest);
   const late = best.tall ? `Наденешь с ${best.level} уровня.` : "", how = `На странице сайта найди ${best.ask?.seller ? "продавца" : "вещь"} через Ctrl+F и нажми Travel to Hideout.`;

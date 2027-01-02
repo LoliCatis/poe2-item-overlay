@@ -373,12 +373,14 @@ function goodsChoice(p = current()) {
 }
 // То же для нового набора: вещи судим по целям гайда, а не против старых. Лук и колчан судит движок, у них цели другие.
 function setGoods(p = current()) {
+  if (!refitSet() || !priceLimit(market.rates())) return null;
   const rates = market.rates(), budget = priceLimit(rates), goods = [], on = worn(), d = draft(), rooms = exact.room();
-  if (!refitSet() || !budget) return null;
   const shop = seen.filter((s) => s.have === "shop"), slots = new Set(shop.map((s) => s.item.slot));
   if (slots.size < 2 && !slots.has("ring")) return null;
   if (!rooms) return { waiting: true };
   const from = seen.filter((s) => s.have === "shop" || stock.owned(s)).filter((s) => !Object.values(d).includes(s.id) && !on.some((w) => sameItem(w, s.item) || sameBody(w, s.item)));
+  // Судить сотню вещей долго. Пока движок их примеряет, ответа всё равно нет.
+  if (from.some((s) => pending(s.item))) return { waiting: true };
   const grown = { ...p, level: Math.max(p.level, profile.upto || 100) }, looked = new Map(judged(from, grown).map((x) => [x.id, x]));
   let waiting = false;
   for (const room of rooms) {
@@ -387,28 +389,28 @@ function setGoods(p = current()) {
     for (const s of here) {
       const x = looked.get(s.id), cost = stock.owned(s) ? 0 : trade.inExalted(s.ask, rates, market.priceOf), e = [x?.compare, x?.compare?.other].find((v) => v?.place === room.place)?.exact;
       if (cost == null || cost > budget || !x || x.need || (profile.upto && s.item.requires?.level > profile.upto)) continue;
-      if (!f.full && !e) { waiting ||= !!x.waiting; continue; }
-      goods.push({ id: s.id, place: room.place, cost, value: !f.full ? gain(e, profile.focus) : f.fits(s.item) ? (f.sum(s.item) - f.sum(w)) * f.unit : 0 });
+      if (!e) { waiting ||= !!x.waiting; continue; }
+      if (f.fits(s.item)) goods.push({ id: s.id, place: room.place, cost, value: f.full ? (f.sum(s.item) - f.sum(w)) * f.unit : gain(e, profile.focus), e });
     }
   }
   if (waiting) return { waiting: true };
-  const list = basket.baskets(goods, budget), ids = [...new Set([...Object.values(d), ...list.flatMap((s) => s.items.map((i) => i.id))])];
-  return { budget, list, base: d, items: new Map(ids.map((id) => [id, itemById(id)])), key: draftKey(d, null, ["buy", list.map((s) => s.items.map((i) => [i.place, i.cost, idOf(itemById(i.id))]))]) };
+  const near = basket.shortlist(goods, profile.risk), list = basket.baskets(near, budget), ids = [...new Set([...Object.values(d), ...near.map((x) => x.id)])], marksOf = new Map(ids.map((id) => [id, idOf(itemById(id))]));
+  return { budget, goods: near, list, base: d, risk: profile.risk, items: new Map(ids.map((id) => [id, itemById(id)])), key: draftKey(d, null, ["buy", budget, profile.risk, near.map((x) => [x.place, x.cost, marksOf.get(x.id)])]) };
 }
 function setBuys(c) {
   if (!c) return null;
   if (c.waiting) return { set: true, waiting: true };
-  if (!c.list.length) return { set: true, budget: c.budget, list: [] };
+  if (!c.goods.length) return { set: true, budget: c.budget, list: [] };
   const got = exact.outfit("buy", c.key);
   if (!got || got === "wait") return { set: true, waiting: true };
   if (got.failed) return { set: true, error: true };
+  if (got.none) return { set: true, budget: c.budget, list: [], why: got.why ? `«${itemById(got.why.id)?.name}»: ${got.why.text}` : "" };
   const { best } = got, say = (i) => { const s = seen.find((x) => x.id === i.id), own = stock.owned(s); return { ...i, name: s.item.name, slot: s.item.slot, level: s.item.requires?.level > current().level ? s.item.requires.level : 0, mine: own, ask: own ? null : s.ask || null }; };
   return { set: true, budget: c.budget, list: [{ cost: best.cost, e: best.e, lacks: best.lacks, items: best.items.map(say) }] };
 }
-function askBuys() {
+function askBuys(set = setGoods()) {
   if (refitSet()) {
-    const c = setGoods();
-    if (c?.list?.length) exact.askOutfit("buy", c.key, laterPenalty(), (compare) => basket.measure(c, compare), (id) => c.items.get(id));
+    if (set?.goods?.length) exact.askOutfit("buy", set.key, laterPenalty(), (compare) => basket.measure(set, compare), (id) => set.items.get(id));
     return;
   }
   const c = goodsChoice();
@@ -629,6 +631,7 @@ function character() {
   askMore();
   const p = current(), on = worn(), found = judged(live(), p), own = profile.pool === "own" ? judged(pool(), p) : null;
   askRest(found);
+  const goods = refitSet() ? setGoods(p) : null;
   const c = choice(own || found), bySets = setsShown(c), need = rivals().filter((i) => !on.some((w) => sameItem(w, i) || sameBody(w, i)));
   const room = (exact.room() || []).map((r) => {
     const w = on.find((x) => x.place === r.place), here = found.filter((s) => s.slot === r.slot && s.compare?.exact), missed = exact.state().wornMissed?.[r.place] || [];
@@ -640,7 +643,7 @@ function character() {
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
   const out = {
-    shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pageChoice(p, on, rates), buys: refitSet() ? setBuys(setGoods(p)) : buysShown(p),
+    shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pageChoice(p, on, rates, goods), buys: refitSet() ? setBuys(goods) : buysShown(p),
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     draft: draftShown(), profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), refit: refitSet()?.title || "", small: refitSet()?.small.map(({ name, type }) => ({ name, type })) || [], refits: GUIDES.farmer.skill === exact.state().skill ? GUIDES.farmer.set.title : "", othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
@@ -957,7 +960,7 @@ const onKey = (use, key, loot) => async () => {
 const gameActive = () => win.activeTitle() === GAME;
 // Вкладка официального сайта в любом браузере: её название стоит в заголовке окна.
 // Видео, чаты и чужие справочники об игре не трогаем: там F4 нужна самому браузеру.
-const OTHER = /YouTube|Twitch|Reddit|Discord|Telegram|Steam|Mobalytics|Maxroll|poe2?db|poe\.ninja|wiki|Path of Building|Google (Search|Поиск)|Поиск в Google|Яндекс/i;
+const OTHER = /YouTube|Twitch|Reddit|Discord|Telegram|Steam|Mobalytics|Maxroll|poe2?db|poe\.ninja|wiki|Path of Building|Google (Search|Поиск)|Поиск в Google|Яндекс(:| нашёл| Поиск)/i;
 const siteActive = () => { const t = win.activeTitle(); return t !== GAME && /Path of Exile/i.test(t) && !OTHER.test(t); };
 function saveText(name, text) {
   try { (name.endsWith(".json") ? write : fs.writeFileSync)(path.join(home, name), text); } catch (e) { console.error(e); }
@@ -1291,12 +1294,13 @@ ipcMain.handle("shop", async (_, place, step) => {
 const SHOP_TEXT = 1e6;
 const priceLimit = (rates) => (profile.budget ? trade.inExalted({ amount: profile.budget, currency: profile.money === "div" ? "divine" : "exalted" }, rates) : null);
 // Лучшая на странице и лучшая на все деньги могут быть разными вещами. Ответ даём один, поэтому сверяем его с общим набором.
-function pageChoice(p, on, rates) {
+function pageChoice(p, on, rates, goods = setGoods(p)) {
   const r = pagePick(p, on, rates);
   if (r?.best?.set == null || r.waiting) return r;
-  askBuys();
-  const plan = setBuys(setGoods(p));
+  askBuys(goods);
+  const plan = setBuys(goods);
   if (plan?.waiting && exact.state().ready) return { ...r, best: null, waiting: 1 };
+  if (plan?.why) return { ...r, best: null, none: plan.why };
   const items = plan?.list?.[0]?.items;
   return items && !items.some((i) => i.id === r.best.id) ? { ...r, best: { ...r.best, instead: items.map((i) => i.name) } } : r;
 }

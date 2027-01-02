@@ -18,11 +18,35 @@ test("одно кольцо на две руки не надеваем, невы
   assert.deepEqual(baskets(ring, 50).map((s) => s.items.length), [1, 1]);
   assert.deepEqual(baskets([{ id: 1, place: "Belt", cost: 60, value: 9 }, { id: 2, place: "Boots", cost: 1, value: 0.5 }], 50), []);
 });
-test("движок выбирает набор, где закрыты сопротивления, хотя сумма у него меньше", () => {
-  const list = [{ items: [{ id: 1, place: "Belt" }], cost: 9, value: 30 }, { items: [{ id: 2, place: "Belt" }], cost: 8, value: 25 }], full = { fire: 75, cold: 75, lightning: 75, chaos: 30, spirit: 100 };
-  const now = { 1: { ...full, cold: 20 }, 2: full }, g = measure({ list, base: { Belt: 5, Helmet: 7 } }, (r) => ({ damage: 0, life: 10, was: full, now: now[r.id], broken: [] }));
-  const ask = g.next().value.list;
-  assert.deepEqual(ask[1].items, [{ place: "Helmet", id: 7 }, { place: "Belt", id: 1 }], "место занято новой вещью, остальной набор на месте");
-  const { best } = g.next([{ id: 0 }, { id: 1 }, { id: 2 }]).value;
-  assert.deepEqual([best.items[0].id, best.lacks], [2, []]);
+// Движок понарошку: пары вещей дают не сумму, а своё число, как настоящие сопротивления у предела.
+const FINE = { fire: 75, cold: 75, lightning: 75, chaos: 30, spirit: 100 };
+const play = (opts, of) => { const g = measure(opts, (r) => ({ damage: 0, life: 0, was: FINE, now: FINE, broken: [], ...r })); let step = g.next(), asked = []; while (!step.done) { asked.push(...step.value.list); step = g.next(step.value.list.map((s) => of(s.items))); } return { ...step.value, asked }; };
+const { rate, shortlist } = require("../src/basket");
+test("движок выбирает набор, где закрыты сопротивления, остальной новый набор остаётся на месте", () => {
+  const goods = [{ id: 1, place: "Belt", cost: 9, value: 30 }, { id: 2, place: "Belt", cost: 8, value: 25 }];
+  const r = play({ list: baskets(goods, 50), goods, budget: 50, base: { Belt: 5, Helmet: 7 } }, (items) => (items.some((i) => i.id === 1) ? { life: 20, now: { ...FINE, cold: 20 } } : items.some((i) => i.id === 2) ? { life: 15 } : {}));
+  assert.deepEqual([r.best.items[0].id, r.best.lacks, r.best.cost], [2, [], 8]);
+  assert.deepEqual(r.asked[1].items, [{ place: "Helmet", id: 7 }, { place: "Belt", id: 1 }]);
+});
+test("если ни одна покупка не лучше нынешнего, так и говорим, с причиной", () => {
+  const goods = [{ id: 1, place: "Belt", cost: 9, value: 30 }], run = (e) => play({ list: baskets(goods, 50), goods, budget: 50 }, (items) => (items.length ? e : {}));
+  assert.deepEqual(run({ life: 1 }).why, { id: 1, text: "пользы почти нет" });
+  assert.equal(run({ damage: 60, life: -27 }).why.text, "живучесть упадёт на 27%");
+  assert.equal(run({ life: 5, now: { ...FINE, fire: 1 } }).why.text, "огонь упадёт до 1%");
+  assert.equal(run({ life: 48 }).best.items[0].id, 1);
+});
+test("выбор движка не хуже полного перебора, и вещь с малой суммой очков тоже доходит до примерки", () => {
+  let off = 0;
+  for (let n = 0; n < 60; n++) {
+    const goods = Array.from({ length: 42 }, (_, id) => ({ id, place: `p${id % 3}`, cost: Math.round(rnd() * 100), value: rnd() * 5 - 2 })), power = goods.map(() => [rnd() * 50 - 20, rnd() * 50 - 20, rnd() * 60 - 20]), budget = [20, 60, 200][n % 3];
+    const of = (items) => { const sum = (k) => items.reduce((t, i) => t + power[i.id][k], 0), over = sum(2); return { damage: sum(0), life: sum(1), now: { ...FINE, fire: Math.min(75, 40 + over) }, was: { ...FINE, fire: 40 } }; };
+    const full = (items) => rate({ broken: [], ...of(items) }, 10);
+    let top = full([]);
+    const go = (p, items, left) => { if (p === 3) { top = Math.max(top, full(items)); return; } go(p + 1, items, left); for (const x of goods) if (x.place === `p${p}` && x.cost <= left) go(p + 1, [...items, x], left - x.cost); };
+    go(0, [], budget);
+    const near = shortlist(goods.map((x) => ({ ...x, e: { broken: [], ...of([x]) } }))), r = play({ list: baskets(near, budget), goods: near, budget }, of), got = r.none ? full([]) : r.best.score;
+    assert.ok(r.none || r.best.cost <= budget);
+    if (top - got > (r.none ? 3 : 1)) off++;
+  }
+  assert.ok(off <= 2, `хуже перебора в ${off} из 60`);
 });

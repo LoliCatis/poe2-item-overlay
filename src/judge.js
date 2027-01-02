@@ -123,12 +123,13 @@ function sameRunes(a, b) {
 }
 // Та же вещь, только если совпали и статы, и их значения: её могли перековать после импорта.
 function sameItem(a, b) {
-  if (a.slot !== b.slot || !sameRunes(a, b)) return false;
-  const x = plain(a.mods), y = plain(b.mods);
+  if (a.slot !== b.slot) return false;
   const nameA = a.pobName || a.name, nameB = b.pobName || b.name;
+  // В билде имена английские, в игре русские: одну вещь узнаём по свойствам. Разные имена на одном языке это разные вещи, свойства не сверяем.
+  if (nameA !== nameB && (a.rarity !== b.rarity || CYRILLIC.test(nameA) === CYRILLIC.test(nameB))) return false;
+  if (!sameRunes(a, b)) return false;
+  const x = plain(a.mods), y = plain(b.mods);
   if (nameA !== nameB) {
-    // В билде имена английские, в игре русские: одну вещь узнаём по свойствам.
-    if (CYRILLIC.test(nameA) === CYRILLIC.test(nameB) || a.rarity !== b.rarity) return false;
     const both = [...x].filter(([ref]) => y.has(ref));
     const extra = x.size + y.size - 2 * both.length;
     return both.length >= Math.min(2, x.size) && both.length > 0 && extra <= (both.length >= 6 ? 3 : both.length >= 4 ? 2 : both.length >= 3 ? 1 : 0)

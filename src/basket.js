@@ -5,7 +5,7 @@
 const { lacks } = require("./outfit");
 
 const PER_PLACE = 8, CHEAP = 4, STATES = 150; // сколько вещей на место и сколько наборов ведём дальше
-const TRY = 12;      // столько наборов примеряет движок
+const TRY = 12;      // со стольких наборов движок начинает
 const LEAST = 1;     // ради меньшей пользы деньги не тратим
 const GAP_COST = 0.5; // недостающий процент сопротивления стоит половину процента пользы, как в «Новом наборе»
 const top = (list, f, n) => [...list].sort((a, b) => f(b) - f(a)).slice(0, n);
@@ -29,13 +29,61 @@ function baskets(goods, budget) {
 }
 const WEAK = { mana: 3, spirit: 20 }; // мана при стрельбе кончается, дух не держит умения: столько процентов это нам стоит
 const loss = (e) => lacks(e).reduce((n, x) => n + (x.need ? (x.need - x.have) * GAP_COST : WEAK[x.key] || 0), 0);
-// Генератор для движка. base: то, что уже лежит в новом наборе, { место: номер }.
-function* measure({ list, base = {} }, compare) {
-  const keep = (items) => Object.entries(base).filter(([p, id]) => !items.some((i) => i.place === p || i.id === id)).map(([place, id]) => ({ place, id }));
-  const got = yield { list: [{ items: [], runes: {} }, ...list.map((s) => ({ items: [...keep(s.items), ...s.items.map(({ place, id }) => ({ place, id }))], runes: {} }))], final: true };
-  const [was, ...rest] = got;
-  if (was.bad) return { failed: true };
-  const all = rest.map((r, i) => (r.bad ? null : { ...list[i], e: compare(r, was) })).filter(Boolean).map((s) => ({ ...s, score: s.e.damage + s.e.life - loss(s.e) - s.e.broken.length * 20 })).sort((a, b) => b.score - a.score || a.cost - b.cost);
-  return all.length ? { best: { ...all[0], lacks: lacks(all[0].e) } } : { failed: true };
+// Оценка набора целиком. Пустой набор оцениваем так же: покупать стоит, только если станет лучше, чем сейчас.
+const rate = (e, risk) => e.damage + e.life - loss(e) - e.broken.length * 20 - (e.damage < -risk || e.life < -risk ? 100 : 0);
+const FRONT = 5, ROUNDS = 6, NEAR = 6, GAIN = 3; // сколько наборов улучшаем, сколько раз, какие вещи места пробуем и ради какой пользы стоит покупать
+// Одна причина, почему лучшая из покупок не нужна. was: чего не хватает сейчас.
+function excuse({ items, e }, was, risk) {
+  const name = (t) => ({ id: items[0].id, text: t }), opened = lacks(e).find((x) => x.need && x.have < (was.find((w) => w.key === x.key)?.have ?? x.need));
+  if (e.broken.length) return name(`не хватит ${e.broken[0]}`);
+  if (e.damage < -risk) return name(`урон упадёт на ${Math.round(-e.damage)}%`);
+  if (e.life < -risk) return name(`живучесть упадёт на ${Math.round(-e.life)}%`);
+  return name(opened ? `${opened.name} упадёт до ${opened.have}%` : "пользы почти нет");
 }
-module.exports = { baskets, measure, worthy };
+// По одной движок примерил вещи ещё при чтении страницы (e). Слабых на месте дальше не берём: набор тогда считается в разы быстрее.
+function shortlist(goods, risk = 10) {
+  const one = new Map(goods.map((x) => [x, rate(x.e, risk)]));
+  return [...new Set(goods.map((x) => x.place))].flatMap((place) => {
+    const here = goods.filter((x) => x.place === place), least = Math.min(...here.map((x) => one.get(x)));
+    return [...new Set([...top(here, (x) => one.get(x), 6), ...top(here, (x) => x.value, 4), ...top(here, (x) => (one.get(x) - least) / Math.max(1, x.cost), 3), ...top(here, perCost, 2)])];
+  });
+}
+// Генератор для движка. goods: вещи с местами, list: наборы по сумме пользы, base: что уже лежит в новом наборе, { место: номер }.
+// Сумма хороша только для начала: потом меняем, добавляем и убираем по одной вещи, пока движок видит прибавку.
+function* measure({ list, goods = list.flatMap((s) => s.items), budget = Infinity, base = {}, risk = 10 }, compare) {
+  const known = new Map(), keyOf = (items) => items.map((x) => `${x.place}=${x.id}`).sort().join("|"), price = (items) => items.reduce((n, x) => n + (x.cost || 0), 0);
+  const whole = (items) => ({ items: [...Object.entries(base).filter(([p, id]) => !items.some((i) => i.place === p || i.id === id)).map(([place, id]) => ({ place, id })), ...items.map(({ place, id }) => ({ place, id }))], runes: {} });
+  let was = null;
+  function* count(sets) {
+    const fresh = [...new Map(sets.map((items) => [keyOf(items), items])).entries()].filter(([k]) => !known.has(k));
+    if (!fresh.length) return;
+    const got = yield { list: fresh.map(([, items]) => whole(items)) };
+    was ||= got[0]; // первым всегда спрашиваем пустой набор
+    if (was.bad) return;
+    fresh.forEach(([k, items], i) => { const e = got[i].bad ? null : compare(got[i], was); known.set(k, { key: k, items, cost: price(items), e, score: e ? rate(e, risk) : -Infinity }); });
+  }
+  const all = [...new Map(goods.map((x) => [keyOf([x]), x])).values()].filter((x) => (x.cost || 0) <= budget), best = () => [...known.values()].sort((a, b) => b.score - a.score || a.cost - b.cost);
+  yield* count([[], ...all.map((x) => [x]), ...list.map((s) => s.items)]);
+  if (!was || was.bad) return { failed: true };
+  if (!all.length) return { none: true, why: null };
+  // По одиночным примеркам видно, кто на месте сильнее. Остальных в сочетаниях не пробуем.
+  const near = [...new Set(all.map((x) => x.place))].flatMap((place) => {
+    const here = all.filter((x) => x.place === place), one = (x) => known.get(keyOf([x])).score, none = known.get("").score;
+    return [...new Set([...top(here, one, NEAR), ...top(here, (x) => (one(x) - none) / Math.max(1, x.cost || 0), 2), ...top(here, (x) => x.value || 0, 2)])];
+  });
+  const grown = new Set();
+  for (let n = 0; n < ROUNDS; n++) {
+    const front = best().filter((s) => s.e && !grown.has(s.key)).slice(0, FRONT), next = [];
+    if (n && !best().slice(0, FRONT).some((s) => !grown.has(s.key))) break;
+    for (const s of front) {
+      grown.add(s.key);
+      for (const x of s.items) next.push(s.items.filter((i) => i !== x));
+      for (const x of near) { const items = [...s.items.filter((i) => i.place !== x.place && i.id !== x.id), x]; if (price(items) <= budget) next.push(items); }
+    }
+    yield* count(next);
+  }
+  const none = known.get(""), won = best().find((s) => s.items.length && s.e), lacking = lacks(none.e);
+  if (!won) return { failed: true };
+  return won.score < none.score + GAIN ? { none: true, why: excuse(won, lacking, risk) } : { best: { items: won.items, cost: won.cost, e: won.e, score: won.score, lacks: lacks(won.e) } };
+}
+module.exports = { baskets, measure, rate, shortlist, worthy };

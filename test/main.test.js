@@ -560,7 +560,7 @@ test("F4 на сайте торговли: читает скопированно
   const before = stamp, reads = electron.clipboard.readText;
   let read = 0;
   electron.clipboard.readText = () => { read++; return reads(); };
-  title = "Trade - Path of Exile - Google Chrome";
+  title = "Trade - Path of Exile — Яндекс Браузер";
   try {
     const game = keys.F4;
     await until(() => keys.F4 !== game);
