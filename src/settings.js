@@ -206,7 +206,7 @@ const tries = new Map(), SOFTER = ["Найти", "Пусто? Мягче", "Ещ
 async function shop(place) {
   const step = (tries.get(place) || 0) % 4, r = await window.api.shop(place, step);
   if (!r.error) tries.set(place, step + 1);
-  $("state").textContent = r.error || ["Поиск открыт в браузере. Если там пусто, нажми ещё раз, условия станут мягче", "Открыл поиск мягче: сопротивления надетой вещи больше не требую", "Открыл ещё мягче: хватит и небольшой прибавки", "Открыл самый мягкий поиск: всё, что хоть немного лучше, и не только мгновенный выкуп"][step];
+  $("state").textContent = r.error || ["Поиск открыт в браузере. Если там пусто, нажми ещё раз, условия станут мягче", last?.refit ? "Открыл поиск мягче: требую меньше" : "Открыл поиск мягче: сопротивления надетой вещи больше не требую", "Открыл ещё мягче: хватит и небольшой прибавки", "Открыл самый мягкий поиск: всё, что хоть немного лучше, и не только мгновенный выкуп, но и продавцы в сети"][step];
   draw(last);
 }
 const shopWord = (place) => SOFTER[tries.get(place) || 0];
@@ -221,7 +221,9 @@ async function shopItem() {
 const list_ = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} и ${a.at(-1)}` : a[0]);
 function shopBlock(r) {
   if (!r?.shop) return null;
-  const { must, lends } = r.shop;
+  const { must, lends, full } = r.shop;
+  if (full) return el("div", "block", null, el("h3", "", "Замена на торговле"), el("span", "", `Ищу вещь для нового набора, нынешние сопротивления не считаю.${must.length ? ` Требую: ${list_(must)}.` : ""}`),
+    el("div", "buttons", null, button(tries.get(r.place) ? shopWord(r.place) : "Найти замену", () => shop(r.place))));
   return el("div", "block", null, el("h3", "", "Замена на торговле"), el("span", "", `Поиск откроется в браузере. В нём только вещи, у которых сумма полезных тебе свойств выше, чем у надетой.${must.length ? ` Сначала требую ${list_(must)}, иначе потеряешь то, что держит эта вещь.` : ""}${lends.length ? ` Надетое даёт ${list_(lends)}: то, без чего не надеть остальное, поиск требует сам.` : ""}`),
     el("div", "buttons", null, button(tries.get(r.place) ? shopWord(r.place) : "Найти замену", () => shop(r.place))));
 }
@@ -236,7 +238,10 @@ function shopBar(c, help) {
   money.value = c.profile.money;
   money.setAttribute("aria-label", "Валюта");
   money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
-  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Найти лучшую на странице", shopItem), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Там нажми Ctrl+A и Ctrl+C, вернись и нажми «Найти лучшую на странице»: я примерю на тебя все вещи сразу и назову лучшую."));
+  const choose = (name, list, value, done) => { const s = el("select"); s.append(...list.map(([v, t]) => new Option(t, v))); s.value = value; s.addEventListener("change", () => { tries.clear(); done(s.value); }); return el("label", "", name, s); };
+  const how = c.refits ? choose("Покупаю", [["farmer", `Весь набор заново: ${c.refits}`], ["", "По одной вещи"]], c.profile.refit, (v) => save({ refit: v })) : null;
+  const level = choose("Уровень вещи", [[0, `до ${c.now.level}, мой`], ...[3, 5, 10].map((n) => [n, `до ${c.now.level + n}`]), [-1, "любой"]], c.profile.reach, (v) => save({ reach: Number(v) }));
+  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Найти лучшую на странице", shopItem), el("div", "purse-more", null, how, level), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Там нажми Ctrl+A и Ctrl+C, вернись и нажми «Найти лучшую на странице»: я примерю на тебя все вещи сразу и назову лучшую."));
 }
 
 // Вещи с сайта рядом: сколько каждая даёт тебе и во что это обходится.
@@ -257,6 +262,7 @@ function dropsOf(x) {
 // Ответ на главный вопрос: какую вещь со страницы брать. Выбирает main.js (src/pick.js). Пока не посчитаны все, победителя не называем.
 function pageBest(c) {
   const r = c.pick, n = MANY(r.all, "вещи", "вещей", "вещей"), { best } = r;
+  const set = c.refit && best && best.set != null, later = best?.tall ? el("p", "warn", `Наденешь с ${best.level} уровня, у тебя ${c.now.level}.`) : null;
   const box = (title, tone, ...kids) => { const s = el("section", `plate winner ${tone}`, null, el("h2", "", title), ...kids); s.setAttribute("aria-live", "polite"); return s; };
   if (!r.done && !r.waiting && !c.exact.on && !c.exact.busy) return box("Сравнить пока не могу", "unknown", el("p", "", "Нужен Path of Building рядом с программой и импортированный персонаж."));
   if (r.waiting || (!r.done && r.fits && c.exact.busy)) return box("Примеряю вещи на тебя", "unknown", el("p", "", `Осталось ${r.waiting || r.fits} из ${r.all}.`));
@@ -264,10 +270,15 @@ function pageBest(c) {
   if (!best && r.beyond) return box(r.beyond.cost == null ? "Лучше твоей есть только вещь, цену которой я не знаю" : "Лучше твоей есть, но дороже предела", "mid", el("p", "", `${r.beyond.name}: ${say(r.beyond.compare.exact)}${r.beyond.cost == null ? "" : `, около ${MANY(Math.round(r.beyond.cost), "экзальта", "экзальтов", "экзальтов")}`}. В пределах твоего бюджета брать с этой страницы нечего. ${rest}`));
   if (!best) return box(`Ни одна из ${n} не лучше твоей`, "trash", el("p", "", `Ничего с этой страницы не покупай.${rest ? ` ${rest}` : ""}`));
   const drops = dropsOf(best), { ask } = best, part = r.sure && best.advice.label !== "Надень"; // «с оговоркой»: лучше, но не даром
+  if (set) return box(`Лучшая из ${n} для нового набора: ${best.name}`, "good",
+    el("p", "sum", null, el("strong", "", ask ? asked(ask) : "цены нет"), ` ${placeName(best.slot, best.compare.place)}`), later,
+    el("p", "", `Выбрал по целям ${c.refit}. ${best.compare.exact.life <= -3 ? "Пока остальные вещи старые" : "С нынешними вещами"}: ${say(best.compare.exact)}.${drops.length ? ` Потеряешь: ${drops.join(", ")}.` : ""}`),
+    el("p", "", `${ask?.seller ? `Продавец ${ask.seller}. Найди его на странице сайта через Ctrl+F и нажми там Travel to Hideout.` : "Найди её на сайте по названию."} Купил: надень, наведи и нажми ${c.profile.wearKey}, следующий поиск учтёт её.${rest ? ` ${rest}` : ""}`),
+    el("div", "buttons", null, button("Подробнее", () => open(best.slot, best.id))));
   return box(r.sure ? `Лучшая из ${n}${part ? ", но не без потерь" : ""}: ${best.name}` : `Уверенно лучшей нет. Ближе всех: ${best.name}`, r.sure && !part ? "good" : "mid",
     el("p", "sum", null, el("strong", "", ask ? asked(ask) : "цены нет"), ` ${upper(say(best.compare.exact))}`),
     el("p", "", `${placeName(best.slot, best.compare.place)} вместо «${best.compare.name || "пустого места"}». ${drops.length ? `Потеряешь: ${drops.join(", ")}.` : "Ничего заметного не теряешь."}`),
-    !r.sure || part ? el("p", "warn", upper(best.advice.why.replace(/^урон [^а-я]+живучесть [^а-я]+но /i, ""))) : null,
+    later, !r.sure || part ? el("p", "warn", upper(best.advice.why.replace(/^урон [^а-я]+живучесть [^а-я]+но /i, ""))) : null,
     el("p", "", `${ask?.seller ? `Продавец ${ask.seller}. Найди его на странице сайта через Ctrl+F и нажми там Travel to Hideout.` : "Найди её на сайте по названию."} Вещь могли уже купить.${rest ? ` ${rest}` : ""}`),
     c.next.some((x) => x.kind === "runes") ? el("p", "", "Сначала вставь ", button("руны", () => go("runes"), "link"), ": они дешёвые, и с ними ответ может стать другим.") : null,
     el("div", "buttons", null, button("Подробнее", () => open(best.slot, best.id))));
@@ -336,7 +347,7 @@ function drawPlan(c) {
       const w = c.worn.find((x) => x.place === r.place), b = button(null, () => { picked = cellAt(c, r.place); pickedId = null; go("hero"); }, "slot");
       b.append(el("span", "n", i + 1), icon(r.slot), el("span", "", placeName(r.slot, r.place), el("small", "", w?.name || "")),
         el("span", "num", null, ...[["урон", r.damage], ["живучесть", r.life]].filter((p) => Math.round(p[1])).map(([n, v]) => el("span", "", `${n} `, el("b", "", percent(v)))), r.spirit?.now < r.spirit?.was ? el("span", "low", `дух −${Math.round(r.spirit.was - r.spirit.now)}`) : "", r.charms?.now < r.charms?.was ? el("span", "low", `оберегов ${r.charms.now} вместо ${r.charms.was}`) : ""));
-      const find = r.shop && r.gain >= 2 ? button(shopWord(r.place), () => shop(r.place)) : null;
+      const find = r.shop && (r.shop.full || r.gain >= 2) ? button(shopWord(r.place), () => shop(r.place)) : null;
       find?.setAttribute("aria-label", `Найти на торговле: ${placeName(r.slot, r.place)}`);
       return el("div", "seek", null, b, find);
     }))] : [wait]));
