@@ -92,7 +92,7 @@ function runesBlock(r) {
     const resists = [["огонь", "fire"], ["холод", "cold"], ["молния", "lightning"]].filter(([, k]) => m.e.now.full[k] !== m.e.was.full[k]).map(([name, k]) => el("span", "up", null, `${name} `, el("b", "", `${Math.round(m.e.was.full[k])} → ${Math.round(m.e.now.full[k])}%`)));
     const others = m.rest.map((x) => `${{ "Body Armour": "нагрудник", Helmet: "шлем", Gloves: "перчатки", Boots: "сапоги", "Weapon 1": "лук" }[x.place]}: ${say(x.runes)}`).join("; ");
     return el("div", "block other runes", null, el("h3", "", `Вставь ${say(m.runes)}`), gain("урон", m.e.damage), gain("живучесть", m.e.life), ...resists,
-      el("small", "", `${free}. Вынуть руну потом нельзя`), others ? el("small", "", `По тому же расчёту в ${others}`) : null);
+      el("small", "", `${free}. Вынуть её нельзя, только заменить другой`), others ? el("small", "", `По тому же расчёту в ${others}`) : null);
   }
   if (!f || !(f.runes.length || f.worn.length)) return null;
   const part = (name, n) => el("span", trend(n), null, `${name} `, el("b", "", percent(n)));

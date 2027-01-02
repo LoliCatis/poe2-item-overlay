@@ -73,12 +73,14 @@ function table(rows, pick = "") {
   while (!r.done) r = g.next(r.value.list.map((s) => ({ ...engine(s), name: Object.values(s.runes).flat()[0] })));
   return r.value;
 }
-test("наборы сравниваем по этапу после кампании, а тот, что сильнее сейчас, назван рядом", () => {
-  const rows = { "Body Rune": [23.9, 21.6], "Desert Rune": [20.2, 25.2] }, r = table(rows);
-  assert.deepEqual([r.variants[0].key, r.picked, r.ahead, r.twin], ["*:Desert Rune", "*:Desert Rune", "*:Body Rune", ""]);
-  assert.deepEqual(r.variants.find((v) => v.key === r.ahead).modes, ["Сильнее сейчас"]);
-  assert.equal(table(rows, "*:Body Rune").variants[0].key, "*:Desert Rune", "выбор игрока порядок не меняет");
-  assert.equal(table({ "Body Rune": [20.9, 21], "Desert Rune": [20.2, 25.2] }).ahead, "", "сейчас сильнее меньше чем на процент");
+test("первым идёт лучший на оба этапа, лучший сейчас и лучший потом названы отдельно, а замена после кампании посчитана", () => {
+  const rows = { "Body Rune": [26.9, 29], "Desert Rune": [21.8, 31.8] }, r = table(rows), modes = (x, key) => x.variants.find((v) => v.key === key).modes;
+  assert.deepEqual([r.variants[0].key, r.picked, r.ahead, r.twin], ["*:Body Rune", "*:Body Rune", "", ""]);
+  assert.ok(modes(r, "*:Body Rune").includes("Лучший сейчас") && modes(r, "*:Desert Rune").includes("Лучший после кампании"));
+  assert.deepEqual([r.swap.from[0].name, r.swap.to[0].name], ["Руна тела", "Руна пустыни"]);
+  const other = table({ "Body Rune": [23.9, 21.6], "Desert Rune": [20.2, 26.2] });
+  assert.deepEqual([other.variants[0].key, other.ahead, other.swap], ["*:Desert Rune", "*:Body Rune", null]);
+  assert.equal(table(rows, "*:Desert Rune").variants[0].key, "*:Body Rune", "выбор игрока порядок не меняет");
 });
 test("при равной живучести выше набор, которому меньше не хватает до предела, а полностью равный показан вторым", () => {
   const lack = (k, n) => [{ [k]: n }, { [k]: n }];
@@ -176,4 +178,51 @@ test("надетую вещь с новыми рунами узнаём как �
   const other = body("S S", "+14% к сопротивлению холоду (rune)");
   other.mods.find((m) => m.ref === "# to Armour").value = 90;
   assert.equal(sameBody(body("S S"), other), false);
+});
+
+// Числа настоящего движка на условном персонаже: чем меряем набор, решает игрок, а не одно EHP.
+const HITS = { physical: 1562, fire: 5219, cold: 2562, lightning: 5636, chaos: 1566 };
+const sized = (life, hp, hit) => ({ damage: 0, life, broken: [], was: { ...view(engine({ items: [], runes: {} })), life: 1400, hits: HITS }, now: { ...view(engine({ items: [], runes: {} })), life: hp, hits: { ...HITS, ...hit } } });
+function goalsOf(goals, rows) {
+  const g = runes.plan({ ...ask, holes: { Helmet: 1 }, rivals: [], goals }, (o) => ({ ...(rows[o.name] || sized(0, 1400, {})), later: rows[o.name] || sized(0, 1400, {}) }));
+  let r = g.next();
+  while (!r.done) r = g.next(r.value.list.map((s) => ({ name: Object.values(s.runes).flat()[0] })));
+  return r.value;
+}
+test("здоровье и EHP не главные сами по себе: порядок задают важности игрока", () => {
+  const rows = { "Body Rune": sized(5, 1475, { physical: 1640 }), "Glacial Rune": sized(8, 1400, { cold: 3437 }), "Desert Rune": sized(9, 1400, { fire: 5636 }) };
+  const first = (goals) => goalsOf({ ehp: 0, hits: 0, pool: 0, resist: 0, ...goals }, rows).variants[0].key;
+  assert.deepEqual([first({ ehp: 2 }), first({ hits: 2 }), first({ pool: 2 })], ["*:Desert Rune", "*:Glacial Rune", "*:Body Rune"]);
+  assert.deepEqual(runes.cleanGoals({ ehp: 0, hits: 0, pool: 0, resist: 0 }), runes.GOALS, "без единой цели выбирать не из чего");
+  assert.deepEqual(runes.cleanGoals({ ehp: 9, pool: "3" }), { ...runes.GOALS, ehp: 3 });
+});
+test("польза каждого гнезда складывается в набор, запас сверх предела назван запасом", () => {
+  const pick = "*:Glacial Rune|*:Glacial Rune|*:Glacial Rune", { value } = drive(runes.plan({ ...ask, rivals: [], pick }, compare)), { steps, others } = value.why;
+  assert.deepEqual(steps.map((s) => s.now.join()), ["холод 45 → 59%", "холод 59 → 73%", "холод 73 → 75% и запас 12"]);
+  assert.equal(steps[2].then.join(), "холод 63 → 75% и запас 2");
+  assert.ok(others.some((x) => x.name === "Руна пустыни") && !others.some((x) => x.name === "Руна ледника"));
+  assert.equal(others.find((x) => x.name === "Руна шторма" || x.en === "Storm Rune").now.join(), "молния уже 75%, всё ушло в запас: 36");
+  assert.equal(value.full, true);
+});
+test("мал уровень для больших рун: берём размер поменьше, а не молчим", () => {
+  const g = runes.plan({ ...ask, tier: "perfect", rivals: [] }, compare);
+  let r = g.next();
+  while (!r.done) r = g.next(r.value.list.map((s) => (Object.values(s.runes).flat().some((n) => /^(Perfect|Greater) /.test(n)) ? { bad: true } : engine(s))));
+  assert.equal(r.value.size, "usual");
+  assert.ok(r.value.variants.length);
+});
+test("особые руны пробуем только по местам, где они работают, а те, что нельзя заменить, не предлагаем", () => {
+  const body = runes.specials({ "Body Armour": 1 }), names = body.map((p) => p.rune);
+  assert.ok(names.includes("The Greatwolf's Rune of Willpower") && names.includes("Soul Core of Citaqualotl"));
+  assert.ok(!names.includes("Legacy of Blackbraid"), "её нельзя ни извлечь, ни заменить");
+  assert.ok(!names.some((n) => /^(Greater |Perfect |Lesser )?(Glacial|Body) Rune$/.test(n)));
+  assert.ok(!runes.specials({ Helmet: 1 }).some((p) => p.rune === "The Greatwolf's Rune of Willpower"));
+  const wolf = (s) => Object.values(s.runes).flat().filter((n) => /Greatwolf/.test(n)).length;
+  const g = runes.plan({ ...ask, rare: true, rivals: [] }, compare);
+  let r = g.next();
+  while (!r.done) r = g.next(r.value.list.map((s) => { const o = engine(s), n = wolf(s); if (n > 1) return { bad: true }; for (const x of [o, o.later]) x.life *= 1 + n * 0.2; return o; }));
+  const rare = r.value.variants.find((v) => v.notes.length);
+  assert.notEqual(r.value.picked, rare.key, "особая руна не первая: её оговорки читает игрок");
+  assert.match(rare.notes[0].lines[0], /из маны/);
+  assert.equal(rare.notes[0].mana, true);
 });

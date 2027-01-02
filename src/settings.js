@@ -467,9 +467,13 @@ function stageTable(e, twoStages) {
   const share = (n) => el("b", trend(n), percent(n)), dark = sides.some((x) => Math.round(x.was.spirit) !== Math.round(x.now.spirit));
   return el("table", "stages", null, el("tr", "", null, el("td"), ...[last.runes.stage, "После кампании"].slice(0, sides.length).map((t) => el("td", "when", t))),
     line("Живучесть", "life", (x) => [share(x.life)]), line("Урон", "physical", (x) => [share(x.damage)]),
+    line("Здоровье", "life", (x) => moved(whole(x.was.life), whole(x.now.life))),
+    ...(e.now.hits ? [line("Переживёшь физический удар", "physical", (x) => moved(whole(x.was.hits.physical), whole(x.now.hits.physical))), line("Переживёшь удар слабейшей стихией", "life", (x) => moved(whole(weakest(x.was)), whole(weakest(x.now))))] : []),
+    Number.isFinite(e.now.evade) ? line("Уклонение", "evasion", (x) => moved(whole(`${Math.round(x.was.evade)}%`), whole(`${Math.round(x.now.evade)}%`))) : null,
     ...["fire", "cold", "lightning"].map((k) => line(RESIST[k], k, (x) => [...moved(resist(x.was, k), resist(x.now, k)), spare(x.now, k) > 0 ? el("small", "", `запас ${spare(x.now, k)}`) : ""])),
     dark ? line("Дух", "spirit", (x) => [`${Math.round(x.was.spirit)} → `, el("span", x.now.spirit < x.was.spirit ? "low" : "", Math.round(x.now.spirit))]) : null);
 }
+const whole = (n) => el("span", "", typeof n === "number" ? Math.round(n).toLocaleString("ru") : n), weakest = (n) => Math.min(n.hits.fire, n.hits.cold, n.hits.lightning);
 const runeList = (places) => el("ul", "talents rewards", null, ...places.map((p) => el("li", "", null, el("div", "talent", null, el("b", "", placeName(last.runes.list.find((x) => x.place === p.place)?.slot, p.place)), el("span", "bonus", p.runes.map((r) => (r.n > 1 ? `${r.n} × ${r.name}` : r.name)).join(", "))))));
 // Что отнимет замена сверх запаса. Запас общий: прошлые замены плана его уже потратили.
 function overspent(e, twoStages) {
@@ -491,36 +495,54 @@ function drawRunes(c) {
     x.owed?.length ? el("small", "warn", upper(x.owed.join(", "))) : null, x.contest ? el("small", "warn", upper(x.contest)) : null, x.loses ? el("small", "warn", "Руны, выбранные для снятой вещи, здесь не посчитаны: в неё их не вставляй") : null, el("div", "buttons", null, ...more));
   const tiers = el("select"); tiers.id = "runeTier"; tiers.append(...q.tiers.map((t) => new Option(t.name, t.id))); tiers.value = q.tier;
   tiers.addEventListener("change", (e) => save({ runeTier: e.target.value }));
-  const focused = document.activeElement?.id === "runeTier";
-  const holes = plate("Пустые гнёзда", open.length ? el("ul", "talents rewards", null, ...open.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", placeName(x.slot, x.place)), el("span", "bonus", x.empty === 1 ? "1 пустое" : `${x.empty} пустых`)), el("small", "", x.name)))) : el("p", "", unknown.length || unread.length ? "На остальном надетом пустых гнёзд нет." : "На надетом пустых гнёзд не вижу."),
+  const skip = (x) => { const s = { ...c.profile.runeSkip }; if (x.skip) delete s[x.place]; else s[x.place] = x.name; return save({ runeSkip: s }); };
+  const rare = el("input"); rare.type = "checkbox"; rare.id = "runeRare"; rare.checked = c.profile.runeRare; rare.addEventListener("change", () => save({ runeRare: rare.checked }));
+  const goal = ({ id, name }) => { const x = el("select"); x.id = `goal-${id}`; x.append(...["Не важно", "Немного", "Важно", "Главное"].map((t, i) => new Option(t, i))); x.value = c.profile.runeGoals[id]; x.addEventListener("change", () => save({ runeGoals: { ...c.profile.runeGoals, [id]: Number(x.value) } })); return el("label", "", name, x); };
+  const goals = plate("Что тебе важнее", el("p", "", "По этому выбирается лучший набор. Урон учитывается всегда, его вес задаёт «Что важнее при размене» в настройках."), ...q.axes.map(goal), el("label", "check", null, rare, " Пробовать ядра душ и особые руны"));
+  const focused = document.activeElement?.closest("#page-runes") && document.activeElement.id;
+  const holes = plate("Пустые гнёзда", open.length ? el("ul", "talents rewards", null, ...open.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", placeName(x.slot, x.place)), el("span", "bonus", x.empty === 1 ? "1 пустое" : `${x.empty} пустых`)), el("small", "", x.name), el("div", "buttons", null, button(x.skip ? "Считать руны и для неё" : "Скоро сменю её", () => skip(x))), x.skip ? el("small", "warn", "Руны в неё не советую") : null))) : el("p", "", unknown.length || unread.length ? "На остальном надетом пустых гнёзд нет." : "На надетом пустых гнёзд не вижу."),
     altered.length ? el("p", "warn", `Руны изменились: ${quote(altered)}. Нажми на этих вещах ${c.profile.wearKey}, пока что всё посчитано без новых рун.`) : null,
     unread.length ? el("p", "warn", `Не знаю, сколько пустых гнёзд: ${quote(unread)}. Игра записала их незнакомо, проверь по самой вещи.`) : null,
     unknown.length ? el("p", "warn", `Не знаю, сколько гнёзд: ${quote(unknown)}. Нажми на этих вещах ${c.profile.hotkey}, и я их увижу.`) : null,
     el("p", "", `Добавил гнездо или вставил руну? Нажми на вещи ${c.profile.wearKey}.`), el("label", "", "Какие руны считать", tiers));
-  const rules = plate("Как читать", el("p", "", "Вынуть руну нельзя: новая на её месте уничтожит старую. Поэтому сравниваю наборы по тому, что будет после кампании, где игра снимет ещё 10% огня, холода и молнии. Числа «сейчас» стоят рядом."),
+  const rules = plate("Как читать", el("p", "", "Вынуть руну нельзя, но можно вставить поверх другую, старая при этом пропадёт. Первым идёт набор, лучший в среднем сейчас и после кампании, где игра снимет ещё 10% огня, холода и молнии."),
     el("p", "", "Запас это сопротивление сверх предела. Он один на все замены: каждая тратит то, что осталось от прошлой."),
-    el("p", "", "Перебираю обычные руны. Ядра душ и особые руны не считаю, цен не знаю. Руны на ману и порог оглушения в урон и живучесть не входят, поэтому сам их не предложу."));
+    el("p", "", "Живучесть (EHP) это много обычных ударов подряд. Переживёшь ли один большой, показывают строки про удар. Шанс уклонения от него не спасает, поэтому он отдельно."),
+    el("p", "", "Руны, которые потом нельзя даже заменить, не советую. У особых рун расчёт понимает не все строки, прочитай их сам. Мана и порог оглушения в урон и защиту не входят."));
   const wait = (t) => plate("Какие руны вставить", el("p", "", t));
+  const set = c.exact.on && r && !r.error && r.variants.length ? chosenSet(r, q, act) : null;
   const main = !c.exact.on ? [wait(c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.")]
     : !r ? [wait("Примеряю руны…")] : r.error ? [wait("Посчитать не вышло. Причина записана в log.txt рядом с программой.")]
-    : [...(r.variants.length ? r.variants.map((v) => { const on = v.key === r.picked; return el("section", `plate rune${on ? " chosen" : ""}`, null, el("h2", "", v.modes[0]), v.modes.length > 1 ? el("p", "", `Он же лучший по целям: ${v.modes.slice(1).map((m) => m.toLowerCase()).join(", ")}.`) : null, ...nearly(r, v).map((t) => el("p", "", t)), runeList(v.places), stageTable(v.e, q.twoStages),
-        r.variants.length < 2 ? null : on ? el("p", "good", "Замены ниже посчитаны поверх этих рун") : el("div", "buttons", null, button("Считать замены поверх этих рун", () => act({ pick: v.key })))); })
-      : [wait(q.count ? "Ни одна обычная руна заметно не поднимает урон или живучесть." : "Вставлять некуда. Ниже посчитано, какую вещь менять первой.")]),
+    : [...(set ? set.top : [wait(q.count ? "Ни одна руна заметно не поднимает урон или защиту." : q.list.some((x) => x.skip) ? "Гнёзда есть только в вещах, которые ты скоро сменишь." : "Вставлять некуда. Ниже посчитано, какую вещь менять первой.")])];
+  const then = !r || r.error || !c.exact.on ? [] : [set?.rest || null,
       r.chain.length ? plate("Выбранные замены", el("p", "", "Каждая посчитана поверх рун и прошлых замен."), el("ul", "talents rewards", null, ...r.chain.map((x) => swap(x, button("Убрать", () => act({ drop: x.id }))))), el("h3", "", "Вместе с рунами, против того, что на тебе"), stageTable(r.sum, q.twoStages)) : null,
       plate(r.chain.length ? "Что менять дальше" : "Что менять после рун", el("p", "", r.partial ? `Сначала считаю сами вещи: осталось ${c.choice.left} из ${c.choice.all}.` : r.next.length ? "Прибавка поверх того, что уже выбрано, а не к нынешнему персонажу." : r.tried ? "Поверх выбранного ни одна из просмотренных вещей заметно не помогает." : "Подходящих просмотренных вещей нет."),
         r.next.length ? el("ul", "talents rewards", null, ...r.next.map((x) => swap(x, button("Добавить в план", () => act({ add: { id: x.id, place: x.place } })), button("Открыть вещь", () => open_(x))))) : null)];
-  page.replaceChildren(el("div", "plan", null, el("div", `stack${r?.busy ? " stale" : ""}`, null, ...main), el("div", "stack", null, holes, rules)));
-  if (focused) $("runeTier").focus();
+  page.replaceChildren(el("div", "plan", null, el("div", `stack${r?.busy ? " stale" : ""}`, null, ...main), el("div", "stack", null, holes, goals)), ...(set ? [el("div", `under${r.busy ? " stale" : ""}`, null, set.table)] : []), el("div", "plan under", null, el("div", `stack${r?.busy ? " stale" : ""}`, null, ...then), el("div", "stack", null, rules)));
+  if (focused) $(focused)?.focus();
 }
 const said = (v) => { const n = {}; for (const r of v.places.flatMap((p) => p.runes)) n[r.name] = (n[r.name] || 0) + r.n; return Object.entries(n).map(([name, k]) => (k > 1 ? `${k} × ${name}` : name)).join(", "); };
-// Чем отличаются два набора: у первого называем равный ему и тот, что сильнее сейчас, но слабее потом.
-function nearly(r, v) {
-  if (v !== r.variants[0]) return [];
-  const twin = r.twin && r.variants.find((x) => x.key === r.twin), ahead = r.ahead && r.variants.find((x) => x.key === r.ahead);
-  const end = (x) => (x.e.later || x.e).now, when = v.e.later ? "после кампании " : "", list = (x) => ["fire", "cold", "lightning"].filter((k) => Math.round(end(v).full[k]) !== Math.round(end(x).full[k]) && Math.min(end(v).full[k], end(x).full[k]) < end(v).cap[k]).map((k) => `${RESIST[k].toLowerCase()} ${Math.round(Math.min(end(v).full[k], end(v).cap[k]))}% и ${Math.round(Math.min(end(x).full[k], end(x).cap[k]))}%`);
-  const f = (x) => (Math.abs(x.e.life - v.e.life) >= Math.abs(x.e.damage - v.e.damage) ? ["life", "живучесть"] : ["damage", "урон"]);
-  return [twin && `Не хуже него набор ${said(twin)}: польза ${when}та же${list(twin).length ? `, разница только в сопротивлениях: ${list(twin).join(", ")}` : ""}. Бери, что проще достать.`,
-    ahead && ahead.e.later && `Сейчас сильнее ${said(ahead)}: ${f(ahead)[1]} ${percent(ahead.e[f(ahead)[0]])} против ${percent(v.e[f(ahead)[0]])}. После кампании слабее: ${percent(ahead.e.later[f(ahead)[0]])} против ${percent(v.e.later[f(ahead)[0]])}.`].filter(Boolean);
+// Выбранный набор, польза каждого гнезда, таблица остальных наборов и то, что хотели бы вставить вместо последней руны.
+const cost = (v) => (v.cost ? `${v.cost.ex >= 10 ? Math.round(v.cost.ex) : v.cost.ex.toFixed(1).replace(".", ",")}${v.cost.few ? ", мало сделок" : ""}` : "неизвестна");
+const runesIn = (list) => list.map((x) => (x.n > 1 ? `${x.n} × «${x.name}»` : `«${x.name}»`)).join(", ");
+function chosenSet(r, q, act) {
+  const v = r.variants.find((x) => x.key === r.picked) || r.variants[0], lead = v === r.variants[0], all = [...r.variants, ...r.others], two = q.twoStages && !!v.e.later;
+  const tier = q.tiers.find((t) => t.id === r.size)?.name.toLowerCase(), swap = r.swap, both = (x) => `${percent(x.life)}${x.later == null ? "" : ` сейчас, ${percent(x.later)} после кампании`}`;
+  const title = lead ? (two ? "Лучший набор на оба этапа" : "Лучший набор") : v.modes[0] || "Твой выбор";
+  const main = el("section", "plate rune chosen", null, el("h2", "", title), runeList(v.places),
+    ...v.notes.map((n) => el("p", "warn", `${n.name}: ${n.lines.join("; ")}.${n.mana ? " Мана нужна и для умений, а хватит ли её в бою, расчёт не знает." : ""}`)),
+    lead && r.twin ? el("p", "", `Не хуже и ${said(r.variants.find((x) => x.key === r.twin))}.`) : null,
+    swap && Math.round(swap.life) > 0 ? el("p", "", `После кампании замени ${runesIn(swap.from)} на ${runesIn(swap.to)}: живучесть ещё ${percent(swap.life)}.${swap.low.length ? ` Это верно, пока ${swap.low.map((k) => RESIST[k].toLowerCase()).join(" и ")} не закроет новая вещь.` : ""}`) : null,
+    el("p", "", `Цена: ${v.cost ? `около ${cost(v)} сфер возвышения` : "неизвестна"}.`), stageTable(v.e, q.twoStages));
+  const why = r.why && plate("Что даёт каждое гнездо", el("p", "", "Руны добавляются по одной, самая полезная первой. Прибавка считается поверх прошлых."), el("ol", "talents rewards", null, ...r.why.steps.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", `живучесть ${both(x)}`)), x.now.length ? el("small", "", upper(x.now.join(", "))) : null, x.then.length && x.then.join() !== x.now.join() ? el("small", "", `После кампании: ${x.then.join(", ")}`) : null))));
+  const resist = (e) => ["fire", "cold", "lightning"].map((k) => Math.round(Math.min(e.now.full[k], e.now.cap[k]))).join(" / ");
+  const row = (x) => { const on = x.key === v.key, n = x.e.later; return el("tr", on ? "on" : "", null, el("th", "", null, el("button", "pick", said(x)), x.modes.length ? el("small", "", x.modes.join(", ")) : null), el("td", trend(x.e.life), percent(x.e.life)), two ? el("td", trend(n.life), percent(n.life)) : null, el("td", "", Math.round(x.e.now.life)), x.e.now.hits ? el("td", "", Math.round(weakest(x.e.now))) : null, el("td", "", resist(x.e)), two ? el("td", "", resist(n)) : null, el("td", "", cost(x))); };
+  const rows = all.map((x) => { const tr = row(x); const b = tr.querySelector("button"); b.setAttribute("aria-pressed", x.key === v.key); b.addEventListener("click", () => act({ pick: x.key })); return tr; });
+  const table = plate("Сравнение наборов", el("p", "", `Проверено наборов: ${r.checked}. ${r.full ? `Размер «${tier}» перебран целиком, руны без пользы пропущены.` : "Это не полный перебор: пробую самые сильные сочетания."} Нажми на набор, чтобы разобрать его.`),
+    el("div", "wide", null, el("table", "sets", null, el("tr", "", null, ...["Набор", two ? "Живучесть сейчас" : "Живучесть", two && "После кампании", "Здоровье", v.e.now.hits && "Удар стихией", two ? "Огонь / холод / молния сейчас" : "Огонь / холод / молния", two && "Потом", "Цена, сфер"].filter(Boolean).map((t) => el("td", "when", t))), ...rows)));
+  const last = r.why?.steps.at(-1), rest = last && r.why.others.length ? plate(`Почему последней «${last.name}»`, el("p", "", "То же гнездо, но с другой руной:"), el("ul", "talents rewards", null, ...r.why.others.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", `живучесть ${both(x)}`)), el("small", "", x.now.length ? upper(x.now.join(", ")) : "Сейчас не меняет ничего из того, что видит расчёт")))),
+    r.why.idle.length ? el("p", "", `Ни урона, ни защиты не дают: ${r.why.idle.join(", ")}.`) : null) : null;
+  return { top: [main, why].filter(Boolean), table, rest };
 }
 const open_ = (x) => open(x.slot, x.id);
 
