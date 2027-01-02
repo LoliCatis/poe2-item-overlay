@@ -23,10 +23,10 @@ const idOf = (ref, slot) => { const s = STATS[ref]; return Array.isArray(s) ? s[
 const ELEMENTS = { fire: "#% to Fire Resistance", cold: "#% to Cold Resistance", lightning: "#% to Lightning Resistance" };
 const ALL_RES = "#% to all Elemental Resistances", ALL_ATTR = "# to all Attributes";
 const ATTRS = { str: "# to Strength", dex: "# to Dexterity", int: "# to Intelligence" };
-// Сколько свойства на вещи. Руны не считаем: они останутся в старой, у новой будут свои.
-function has(item, ref) {
+// Сколько свойства на вещи. Для сравнения руны не считаем, у новой будут свои. Для обязательного считаем: старые пропадут.
+function has(item, ref, runes = false) {
   const wide = Object.values(ELEMENTS).includes(ref) ? ALL_RES : Object.values(ATTRS).includes(ref) ? ALL_ATTR : null;
-  return item.mods.filter((m) => !m.rune && (m.ref === ref || m.ref === wide)).reduce((n, m) => n + m.value, 0);
+  return item.mods.filter((m) => (runes || !m.rune) && (m.ref === ref || m.ref === wide)).reduce((n, m) => n + m.value, 0);
 }
 const round = (n, k) => Math.round(n * k) / k;
 
@@ -45,15 +45,16 @@ function searchFor({ slot, worth = {} }, item, { now, focus, drop = 0, budget = 
   const how = STEPS[step] || STEPS[0], min = Math.round(worn + Math.max(how.share ? 5 : 1, (100 - worn) * how.share));
 
   const must = [], notes = [], need = (ref, v) => must.push({ id: idOf(ref, slot), value: { min: Math.floor(v) } });
+  // Руны здесь считаем: они уйдут вместе с вещью.
   // Дух держит включённые умения: вещь беднее духом выключит одно из них.
-  const spirit = has(item, "# to Spirit");
+  const spirit = has(item, "# to Spirit", true);
   if (spirit > 0) { need("# to Spirit", spirit); notes.push(`дух не меньше ${spirit}`); }
   // Сверх предела стихия пользы не даёт, и вес у неё ноль. Но снимешь вещь, и окажешься ниже предела: столько новая должна вернуть.
   if (how.res) for (const [el, ref] of Object.entries(ELEMENTS)) {
-    const own = has(item, ref), spare = now[el] - drop - CAP;
-    if (now[el] >= CAP && own > 0 && own - Math.max(0, spare) >= 1) { const v = Math.floor(own - Math.max(0, spare)); need(ref, v); notes.push(`${{ fire: "огонь", cold: "холод", lightning: "молния" }[el]} не меньше ${v}%`); }
+    const cap = now.caps?.[el] ?? CAP, own = has(item, ref, true), spare = now[el] - drop - cap;
+    if (now[el] >= cap && own > 0 && own - Math.max(0, spare) >= 1) { const v = Math.floor(own - Math.max(0, spare)); need(ref, v); notes.push(`${{ fire: "огонь", cold: "холод", lightning: "молния" }[el]} не меньше ${v}%`); }
   }
-  const lends = Object.entries(ATTRS).map(([a, ref]) => [a, has(item, ref)]).filter(([, v]) => v > 0);
+  const lends = Object.entries(ATTRS).map(([a, ref]) => [a, has(item, ref, true)]).filter(([, v]) => v > 0);
   // Силу, ловкость и интеллект не ограничиваем: на кольце таких требований нет вовсе, и условие «не больше» может отсечь все вещи. Их видно на самой вещи.
   const req = now.level > 0 && now.level < 80 ? { lvl: { max: Math.floor(now.level) } } : null;
   const filters = { type_filters: { filters: { category: { option: CATEGORY[slot] }, rarity: { option: "nonunique" } } }, ...(req ? { req_filters: { filters: req } } : {}) };
