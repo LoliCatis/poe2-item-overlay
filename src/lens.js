@@ -91,7 +91,7 @@ function createLens({ open, spawn, toDip, market, active, pressed, keys = () => 
     // Каждое нажатие заканчивается ответом на экране и строкой в журнале.
     const answer = async (id, more) => { log({ lens: { said: id, ...more, took: Date.now() - from } }); await early; await notice(SAY[id](keys()), rect); };
     try {
-      hide(); // свои слова в снимок попасть не должны
+      if (shown) { hide(); await new Promise((r) => setTimeout(r, 80)); } // свои слова в снимок попасть не должны: ждём, пока Windows их уберёт
       const no = money();
       if (no) return await answer(no);
       const r = await ask({ cmd: "read", tag, taken: (at) => { rect = at || null; early = notice(SAY.reading(), rect, WAIT); } });
@@ -100,7 +100,7 @@ function createLens({ open, spawn, toDip, market, active, pressed, keys = () => 
       if (r.missing) return await answer("missing", { tag: r.missing });
       if (r.away) return await answer("away");
       if (r.dark) return await answer("dark");
-      const rows = priceList(r.passes, { priceOf: market.priceOf, rates: market.rates() }), count = (kind) => rows.filter((x) => x.kind === kind).length;
+      const rows = priceList(r.passes, { priceOf: market.priceOf, rates: market.rates(), box: r.box }), count = (kind) => rows.filter((x) => x.kind === kind).length;
       const more = { lines: r.passes.map((p) => p.length), box: r.box, ms: r.ms };
       if (!rows.length) return await answer("empty", more);
       await early;

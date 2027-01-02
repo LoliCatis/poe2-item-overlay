@@ -114,3 +114,13 @@ test("строка видна в одном чтении: количество �
 test("значок руны перед названием не мешает ни названию, ни числу в скобках", () => {
   for (const [t, n] of [["О Совершенная Сфера превращения (1)", 1], ["дв О Большая сфера царей (З)", 3]]) { const r = one(t); assert.ok(r.en && !r.unsure, t); assert.equal(r.n, n, t); }
 });
+test("беглое чтение видит полное название, крупное без первого слова: «?»", () => {
+  const a = [line("Сфера превращения")];
+  assert.equal(priceList([a, a, [line("Совершенная сфера превращения")]], market)[0].text, "?");
+  assert.equal(priceList([a, a, a], market)[0].text, "0,1 экзальта");
+});
+test("строка обрезана краем куска: «?»", () => {
+  const a = [line("Сфера хаоса", 100)];
+  assert.equal(priceList([a, a, []], { ...market, box: { x: 99, y: 0, w: 900, h: 900 } })[0].text, "?");
+  assert.notEqual(priceList([a, a, []], { ...market, box: { x: 0, y: 0, w: 900, h: 900 } })[0].text, "?");
+});

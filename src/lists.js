@@ -170,7 +170,8 @@ function merge(reads, hint = []) {
       else out[i] = { ...o, en: undefined, unsure: o.unsure || r.unsure || "name" };
     } else out[i] = { ...o, n: o.n === r.n ? o.n : null, exact: o.exact || r.exact };
   }
-  return out.sort((a, b) => a.y - b.y || a.x - b.x);
+  // Беглое чтение увидело на этом месте другое настоящее название: скорее всего, крупное потеряло слово.
+  return out.map((r) => (!r.unsure && hint.some((o) => !o.unsure && o.exact && o.v !== r.v && o.v.en !== r.v.en && same(o, r)) ? { ...r, en: undefined, unsure: "name" } : r)).sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 const ISLANDS = new Map(RUMOURS.flatMap((r) => [[clean(r.ru), { en: r.ru, r }], ...(r.en ? [[clean(r.en), { en: r.ru, r }]] : [])]));
@@ -186,14 +187,15 @@ const TITLE = /остров|неизведанн|island rumours|uncharted/;
 function region(lines, w, h) {
   const title = (t) => /рунотворческ|runeshape/.test(t) || TITLE.test(t) || CUT.test(t), at = lines.flatMap(pieces).map((p) => ({ ...p, title: title(clean(p.text)) })).filter((p) => p.title || look(p));
   if (!at.length) return null;
-  const tall = Math.max(...at.map((p) => p.h)), x0 = Math.max(0, Math.floor(Math.min(...at.map((p) => p.x)) - 14 * tall)), y0 = Math.max(0, Math.floor(Math.min(...at.map((p) => p.y)) - 12 * tall));
-  return { sure: at.length > 1 || at[0].title, x: x0, y: y0, w: Math.min(w, Math.ceil(Math.max(...at.map((p) => p.x + p.w)) + 14 * tall)) - x0, h: Math.min(h, Math.ceil(Math.max(...at.map((p) => p.y + p.h)) + 25 * tall)) - y0 };
+  const tall = Math.max(...at.map((p) => p.h)), x0 = Math.max(0, Math.floor(Math.min(...at.map((p) => p.x)) - 30 * tall)), y0 = Math.max(0, Math.floor(Math.min(...at.map((p) => p.y)) - 32 * tall));
+  const right = Math.ceil(Math.max(...at.map((p) => p.x + p.w)) + 30 * tall);
+  return { cutRight: right < w, sure: at.length > 1 || at[0].title, x: x0, y: y0, w: Math.min(w, right) - x0, h: Math.min(h, Math.ceil(Math.max(...at.map((p) => p.y + p.h)) + 32 * tall)) - y0 };
 }
 // Награда «Уровень умения 20: Горькая смерть»: камень уже огранён, на обмен его не сдать.
 const CUT = /^(?:\d+ ?[xх] )?(?:уровень умения|умение уровня|skill level) \S{1,3} \S/;
 // passes: строки двух чтений, строка это список слов { text, x, y, w, h }. priceOf и rates из market.js.
-function priceList(passes, { priceOf, rates }) {
-  const read = passes.map((lines) => around(lines.flatMap(pieces))), known = read.map((list) => list.map(look).filter(Boolean)), rows = merge(known.slice(0, 2), known[2]);
+function priceList(passes, { priceOf, rates, box }) {
+  const read = passes.map((lines) => around(lines.flatMap(pieces))), known = read.map((list, i) => list.map((p) => { const r = look(p); return r && i < 2 && box && ((box.x > 0 && p.x < box.x + 3) || (box.cutRight && p.x + p.w > box.x + box.w - 3)) ? { ...r, en: undefined, unsure: "name" } : r; }).filter(Boolean)), rows = merge(known.slice(0, 2), known[2]);
   let best = null;
   const list = rows.map((r) => {
     const box = { x: r.x, y: r.y, w: r.w, h: r.h }, name = r.v.ru + (r.level ? `, ур. ${r.level}` : "");
