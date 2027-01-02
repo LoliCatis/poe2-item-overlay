@@ -182,7 +182,7 @@ const COMFORT = [
   { id: "speed", name: "Скорость атаки", field: "rate", refs: ["#% increased Attack Speed"] },
   { id: "run", name: "Скорость бега", field: "run", refs: ["#% increased Movement Speed"] },
   { id: "arrows", name: "Число снарядов", field: "arrows", refs: ["Bow Attacks fire # additional Arrows", "Bow Attacks have #% Surpassing chance to fire an additional Projectile"] },
-  { id: "pierce", name: "Пробивание целей", unit: "%", refs: ["#% Surpassing chance to Pierce a target"] },
+  { id: "pierce", name: "Пронзание целей", unit: "%", refs: ["#% Surpassing chance to Pierce a target"] },
   { id: "flight", name: "Скорость снарядов", unit: "%", refs: ["#% increased Projectile Speed"] },
   { id: "lifekill", name: "Здоровье за убийство", refs: ["Gain # Life per enemy killed"] },
   { id: "manakill", name: "Мана за убийство", refs: ["Gain # Mana per enemy killed"] },
