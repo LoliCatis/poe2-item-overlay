@@ -115,7 +115,7 @@ test("лишняя стрела и больший повтор: худшей т�
   assert.equal(ask("bow", { item: again(40), old: again(21), e: { damage: -30, hit: -30 }, missed: ["X"] }).advice.label, "Вероятно хуже");
 });
 test("редкая вещь из импорта без русского имени названа по основе", () => {
-  assert.equal(russianName({ slot: "jewel", name: "Phoenix Heart", base: "Emerald" }), "Изумруд");
+  assert.equal(russianName({ slot: "jewel", name: "Ember Core", base: "Emerald" }), "Изумруд");
   assert.equal(russianName({ slot: "ring", name: "Роковая петля", base: "Ruby Ring" }), "Роковая петля");
   assert.equal(russianName({ slot: "charm", name: "Ruby Charm", base: "" }), "Ruby Charm");
   assert.match(russianName({ slot: "ring", name: "Doom Loop", base: "Ruby Ring" }), /^[А-Я]/);

@@ -2,6 +2,7 @@
 // Что делать с надетой вещью: оставить, искать замену или уже есть чем заменить.
 const { weakOf, unseen } = require("./advice");
 const { saves } = require("./goals");
+const { where } = require("./stock");
 
 const quote = (s) => s.toLowerCase();
 // r: оценка надетой вещи. place: где она лежит. rivals: просмотренные вещи с их советами, те же, что в окне.
@@ -11,7 +12,7 @@ function adviseWorn(r, place, rivals, inSet) {
   const say = (label, tone, why) => ({ label, tone, why, go: false }), power = (x) => (x.compare?.exact ? Math.max(0, x.compare.exact.damage || 0) + Math.max(0, x.compare.exact.life || 0) : 0);
   const here = rivals.filter((x) => x.slot === r.slot), fits = here.filter((x) => x.compare?.place === place).sort((a, b) => power(b) - power(a)), of = (label) => fits.find((x) => x.advice.label === label);
   const better = fits.find((x) => x.advice.go);
-  if (better) return say("Есть замена", "good", `«${better.name}», ${quote(better.advice.label)}: ${better.advice.why}${better.have === "shop" ? ". Она на торговле, её ещё надо купить" : ""}`);
+  if (better) return say("Есть замена", "good", `«${better.name}», ${quote(better.advice.label)}: ${better.advice.why}${better.have === "shop" ? `. Она ${where({ ...better, ask: better.price })}, её ещё надо купить` : ""}`);
   // Кольцо подходит на обе руки, но выгоднее на другую.
   const both = here.find((x) => x.advice.go && x.compare.other?.place === place && x.compare.other.kind === "better" && !x.compare.other.contest);
   const maybe = of("Предварительно интересно"), doubt = of("Спорная замена"), later = of("Придержи");

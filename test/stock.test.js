@@ -96,3 +96,27 @@ test("страница с сайта не вытесняет просмотре�
   assert.deepEqual(stock.trim(list, undefined, 2, 2).map((s) => s.id), [1, 2, 4, 5]);
   assert.deepEqual(stock.trim([...list, { id: 6 }], undefined, 2, 3).map((s) => s.id), [2, 3, 4, 5, 6]);
 });
+test("вещи торговцев не вытесняют находки, цена хранится, купленная становится находкой", () => {
+  const { remember } = require("../src/seen");
+  const thing = (name, n) => ({ slot: "ring", name, base: "Кольцо", rarity: "rare", props: { ilvl: 70 }, requires: {}, unknown: [], sockets: 0, v: 3, mods: [{ ref: "# to maximum Life", value: n, text: `+${n}` }, { ref: "# to maximum Mana", value: n + 1, text: `+${n + 1}` }] });
+  const ask = { amount: 5, currency: "chaos", firm: false };
+  let list = Array.from({ length: stock.LIMIT }, (_, i) => i).reduce((l, i) => remember(l, thing(`Находка ${i}`, 10 + i), 1000 + i), []);
+  const first = list[0].id;
+  for (let i = 0; i < stock.STALLS + 30; i++) list = remember(list, thing(`Чужое ${i}`, 500 + i), 5000 + i, undefined, "", ask);
+  assert.equal(list.filter((s) => !s.have).length, stock.LIMIT); assert.ok(list.some((s) => s.id === first));
+  const goods = list.filter((s) => s.stall);
+  assert.equal(goods.length, stock.STALLS); assert.deepEqual([goods.at(-1).have, goods.at(-1).ask.amount, goods.at(-1).ask.at], ["shop", 5, 5000 + stock.STALLS + 29]);
+  // Купил: в сумке цены уже нет.
+  const bought = remember(list, thing(`Чужое ${stock.STALLS}`, 500 + stock.STALLS), 9000).at(-1);
+  assert.deepEqual([bought.have, bought.stall, bought.ask, bought.found], [undefined, undefined, undefined, true]);
+  // Свою находку выставил на прилавок: она остаётся находкой, но цена видна.
+  const mine = remember(list, thing("Находка 3", 13), 9001, undefined, "", ask).at(-1);
+  assert.deepEqual([mine.have, mine.stall, mine.ask.amount], [undefined, undefined, 5]);
+  // Отметку игрока цена не трогает, вещь из набора чужие не вытесняют.
+  const own = remember(stock.put(list, [first], "stash"), thing("Находка 0", 10), 9002, undefined, "", ask).at(-1);
+  assert.equal(own.have, "stash");
+  const kept = goods[0].id;
+  for (let i = 0; i < 100; i++) list = remember(list, thing(`Ещё ${i}`, 900 + i), 9100 + i, (s) => s.id === kept, "", ask);
+  assert.ok(list.some((s) => s.id === kept));
+  assert.equal(stock.where(list.at(-1)), "у торговца за 5 сфер хаоса");
+});

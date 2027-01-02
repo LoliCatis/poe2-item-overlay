@@ -2,7 +2,9 @@ name: Цены уникальных
 # Раз в час один раз спрашивает poe.ninja и кладёт снимок в ветку market-data. Программы игроков читают его оттуда.
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "23 * * * *"
+  push:
+    branches: [main] # расписание GitHub молчало: при выпуске цены обновятся в любом случае
   workflow_dispatch:
 permissions:
   contents: write

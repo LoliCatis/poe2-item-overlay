@@ -149,3 +149,31 @@ test("испорченная память расчётов выбрасывае�
   assert.equal(openCalc(file, "2").get("кто"), null);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+test("цель на боссе: черновой перебор видит урон по боссу, а его пропажа это ошибка, а не обычный урон", async () => {
+  const run = async (boss, numbers) => {
+    const asked = [], got = [], spawn = () => {
+      const child = Object.assign(new EventEmitter(), { kill() {}, send: (m) => setImmediate(() => {
+        if (["runes", "sets"].includes(m.cmd)) asked.push(m);
+        child.emit("message", { id: m.id, ...(m.cmd === "load" ? { base: BASE } : ["runes", "sets"].includes(m.cmd) ? { list: m.sets.map(() => numbers) } : {}) });
+      }) });
+      child.postMessage = child.send;
+      return child;
+    };
+    const x = createExact({ spawn, log() {}, changed() {}, boss: () => boss }), list = [{ items: [{ place: "Ring 1", id: 1 }], runes: {} }];
+    x.update(root, q, []);
+    await wait(() => x.state().ready);
+    x.askOutfit("buy", "k", 0, (compare) => (function* () { const [a] = yield { list }; got.push(compare(a, BASE).boss ?? compare(a, BASE).now.boss); return { ok: true }; })(), () => ring);
+    await wait(() => x.outfit("buy", "k") !== "wait");
+    x.askSets("s", { start: () => (function* () { got.push((yield { list })[0].now.boss); return { list: [] }; })(), item: () => ring }, {});
+    await wait(() => x.sets());
+    x.stop();
+    return { asked: asked.map((m) => m.boss), got, out: x.outfit("buy", "k") };
+  };
+  const { BossDPS, ...plain } = BASE;
+  assert.equal(BossDPS, 100);
+  const seen = await run(true, { ...BASE, BossDPS: 150 });
+  assert.deepEqual(seen.asked, [true, true]); assert.deepEqual(seen.got, [150, 150]);
+  const lost = await run(true, plain);
+  assert.deepEqual(lost.got, [], "без босса перебор ответа не получает");
+  assert.deepEqual((await run(false, plain)).asked, [false, false]);
+});

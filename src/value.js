@@ -4,6 +4,7 @@
 // Ступени свойств из файлов игры (data/market.json). Кому что нужно, в data/demand.json, у каждого правила есть номер и источник.
 const DATA = require("./data/market.json"), DEMAND = require("./data/demand.json");
 const { russian } = require("./item");
+const { jewelWorth } = require("./jewelworth");
 
 const LEVELS = {
   dear: { label: "Потенциально дорогая", tone: "top", keep: true },
@@ -23,6 +24,13 @@ const EVEN = 2.4, EVEN_OF = 3, WEAK = 0.3;
 const EARLY_FROM = 20, EARLY_TO = 64, EARLY_OF = 3;
 const ALL_RES = "#% to all Elemental Resistances", RES = /^#% to (Fire|Cold|Lightning) Resistance$/;
 const TOP_LEVEL = 82, TOP_CASTER = 81; // с этого уровня предмета доступны все ступени
+// Главное свойство места бывает открыто раньше: уровень умений на амулете и оружии, урон к атакам на кольце. С этого уровня белая основа уже годится под крафт.
+const MAIN = { ring: /^Adds # to # .* damage to Attacks$/i }, LEVEL_UP = /^# to Level of all .*Skills$/, JEWELRY = ["ring", "amulet", "belt"]; // у украшений уровень самой основы ни о чём не говорит
+function mainOf(table) {
+  const re = MAIN[table.slot] || (table.slot === "amulet" || WEAPON.includes(table.slot) || ["wand", "staff", "sceptre"].includes(table.slot) ? LEVEL_UP : null);
+  const at = re ? Object.entries(table.mods).filter(([ref]) => re.test(ref)).map(([, m]) => m.tiers.at(-1)[0]) : [];
+  return at.length ? { level: Math.max(...at), name: table.slot === "ring" ? "лучший урон к атакам" : "лучшая прибавка к уровню умений" } : null;
+}
 const CASTER = ["wand", "staff", "focus"], WEAPON = ["sword1", "sword2", "axe1", "axe2", "mace1", "mace2", "spear", "dagger", "claw", "quarterstaff", "flail", "bow", "crossbow", "talisman"];
 const HOLES = { body_armour: 2, bow: 2, crossbow: 2, sword2: 2, axe2: 2, mace2: 2, quarterstaff: 2, staff: 2, talisman: 2 }; // обычный предел гнёзд, у остальных 1
 
@@ -75,6 +83,23 @@ function ownMods(item, base) {
   return item.mods.map((m) => named(m, base?.table.slot)).filter((m) => { if (m.rune || IDLE.test(m.ref)) return false; const i = left.indexOf(m.ref); if (i < 0) return true; left.splice(i, 1); return false; });
 }
 
+// Оценка каждого свойства глазами покупателя: нужно ли оно кому-то и хорошее ли у него число.
+// Где ступень одна (самоцветы), смотрим место числа в её пределах.
+const MARKS = { top: "сильное", mid: "среднее", trash: "слабое", unknown: "спрос не знаю" };
+function saleOf(table, seen, unknown, wanted, young) {
+  const share = (m) => { const t = m.of === 1 && table.mods[m.key]?.tiers[0][1], [a, b] = t ? [Math.min(...t.map(Math.abs)), Math.max(...t.map(Math.abs))] : [0, 0]; if (t && a === b) return null; return b > a ? Math.min(1, Math.max(0, (Math.abs(m.value) - a) / (b - a))) : young ? m.young : m.q; };
+  const list = seen.map((m) => {
+    if (m.q == null || (m.of > 1 && m.q >= STRONG && !wanted(m))) return { text: m.text, ref: m.ref, grade: "unknown", mark: MARKS.unknown, step: "" };
+    if (wanted(m) < 2) return { text: m.text, ref: m.ref, grade: "", mark: "", step: "" };
+    const q = share(m);
+    if (q == null) return { text: m.text, ref: m.ref, grade: "mid", mark: "нужное", step: "" }; // число у всех одно, сравнивать не с чем
+    const grade = q >= STRONG ? "top" : q >= FAIR ? "mid" : "trash";
+    return { text: m.text, ref: m.ref, grade, mark: MARKS[grade], step: young ? "для своего уровня" : m.of > 1 ? (m.rank === 1 ? "лучшая ступень" : `${m.rank}-я ступень из ${m.of}`) : "" };
+  });
+  const order = ["top", "mid", "trash", "unknown", ""];
+  return [...list, ...unknown.map((text) => ({ text, ref: "", grade: "unknown", mark: MARKS.unknown, step: "" }))].sort((a, b) => order.indexOf(a.grade) - order.indexOf(b.grade));
+}
+
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 // Разбор вещи: что в ней сильного и кому это нужно. Возвращает null, если это не снаряжение.
 function worth(item) {
@@ -85,6 +110,11 @@ function worth(item) {
   if (item.rarity === "unique") return out("check", { why: "у уникальной вещи ценность в её особых свойствах, по обычным её не судят", rules: ["VAL-U1"] });
   if (!["normal", "magic", "rare"].includes(item.rarity)) return null;
   if (!base) return out("check", { why: "не узнал основу этой вещи", rules: ["VAL-00"] });
+  if (base.table.slot === "jewel" && item.rarity !== "normal") {
+    const j = jewelWorth(item), all = new Map(item.mods.map((m) => [m.ref, m.value])), main = new Set(j.main);
+    const sale = saleOf(base.table, item.mods.map((m) => ({ ...m, ...(rankOf(base.table, m, all) || { of: 1, q: 0.5, key: "" }) })), item.unknown, (m) => (main.has(m.text) ? 3 : 1));
+    return out(j.level, { craft: "", strange: 0, brief: true, ...j, sale });
+  }
   const { table } = base, slot = table.slot, lvl = item.props.ilvl || 0, rules = [];
   const mods = ownMods(item, base), refs = new Map(mods.map((m) => [m.ref, m.value]));
   const seen = whole(mods.map((m) => ({ ...m, ...(rankOf(table, m, refs, lvl) || { q: null }) })), table, slot);
@@ -121,7 +151,7 @@ function worth(item) {
   const alone = DEMAND.alone.filter((x) => x.slots.includes(slot) && (x.ref ? Math.max(0, ...seen.filter((m) => m.ref === x.ref).map((m) => m.value)) >= x.from : (item.props[x.prop] || 0) >= x.from));
 
   // --- Можно ли ещё улучшить ---
-  const limit = item.rarity === "rare" ? (slot === "jewel" ? 2 : 3) : item.rarity === "magic" ? 1 : 0;
+  const limit = item.rarity === "rare" ? 3 : item.rarity === "magic" ? 1 : 0;
   // Обычное копирование о префиксах молчит. Свойств не больше, чем строк, поэтому мест свободно как минимум столько.
   const sides = item.affixes || null, used = sides ? sides.prefix + sides.suffix : mods.length + item.unknown.length;
   const open = !item.corrupted ? Math.max(0, 2 * limit - used) : 0, full = lvl >= (CASTER.includes(slot) ? TOP_CASTER : TOP_LEVEL);
@@ -130,13 +160,13 @@ function worth(item) {
   if (full && !item.corrupted) bits.push(`уровень предмета ${lvl}: доступны лучшие ступени`);
   const aim = best?.own ? best.id : evens[0]?.id, lacks = open && sides && aim ? missing(table, DEMAND.archetypes.find((a) => a.id === aim), refs, { prefix: limit - sides.prefix, suffix: limit - sides.suffix }, lvl) : [];
   const craft = bits.length ? `${cap(bits.join(", "))}${lacks.length ? `. Больше всего сюда просится: ${lacks.join(" или ")}. Выпадет ли это, дело случая` : ""}` : "";
-  const holes = (item.sockets || 0) > (HOLES[slot] || 1) && slot !== "jewel", quality = (item.props.quality || 0) > 20;
+  const holes = (item.sockets || 0) > (HOLES[slot] || 1), quality = (item.props.quality || 0) > 20;
   const extra = [holes && `гнёзд больше обычного: ${item.sockets}`, quality && `качество выше обычного: ${item.props.quality}%`].filter(Boolean);
 
   // --- Вывод ---
   const names = (list) => [...new Set(list)].slice(0, 3);
   const builds = names(fits.filter((f) => f.own && f.sum >= best.sum * 0.8 && (f.key || f.strong >= 2)).map((f) => f.name));
-  const rest = { good, builds, craft, strong: top, strange: strange.length };
+  const rest = { sale: saleOf(table, seen, item.unknown, wanted), good, builds, craft, strong: top, strange: strange.length };
   const say = (level, why, ids) => out(level, { ...rest, why, rules: [...ids, ...rules] });
   if (alone.length) return say("dear", alone[0].why, alone.map((x) => x.id));
   if (top >= 3 && (best.key || top >= 4)) return say("dear", `${top} сильных свойства для одного билда`.replace(/^([5-9]) сильных свойства/, "$1 сильных свойств"), ["VAL-R1"]);
@@ -145,26 +175,29 @@ function worth(item) {
     const key = good.find((g) => g.rank <= 2 && seen.find((m) => m.ref === g.ref && wanted(m) >= 3));
     if (item.rarity === "magic" && key && open !== 0) return say("base", "сильное свойство и место под второе", ["VAL-B2"]);
     if (extra.length) return say("base", extra.join(", "), ["VAL-B3"]);
-    if (full && base.level >= DEMAND.topBase) return say("base", `хорошая основа с уровнем предмета ${lvl}, на ней можно получить лучшие ступени`, ["VAL-B1"]);
+    // Белую судим мягче: волшебную с чужими свойствами под крафт уже не возьмут.
+    const main = item.rarity === "normal" && mainOf(table), fine = base.level >= DEMAND.topBase || (item.rarity === "normal" && JEWELRY.includes(slot));
+    if (!full && main && lvl >= main.level && fine) return say("base", `уровень предмета ${lvl}: на ней уже открыт${/^лучшая/.test(main.name) ? "а" : ""} ${main.name}, такие берут под крафт`, ["VAL-B1"]);
+    if (full && fine) return say("base", `хорошая основа с уровнем предмета ${lvl}, на ней можно получить лучшие ступени`, ["VAL-B1"]);
   }
   // Свойство понято, но обычным путём на такой основе не выпадает: сущность, осквернение, кузница. Это бывает и мелочь, и редкость.
   if (strange.length) return say("check", item.unknown.length ? "одно из свойств мне незнакомо, по остальным судить рано" : "есть свойство, которого на такой основе обычно не бывает", [item.unknown.length ? "VAL-00" : "VAL-S1"]);
   if (evens.length && !(top >= 2 && best)) return say("hope", together(evens[0], seen, item, slot), ["VAL-R6"]);
   // Свойства для союзников и прочее, о чём наши правила молчат: сильное назвать ненужным нельзя, можно только не знать.
-  // У свойств самоцвета ступень одна, поэтому «лучшей» выглядит любая: по ней о редкости судить нельзя.
-  const quiet = seen.filter((m) => m.q >= STRONG && !wanted(m) && !(slot === "jewel" && m.of === 1));
+  const quiet = seen.filter((m) => m.q >= STRONG && !wanted(m));
   if (top < 2 && (quiet.length >= 3 || (slot === "sceptre" && quiet.length >= 2))) return say("check", "есть сильные свойства, спрос на которые я не изучил", ["VAL-S2"]);
-  if (slot === "jewel") return top >= 2 ? say("hope", "несколько свойств для одного билда", ["VAL-J1"]) : say("plain", "особых сочетаний не вижу. Спрос на самоцветы изучен слабо", ["VAL-J2"]);
   if (top >= 2 && best) return say("hope", open ? "два сильных свойства, и есть место ещё" : "два сильных свойства для одного билда", ["VAL-R2"]);
   if (best?.key && open) return say("hope", "одно очень нужное свойство, и есть место ещё", ["VAL-R3"]);
   if (extra.length) return say("base", extra.join(", "), ["VAL-B3"]);
   // Для прокачки хватает того, что вещь сильна на своём уровне. Покупают её чаще в начале лиги, поэтому это слабее всех прежних выводов.
   if (item.rarity === "rare" && lvl >= EARLY_FROM && lvl <= EARLY_TO) {
     const young = DEMAND.archetypes.filter((a) => !a.slots || a.slots.includes(slot)).map((a) => ({ name: a.name, mine: seen.filter((m) => a.wants[m.ref] >= 2 && m.young >= STRONG) })).sort((x, y) => y.mine.length - x.mine.length)[0];
-    if (young?.mine.length >= EARLY_OF) return out("early", { ...rest, good: young.mine.map((m) => ({ text: m.text, ref: m.ref, mark: "почти предел для этого уровня", rank: m.rank })), builds: [young.name], why: `почти предел для вещи ${lvl} уровня: нужных свойств ${young.mine.length}. Такие берут на прокачку, чаще в начале лиги`, rules: ["VAL-L1"] });
+    if (young?.mine.length >= EARLY_OF) return out("early", { ...rest, sale: saleOf(table, seen, item.unknown, wanted, true), good: young.mine.map((m) => ({ text: m.text, ref: m.ref, mark: "почти предел для этого уровня", rank: m.rank })), builds: [young.name], why: `почти предел для вещи ${lvl} уровня: нужных свойств ${young.mine.length}. Такие берут на прокачку, чаще в начале лиги`, rules: ["VAL-L1"] });
   }
+  const best1 = good.filter((g) => g.rank === 1 && g.mark);
+  const peak = best1.length >= 2 || best1.some((g) => wanted(g) >= 3);
   const some = seen.filter((m) => m.q >= FAIR && wanted(m) >= 2).reduce((n, m) => n + (m.lines || 1), 0);
-  if (good.length || some >= 2) return say("plain", good.length ? "сильное свойство одно, остальное слабое" : "свойства нужные, но средние", ["VAL-R4"]);
+  if (good.length || some >= 2) return { ...say("plain", good.length > 1 ? "сильные свойства есть, но для разных билдов" : good.length ? "сильное свойство одно, остальное слабое" : "свойства нужные, но средние", ["VAL-R4"]), peak };
   return say("low", item.rarity === "normal" ? "обычная основа без особенностей" : "нужных другим сильных свойств нет", ["VAL-R5"]);
 }
 // Физический урон на оружии бывает двумя строками, чистой и двойной, а бьёт их сумма: судим её как одну строку.

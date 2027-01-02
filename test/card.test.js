@@ -51,7 +51,7 @@ test("цена продавца", () => {
   const market = { rates: () => ({ exalted: 333, chaos: 18 }), uniqueOf: () => ({ div: 0.0149, low: 0.0149, high: 0.0149, listed: 8711, at: Date.now(), source: "list" }) };
   const m = appraise(parseItem(body(CORE)), market, Date.now(), { amount: 4, currency: "chaos" }, 74);
   assert.equal(m.ask.text, "просят 4 сферы хаоса, это 74 экзальта");
-  assert.equal(m.chaos, "меньше 1 хаоса");
+  assert.equal(m.price.about, "около 5 экзальтов");
 });
 test("ответ всегда «бери» или «не бери»", () => {
   const e = (life, damage = 0) => ({ exact: { life, damage } }), say = (label, c, more = {}) => box.decide({ slot: "body_armour", sure: { level: "high" }, advice: { label, why: "причина" }, ...more }, c).label;
@@ -59,6 +59,8 @@ test("ответ всегда «бери» или «не бери»", () => {
   assert.equal(say("Надень", e(10), { owned: true }), "Надень");
   assert.equal(say("Хуже надетой", e(-10)), "Не бери");
   assert.equal(say("Хуже надетой", e(-10), { market: { keep: true } }), "Тебе не нужна");
+  assert.equal(say("Хуже надетой", e(-10), { market: { keep: true, sale: { sell: true, label: "На продажу, около 2 дивайнов", why: "", tone: "top" } } }), "На продажу, около 2 дивайнов");
+  assert.equal(say("Хуже надетой", e(-10), { owned: true, market: { keep: true, sale: { sell: true } } }), "Оставь свою");
   assert.equal(say("Спорная замена", e(-7)), "Не бери");
   assert.equal(say("Спорная замена", e(-5, 30)), "Бери");
   assert.equal(say("Вероятно лучше", e(10), { sure: { level: "medium" } }), "Скорее бери");

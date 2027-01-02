@@ -9,32 +9,36 @@
 </head>
 <body>
 <header>
-<img src="cat.svg" alt="" width="76" height="76">
+<img src="cat.svg" alt="" width="44" height="44">
 <div><h1 id="name"></h1><p id="from"></p></div>
-<div id="stages" role="group" aria-label="Этап билда"></div>
+<div id="stages" role="group" aria-label="Для какого этапа считать"></div>
+<button class="btn" id="refresh" type="button"></button>
 </header>
-<div id="guide"><label>Смотрю на вещи для <select id="target"></select></label><div id="facts"></div></div>
-<div id="trust"></div>
-<nav id="tabs" role="tablist"></nav>
+<nav id="tabs" role="tablist" aria-label="Разделы"></nav>
+<nav id="pages" role="tablist" aria-label="Страницы раздела" hidden></nav>
 
+<main id="page-home"></main>
+<main id="page-pick"></main>
 <main id="page-hero" class="two">
-<div>
-<div id="doll" class="framed"></div>
-<div id="orbs"></div>
-<p id="nums"></p>
-</div>
+<div><div id="doll" class="framed"></div></div>
 <div id="item" class="plate"></div>
+</main>
+<main id="page-end">
+<section id="blows" class="plate"></section>
+<section id="death" class="plate"></section>
+<section id="maps" class="plate"></section>
 </main>
 
 <main id="page-plan"></main>
 <main id="page-sets"></main>
+<main id="page-compare"></main>
 <main id="page-runes"></main>
 <main id="page-market"></main>
 <main id="page-history"></main>
 <main id="page-gems"></main>
 <main id="page-tree"></main>
 <main id="page-rewards"></main>
-<main id="page-sync"></main>
+<main id="page-sync"><p id="freshness"></p><div id="trust"></div><div id="syncbody"></div></main>
 <main id="page-builds" class="builds">
 <div class="stack">
 <section class="plate">
@@ -52,7 +56,8 @@
 <p>Тот же персонаж, но другие условия: например, один набор для боссов, другой для фарма.</p>
 </section>
 </div>
-<section class="plate"><h2>Для чего смотреть вещи</h2><div id="targets"></div></section>
+<section class="plate"><h2>Для чего смотреть вещи</h2>
+<div id="guide"><label>Смотрю на вещи для <select id="target"></select></label><div id="facts"></div></div><div id="targets"></div></section>
 </main>
 
 <main id="page-settings">
@@ -60,7 +65,7 @@
 <h2>Покажи, что на тебе надето</h2>
 <ol>
 <li>В игре наведи курсор на свою надетую вещь.</li>
-<li>Нажми <kbd class="key-wear"></kbd>, и вещь появится на вкладке «Персонаж».</li>
+<li>Нажми <kbd class="key-wear"></kbd>, и вещь появится в разделе «Экипировка».</li>
 <li>Повтори для остальных и впиши свои цифры внизу.</li>
 </ol>
 <details><summary>Или загрузить всё сразу из Path of Building</summary>
@@ -84,18 +89,28 @@
 <section class="plate">
 <h2 id="forWhom"></h2>
 <label>Чем наносишь урон<select id="skill"></select></label>
-<label>Что важнее при размене<select id="focus"></select></label>
 <label>Прибавка, ради которой стоит менять вещь <output id="minOut"></output><input id="min" type="range" min="1" max="10" step="1"></label>
 <label>Не советовать, если живучесть упадёт на <output id="riskOut"></output><input id="risk" type="range" min="3" max="50" step="1"></label>
 <fieldset id="keep"><legend>Не хочу терять</legend></fieldset>
 <p>Если вещь отнимает отмеченное, вместо «Надень» будет «Спорная замена».</p>
 </section>
 <section class="plate">
+<h2>Это окно</h2>
+<label>Масштаб <output id="zoomOut"></output><input id="zoom" type="range" min="80" max="150" step="5"></label>
+</section>
+<section class="plate">
 <h2>Клавиши</h2>
 <div class="row"><label>Оценить вещь<select id="hotkey"></select></label>
 <label>Она на мне<select id="wearKey"></select></label>
 <label>Есть у меня<select id="haveKey"></select></label>
-<label>Короче, подробнее<select id="viewKey"></select></label></div>
+<label>Короче, подробнее<select id="viewKey"></select></label>
+<label>Цены всего списка<select id="listKey"></select></label></div>
+<p><b class="key-list"></b> нужна у Реликта в экспедиции: открой список наград и нажми один раз, рядом с каждой появится цена. На слухах об островах скажет, что это за остров. Пример есть на Главной.</p>
+<p>Одну вещь или иконку в тайнике оценивает <b class="key-item"></b>: наведи на неё и нажми.</p>
+<p>Прокрутил список, нажми ещё раз. Экран читается один раз на нажатие, снимок никуда не отправляется и не сохраняется.</p>
+<details><summary>Пишет, что в Windows нет чтения русского текста</summary>
+<p>Правой кнопкой по «Пуску» открой «Терминал (администратор)», вставь строку и нажми Enter. Потом нажми клавишу в игре ещё раз.</p>
+<p><code style="user-select:all;overflow-wrap:anywhere">Add-WindowsCapability -Online -Name "Language.OCR~~~ru-RU~0.0.1.0"</code></p></details>
 </section>
 <section class="plate" id="byHand">
 <h2>Цифры персонажа</h2>
@@ -113,6 +128,6 @@
 <div id="state" role="status"></div>
 <footer>Урон считает Path of Building, а если его нет, работает быстрая оценка по статам. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
 <script src="icons.js"></script><script src="ui.js"></script><script src="card.js"></script><script src="chart.js"></script>
-<script src="keep.js"></script><script src="settings.js"></script>
+<script src="keep.js"></script><script src="home.js"></script><script src="settings.js"></script>
 </body>
 </html>

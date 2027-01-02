@@ -7,18 +7,19 @@ const ROWS = 3; // столько плюсов и минусов видно бе
 function head(r) {
   const of = r.meters ? (r.slot === "charm" ? null : "Основа") : r.slot === "jewel" ? null : "Статы", known = of && r.grade !== "unknown" && !r.loot;
   const rank = known && (r.full || !r.compare?.exact) ? el("span", `rank ${r.grade}`, null, pips(r.grade), `${of} ${(r.meters ? BASE_WORD : talk.many)[r.grade]}`) : null;
-  const on = r.mine || (r.worn && r.worn !== "back") ? el("span", "on", r.slot === "jewel" ? "Вставлен" : "Надето") : null;
+  const on = r.mine || r.worn ? el("span", "on", r.slot === "jewel" ? "Вставлен" : "Надето") : null;
   const own = r.have ? el("span", "own", r.have) : null;
   // Насколько верить совету. Почему не полностью, сказано внизу карточки.
   const trust = !r.full || !r.sure || r.waiting || r.worn || r.loot ? null : el("span", `trust ${SURE[r.sure.level][1]}`, SURE[r.sure.level][0]);
   const g = r.guide, context = g && !r.loot && r.full ? el("div", "context", null, icon("arrow"), [g.skill, g.author || g.title, g.stage].filter(Boolean).join(" · ")) : null;
-  return el("div", "name", null, context, el("b", r.rarity || "", r.name), r.base && r.base !== r.name ? el("span", "", r.base) : null, rank || on || own || trust ? el("div", "tags", null, rank, on, own, trust) : null);
+  const other = r.foreign ? el("span", "other", "Не для твоего билда") : null;
+  return el("div", "name", null, context, el("b", r.rarity || "", r.name), r.base && r.base !== r.name ? el("span", "", r.base) : null, rank || on || own || trust || other ? el("div", "tags", null, other, rank, on, own, trust) : null);
 }
 // Совет для карточки. Проценты урона и живучести стоят ниже крупно, поэтому под советом пишем, вместо чего надевать.
 const NUMBERS = /^(урон [+−]\d+%(, )?)?(живучесть [+−]\d+%)?$/;
 // Ответ крупно: брать или нет. Слова расчёта («Спорная замена», «Вероятно хуже») остаются спискам окна, человеку у прилавка нужно решение.
 const YES = new Set(["Надень", "Надень с оговоркой", "Вероятно лучше", "Предварительно интересно", "Вставь", "Вероятно поможет"]);
-const NO = new Set(["Норм", "Не нужна", "Не нужен", "Не надевай", "Не вставляй", "Хуже надетой", "Вероятно хуже", "Похоже, хуже", "Рискованно"]);
+const NO = new Set(["Норм", "Не нужна", "Не нужен", "Скорее не нужен", "Не надевай", "Не вставляй", "Хуже надетой", "Вероятно хуже", "Похоже, хуже", "Рискованно"]);
 const LATER = new Set(["Придержи", "На потом"]);
 function decide(r, c) {
   const { label, why, early } = r.advice, e = c?.exact, m = r.market, put = r.slot === "jewel" ? "Вставь" : "Надень";
@@ -39,13 +40,14 @@ function decide(r, c) {
   // Вещь с ядрами душ пустой не судим: говорим и то, какой она станет и во что это обойдётся.
   const f = r.runes, cored = f?.cores && f.runes.length && Math.round(f.e.life) > Math.round(e?.life || 0);
   if (cored) return { label: r.owned ? "Оставь свою" : "Не бери", why: `Пустая: живучесть ${percent(e.life)}. С ядрами душ${f.cost != null ? ` за ${shortNumber(f.cost)} экз.` : ""}: ${percent(f.e.life)}`, tone: "trash", early };
-  return { label: r.owned ? "Оставь свою" : m?.keep ? "Тебе не нужна" : word("Не бери"), why: reason, tone: "trash", early };
+  // Себе не нужна, а продать можно: крупно пишем это, причину «почему не себе» рядом.
+  if (!r.owned && m?.sale?.sell) return { label: m.sale.label, why: `Себе ${r.slot === "jewel" ? "не нужен" : "не нужна"}. ${m.sale.why}`, tone: m.sale.tone, early, sale: true };
+  return { label: r.owned ? "Оставь свою" : m?.keep ? (r.slot === "jewel" ? "Тебе не нужен" : "Тебе не нужна") : word("Не бери"), why: reason, tone: "trash", early };
 }
 const PER_PERCENT = 10; // экзальтов за один процент прибавки
 const shortNumber = (n) => String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).replace(".", ",");
 const stack = (list) => list.map((x) => (x.n > 1 ? `${x.n} × «${x.name}»` : `«${x.name}»`)).join(", ");
 function answer(r, c) {
-  if (r.worn === "back") return { label: "Вернул", tone: "good", why: `На тебе снова «${r.instead}»` };
   if (r.worn && r.slip) return { label: "Проверь", tone: "mid", why: `Теперь на тебе «${r.name}»: ${r.slip.fell.map((x) => `${x.name} ${number(x.from)} → ${number(x.to)}`).join(", ")}` };
   if (r.worn) {
     const what = r.slot === "jewel" ? "он вставлен" : "она на тебе";
@@ -89,6 +91,16 @@ function compareBlock(c, full, why) {
   parts.push(...(full ? changeTables(c) : [shortChanges(c)]), ...(full ? warnings(c) : []));
   const real = parts.filter(Boolean);
   return real.length ? el("div", "block", null, ...real) : null;
+}
+// «Было и стало» после сферы или руны. Коротко три перемены, остальные по F7.
+function forgeBlock(f, full) {
+  if (!f) return null;
+  const line = (tone, mark, ...kids) => el("li", `${tone} turn`, null, el("b", "", mark), el("span", "", null, ...kids)), { gone, came, moved } = f.change;
+  const all = [...gone.map((t) => line("down", "−", t)), ...moved.map((m) => line("even", "", m.text, el("small", "", ` было ${m.from}`))), ...came.map((t) => line("up", "+", t))], shown = full ? all : all.slice(0, 4);
+  const part = (name, n) => el("span", trend(n), null, `${name} `, el("b", "", percent(n)));
+  return el("div", "block forged", null, el("h3", f.tone || "", f.label || (f.waiting ? "Изменилась. Считаю, лучше ли стало…" : "Что изменилось")),
+    f.e && el("div", "sums", null, "К прежнему виду:", part("урон", f.e.damage), part("живучесть", f.e.life), f.e.later && Math.abs(f.e.later.life - f.e.life) >= 1 ? part("после кампании живучесть", f.e.later.life) : null), f.why && el("span", "warn", upper(f.why)),
+    el("ul", "moves", null, ...shown), all.length > shown.length ? el("small", "", `И ещё перемен: ${all.length - shown.length}`) : null);
 }
 // Три самых заметных перемены. Особые свойства, которые пропадут, сверх них, а остальное открывает F7.
 const MATTERS = { "Здоровье": 0.15, "Мана": 0.05, "Дух": 0.5, "Урон по боссу": 1, "Мана при стрельбе": 3, "Шанс уклониться": 1.5, "Огонь": 1.5, "Холод": 1.5, "Молния": 1.5, "Хаос": 1, "Атак в секунду": 300, "Здоровье за убийство": 0.3, "Скорость атаки": 2, "Скорость бега": 3, "Число снарядов": 50, "Пробивание целей": 0.3, "Бонус к уровню камней": 15, "Места под обереги": 20, "Редкость находок": 0.3 };
@@ -136,24 +148,35 @@ function runesBlock(r) {
     f.runes.length ? el("small", "", "Вынуть руну нельзя. Новая на её месте уничтожит старую") : null);
 }
 const RULES = { core: "Сюда входят только ядра душ, руны не вставить", odd: "У гнёзд этой вещи особые правила, вставки для неё я не считаю", rune: "" };
+// Свойства глазами покупателя. Остаток называем числом: за него почти не доплачивают или спрос неизвестен.
+function sellStats(m, full) {
+  const all = m.stats || [], list = all.filter((s) => s.grade), rest = all.length - list.length;
+  return [list.length ? el("ul", "sell", null, el("h3", "", "Свойства для продажи"), ...(full ? list : list.slice(0, 6)).map((s) => el("li", s.grade, null, icon(statIcon(s.ref)), el("span", "", s.text, full && s.step ? el("small", "", s.step) : null), el("b", "", s.mark)))) : null,
+    rest ? el("small", "", `${list.length ? "Ещё свойств" : "Свойств"} без большого спроса: ${rest}`) : null].filter(Boolean);
+}
 // Рынок отдельно от совета «для тебя»: вещь может не подойти тебе и стоить дорого. Коротко это слово, цена, предупреждение и кому нужна, остальное по F7.
-function marketBlock(r, full) {
+function marketBlock(r, full, said) {
   const m = r.market;
   if (!m) return null;
   // Коротко: сколько просят, сколько стоит обычно и не продать ли игрокам.
   if (!full) {
-    const line = (tone, name, text) => el("div", `sum ${tone}`, null, el("span", "", name), el("b", "", text)), usual = m.price && [m.price.text.replace(/^примерно /, "около "), m.chaos].filter(Boolean).join(", ");
+    const line = (tone, name, text) => el("div", `sum ${tone}`, null, el("span", "", name), el("b", "", text)), usual = m.price && (m.price.about || m.price.text.replace(/^примерно /, "около "));
+    // Цена и причина уже стоят крупно выше, здесь остаётся, кому вещь нужна и что в ней ценят.
+    if (r.foreign || said?.sale) {
+      const who = m.builds.length ? el("small", "", null, "Ищут: ", el("b", "", m.builds[0])) : null, warn = m.warn && !r.sold ? el("div", "alarm", null, icon("lock"), el("b", "", m.warn)) : null, stats = sellStats(m, false);
+      return who || warn || stats.length ? el("div", `block market brief ${m.tone}`, null, warn, who, ...stats) : null;
+    }
     return el("div", `block market brief ${m.tone}`, null, m.ask ? el("b", "", upper(m.ask.text)) : null,
-      line("", m.price ? "Обычно" : "Для рынка", usual || m.label), m.warn && !m.ask ? el("div", "alarm", null, icon("lock"), el("b", "", m.warn)) : null);
+      line("", m.price ? "Обычно" : "Для рынка", usual || m.label), m.brief && !m.price && m.why ? el("small", "", upper(m.why)) : null, m.warn && !m.ask ? el("div", "alarm", null, icon("lock"), el("b", "", m.warn)) : null);
   }
   const list = (items) => items.filter(Boolean).map((t) => el("small", "", upper(t)));
   const top = el("div", "sum", null, el("span", "", "Для рынка"), el("b", "", m.label));
   const price = m.price ? el("div", "price", null, el("strong", "", upper(m.price.text)), ...(full ? list([m.price.sub]) : [])) : null;
-  const good = m.good.slice(0, 6).map((g) => el("li", "", null, icon("other"), el("span", "", g.text), g.mark ? el("small", "", g.mark) : null));
+  const good = m.stats?.length ? [] : m.good.slice(0, 6).map((g) => el("li", "", null, icon("other"), el("span", "", g.text), g.mark ? el("small", "", g.mark) : null));
   // Без цены и без предупреждения нужна хоть одна причина, иначе слово повисает в воздухе.
   const show = full || (!m.price && !m.warn);
   return el("div", `block market ${m.tone}`, null, top, price, m.warn ? el("div", "alarm", null, icon("lock"), el("b", "", m.warn)) : null,
-    ...list([show && m.why]), full && good.length ? el("ul", "", null, ...good) : null,
+    ...list([show && m.why]), full && good.length ? el("ul", "", null, ...good) : null, ...(full ? sellStats(m, true) : []),
     (full || m.keep) && m.builds.length ? el("small", "", null, "Ищут: ", el("b", "", m.builds.slice(0, full ? 3 : 1).join(", "))) : null,
     ...list([(full || m.price) && m.note, full && m.craft, full && m.more, full && m.source && `Источник: ${m.source}, лига ${m.league}`]));
 }
@@ -162,7 +185,7 @@ const nextBlock = (x) => el("div", "block hope", null, el("b", "good", "След
 const danger = (stats) => { const bad = stats.filter((s) => ["trash", "mid"].includes(s.grade) || s.label === "Не распознал"); return bad.length ? bad : stats; };
 function keys(r, full) {
   const key = (k, text) => (k ? el("span", "key", null, el("kbd", "", k), text) : null), idle = r.worn || r.error || r.moving;
-  return el("div", "keys", null, key(r.mine || idle || r.loot ? "" : r.wearKey, r.slot === "jewel" ? "он вставлен" : "она на мне"), idle || r.mine || r.loot || r.draft?.inIt || !r.slot || r.meters || r.slot === "jewel" ? null : key(r.haveKey, "в набор"), idle ? null : key(r.viewKey, full ? "короче" : "подробнее"));
+  return el("div", "keys", null, key(r.mine || idle || r.loot || r.sold ? "" : r.wearKey, r.slot === "jewel" ? "он вставлен" : "она на мне"), idle || r.mine || r.loot || r.draft?.inIt || !r.slot || r.meters || r.slot === "jewel" ? null : key(r.haveKey, "в набор"), idle ? null : key(r.viewKey, full ? "короче" : "подробнее"));
 }
 function drawCard(card, r) {
   setTalk(r.plain);
@@ -181,20 +204,25 @@ function drawCard(card, r) {
   const add = (to, ...list) => to.append(...list.filter(Boolean));
   const said = answer(r, c);
   add(a, head(r), verdictBox(r.icon || r.slot, said));
+  if (!r.worn) add(a, forgeBlock(r.forged, full));
   // На надетой вещи рынок мешал бы: его открывает F7.
-  if (r.market && (!r.mine || full)) add(a, marketBlock(r, full));
+  if (r.market && (!r.mine || full)) add(a, marketBlock(r, full, said));
   if (c?.exact) add(a, hero(c.exact, false, c.again && c.exact.damage > 0 ? "Урон по расчёту" : undefined), againBlock(c, full));
   if (r.meters) add(a, meterBlock(r.meters));
+  if (r.ask) add(a, el("div", "block need", null, el("span", "warn", `Она слабее твоей. Если уже на тебе, нажми ${r.wearKey} ещё раз`)));
   if (r.slip) add(a, el("div", "block need", null, el("span", "warn", `Надето по ошибке? Нажми ${r.wearKey}, верну «${r.slip.name}»`)));
   else if (r.worn === "new") add(a, el("div", "block", r.left && r.instead && !r.both ? `Снял «${r.left}»? Нажми ${r.wearKey} и на «${r.instead}»` : "Отменить можно в окне «Мой персонаж»"));
   if (r.need && !r.worn && !r.draft && r.advice?.why !== r.need.toLowerCase()) add(a, el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
   if (c) add(a, compareBlock(c, full, said.why), c.other && full && otherBlock(c.other));
+  if (r.checks?.length) add(a, el("div", "block facts", null, el("b", "", "Перед входом проверь"), ...r.checks.map((t) => el("div", "", `☐ ${t}`))));
   // Руны к новой вещи нужны коротко, только когда они решают: тогда они уже в причине.
   if (!r.worn && (full || r.holes)) add(a, runesBlock(r));
   if (full && !r.worn && RULES[r.rule]) add(a, el("div", "block", RULES[r.rule]));
   // У валюты и карт пояснение предупреждает: сфера дорогая, свойство случайное, монстры сильнее тебя. Его не прячем.
   if (r.facts?.length && (full || r.loot)) add(a, factList(r));
   if (r.strip) add(b, statStrip(r.stats));
+  // Подсказку читают на бегу: одно свойство, одна строка. Что делать перед входом, сказано отдельно, поэтому «Учти» ждёт F7.
+  else if (r.lined && !full) add(b, ...statLines(r.checks?.length ? danger(r.stats).filter((s) => s.grade !== "mid") : r.wide ? danger(r.stats) : r.stats));
   else if ((full && !r.meters) || r.loot) add(b, ...statList(r.loot && !full ? danger(r.stats) : r.stats, !r.mine));
   // В коротком виде статы видны там, где сравнивать не с чем: у надетой, у флакона и без точного расчёта.
   else if (!r.worn && !c?.exact) add(b, ...statLines(r.stats));

@@ -38,9 +38,9 @@ test("закрытая дыра в сопротивлениях решает, н
   assert.equal(o.verdict([], p), null);
 });
 test("движок считает набор целиком и вещь в нём", () => {
-  const q = o.measure({ set: { Helmet: 4, Belt: 7 }, extra: -1, places: ["Belt"] }, (a, b) => `${a.n}-${b.n}`), ask = q.next().value.list;
+  const q = o.measure({ set: { Helmet: 4, Belt: 7 }, extra: -1, places: ["Belt"] }, (a, b) => ({ n: `${a.n}-${b.n}`, broken: [] })), ask = q.next().value.list;
   assert.deepEqual(ask.map((x) => x.items), [[], [{ place: "Helmet", id: 4 }, { place: "Belt", id: 7 }], [{ place: "Helmet", id: 4 }, { place: "Belt", id: -1 }]]);
-  assert.deepEqual(q.next([{ n: 0 }, { n: 1 }, { n: 2 }]).value, { sum: "1-0", picks: [{ place: "Belt", e: "2-1", whole: "2-0" }] });
+  assert.deepEqual(q.next([{ n: 0 }, { n: 1 }, { n: 2 }]).value, { sum: { n: "1-0", broken: [] }, picks: [{ place: "Belt", e: { n: "2-1", broken: [] }, whole: { n: "2-0", broken: [] } }] });
 });
 test("купленное кольцо не занимаем, пока есть старое", () => {
   assert.deepEqual(o.add({}, seen[0], ["Ring 1"]), { "Ring 2": 1 });
@@ -54,4 +54,11 @@ test("дыра, ставшая глубже, закрывает «бери» и 
   const v = o.verdict([{ place: "Gloves", e: { damage: 14, life: 0, hit: 14, broken: [], was, now } }], { focus: "even", min: 2 });
   assert.equal(v.yes, false);
   assert.match(v.why, /откроет дыру/);
+});
+test("новый набор говорит, в каком порядке надевать и чего не хватает", () => {
+  const dex = (list) => 100 + list.reduce((n, i) => n + (i.id === 2 ? 30 : 0), 0), asks = (id) => (id === 1 ? [{ key: "dex", need: 130, own: 0 }] : []);
+  const run = (set) => { const g = o.measure({ set, asks, order: true }, (a, b) => ({ damage: a.n - b.n, life: 0, now: { dex: a.dex }, was: { dex: b.dex }, broken: [] })); let s = g.next(); while (!s.done) s = g.next(s.value.list.map((x) => ({ n: x.items.reduce((n, i) => n + (i.id === 1 ? 30 : 1), 0), dex: dex(x.items) }))); return s.value; };
+  assert.deepEqual(run({ "Weapon 1": 1, "Ring 1": 2 }).order.map((x) => x.place), ["Ring 1", "Weapon 1"]);
+  const poor = run({ "Weapon 1": 1, Belt: 3 });
+  assert.deepEqual([poor.order.map((x) => x.place), poor.stuck, poor.sum.broken], [["Belt"], [{ place: "Weapon 1", lack: ["30 ловкости"] }], ["30 ловкости"]]);
 });

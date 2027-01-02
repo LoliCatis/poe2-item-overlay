@@ -205,3 +205,17 @@ test("бюджет и по двенадцать похожих вещей на �
   }
   assert.ok(missed <= 1, `хуже перебора: ${missed} из 24`);
 });
+test("комплект идёт в том порядке, в котором его можно надеть", () => {
+  const bow = thing("bow", { damage: 30, dex: -30 }), ring = thing("ring", { life: 3, dex: 30 });
+  const got = best(solve([bow, ring]), "Баланс");
+  assert.deepEqual(got.items.map((i) => i.id), [ring.id, bow.id]);
+  assert.ok(got.items.every((i) => !i.off.length && !i.lack));
+});
+test("комплект, с которым кончается мана, не предлагаем и без отдельного условия", () => {
+  const list = ranked(thing("bow", { damage: 30 })), run = (left) => {
+    const g = search(candidates(list).list, {}); let s = g.next();
+    while (!s.done) s = g.next(s.value.list.map(() => ({ damage: 30, life: 0, broken: [], was: { ...WAS, mana: { net: -10, seconds: 60 } }, now: { ...WAS, mana: { net: -30, seconds: left } } })));
+    return s.value.list.length;
+  };
+  assert.deepEqual([run(20), run(40)], [0, 1]);
+});

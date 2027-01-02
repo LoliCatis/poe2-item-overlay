@@ -103,7 +103,7 @@ function changeTables(v) {
   const rows = changes(v), group = (title, tone, list, texts = []) => (list.length || texts.length ? el("table", `change ${tone}`, null, el("caption", "", title),
     ...list.map((r) => el("tr", "", null, el("th", "", null, icon(r.icon), r.name), el("td", "", r.from), el("td", "to", r.to), el("td", "by", r.by))),
     ...texts.map((t) => { const td = el("td", "", t); td.colSpan = 4; return el("tr", "text", null, td); })) : null);
-  return [group("Станет лучше", "up", rows.filter((r) => r.good > 0), (v.gained || []).map((s) => `Появится: ${s}`)), group("Станет хуже", "down", rows.filter((r) => r.good < 0), gone(v))];
+  return [group(v.past ? "Стало лучше" : "Станет лучше", "up", rows.filter((r) => r.good > 0), (v.gained || []).map((s) => `Появится: ${s}`)), group(v.past ? "Стало хуже" : "Станет хуже", "down", rows.filter((r) => r.good < 0), gone(v))];
 }
 // В таблице потеря урона по боссу уже есть, а в коротком виде таблицы нет.
 const warnings = (v, brief = false) => [v.weak, ...(v.exact?.warn || []).filter((w) => brief || !/^По боссу/.test(w)), v.falls?.length && `Опасно низко станет: ${v.falls.join(", ")}`].filter(Boolean).map((w) => el("div", "warn", w));
@@ -168,11 +168,12 @@ function pageAnswer(r, exact) {
   if (!r.done && !r.waiting && !exact.on && !exact.busy) return said("Сравнить пока не могу", "unknown", "Нужен Path of Building рядом с программой и импортированный персонаж.");
   if (r.waiting || (!r.done && r.fits && exact.busy)) return { ...said("Примеряю вещи на тебя", "unknown", `Осталось ${r.waiting || r.fits} из ${r.all}.`), waiting: true };
   const rest = [r.fits > r.done && `Не смог примерить: ${r.fits - r.done}.`, r.dear && `Дороже твоего предела: ${r.dear}.`, r.unpriced && `Без понятной цены: ${r.unpriced}.`].filter(Boolean);
+  if (r.none) return said("Пока ничего не бери", "trash", `${r.none}.`, rest);
   if (!best && beyond) return said("Не покупай: лучшее не по бюджету", "mid", `${beyond.name}: ${beyond.cost == null ? "цена непонятна" : `около ${MANY(Math.round(beyond.cost), "экзальта", "экзальтов", "экзальтов")}`}. ${upper(say(beyond.compare.exact))}.`, rest);
   if (!best) return said("Ничего не покупай", "trash", `Твоя лучше всех ${n} с этой страницы.`, rest);
   const late = best.tall ? `Наденешь с ${best.level} уровня.` : "", how = `На странице сайта найди ${best.ask?.seller ? "продавца" : "вещь"} через Ctrl+F и нажми Travel to Hideout.`;
   // Новый набор: судим по целям гайда, а цифры движка ещё со старыми вещами.
-  if (best.set != null) return { ...said(`Купи: ${best.name}`, "good", late), best, price: best.ask ? asked(best.ask) : "цены нет", gains: "Лучшая для нового набора", drops: [], seller: best.ask?.seller || "",
+  if (best.set != null) return { ...said(best.instead ? `Не спеши: ${best.name}` : `Купи: ${best.name}`, best.instead ? "mid" : "good", best.instead ? `На все деньги выгоднее: ${best.instead.join(", ")}.` : late), best, price: best.ask ? asked(best.ask) : "цены нет", gains: best.instead ? "Лучшая на этой странице" : "Лучшая для нового набора", drops: [], seller: best.ask?.seller || "",
     more: [`Сейчас, со старыми вещами: ${say(best.compare.exact)}.${dropsOf(best).length ? ` Потеряешь: ${dropsOf(best).join(", ")}.` : ""}`, `${placeName(best.slot, best.compare.place)}. Лучшая из ${n}.`, how, "Надень, наведи и нажми F5: следующий поиск учтёт её.", ...rest].filter(Boolean) };
   const { ask } = best, part = r.sure && best.advice.label !== "Надень", drops = dropsOf(best); // «с оговоркой»: лучше, но не даром
   return { ...said(`${!r.sure ? "Не спеши" : part ? "Можно купить" : "Купи"}: ${best.name}`, r.sure && !part ? "good" : "mid", late), best, price: ask ? asked(ask) : "цены нет", gains: upper(say(best.compare.exact)), drops, seller: ask?.seller || "",

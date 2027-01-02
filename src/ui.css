@@ -122,6 +122,7 @@ kbd{font:600 16px/1 "Fira Sans",sans-serif;padding:5px 8px;border:1px solid var(
 .moves .text{grid-template-columns:20px minmax(0,1fr)}
 .moves .more{display:block;color:var(--dim);padding-left:30px}
 .moves+.warn{margin-top:8px}
+.moves .turn{grid-template-columns:20px minmax(0,1fr);align-items:baseline}.moves .turn b{text-align:center}.moves .turn small{white-space:nowrap}.forged h3[class],.forged .sums b{color:var(--c)}.forged h3.top{--c:#96d274}.forged .sums{display:flex;flex-wrap:wrap;gap:0 16px;margin-bottom:4px}
 .lines{padding:10px 16px}
 .lines li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:0 10px;align-items:start;padding:3px 0}
 .lines svg{width:20px;height:20px;color:var(--c);margin-top:1px}
@@ -156,3 +157,6 @@ kbd{font:600 16px/1 "Fira Sans",sans-serif;padding:5px 8px;border:1px solid var(
 .market li svg{width:16px;height:16px;margin-top:3px;color:var(--c)}
 /* Ответ о странице торговли поверх браузера */
 .site p{margin:0 0 6px}.site .sum strong{color:var(--gold);font-size:24px;margin-right:8px}.site .warn{color:#e8a05c}
+/* Чужая вещь: что в ней ценят покупатели. «Не для твоего билда» мелко, потому что главное решение ниже. */
+.tags>.other{color:var(--dim);font-weight:400}
+.market .sell{margin-top:6px}.market .sell h3{margin:0 0 2px}.market .sell li{grid-template-columns:20px minmax(0,1fr) auto;gap:0 10px;padding:2px 0}.market .sell li svg{width:20px;height:20px;margin-top:1px}.market .sell li b{color:var(--c)}

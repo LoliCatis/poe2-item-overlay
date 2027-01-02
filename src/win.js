@@ -9,6 +9,8 @@ const GetClipboardSequenceNumber = user32.func("uint32_t __stdcall GetClipboardS
 const IsClipboardFormatAvailable = user32.func("int __stdcall IsClipboardFormatAvailable(uint32_t format)");
 const keybd_event = user32.func("void __stdcall keybd_event(uint8_t vk, uint8_t scan, uint32_t flags, uintptr_t extra)");
 
+const GetAsyncKeyState = user32.func("int16_t __stdcall GetAsyncKeyState(int vk)");
+
 const CTRL = [0x11, 0x1d], C = [0x43, 0x2e], UP = 2;
 
 function activeTitle() {
@@ -29,4 +31,4 @@ function pressCopy() {
 }
 
 const UNICODE_TEXT = 13;
-module.exports = { activeTitle, pressCopy, clipboardHasText: () => IsClipboardFormatAvailable(UNICODE_TEXT) !== 0, clipboardStamp: () => GetClipboardSequenceNumber() };
+module.exports = { activeTitle, pressCopy, pressed: (vk) => GetAsyncKeyState(vk) < 0, clipboardHasText: () => IsClipboardFormatAvailable(UNICODE_TEXT) !== 0, clipboardStamp: () => GetClipboardSequenceNumber() };

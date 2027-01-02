@@ -11,6 +11,8 @@ const LOCAL_EV = ["#% increased Evasion Rating", "#% increased Armour and Evasio
 const LOCAL_AR = ["#% increased Armour", "#% increased Armour and Evasion", "#% increased Armour and Energy Shield", "#% increased Armour, Evasion and Energy Shield"];
 const all = (list, w) => Object.fromEntries(list.map((r) => [r, w]));
 const MARTIAL = ["sword1", "sword2", "axe1", "axe2", "mace1", "mace2", "spear", "dagger", "claw", "quarterstaff", "flail", "bow", "crossbow", "talisman"];
+// SRC-12: https://www.poe-vault.com/poe2/warrior/titan/stampede-build-guide, SRC-13: https://rankedboost.com/path-of-exile-2/armour/ (1.0.1). Прочитаны 2027-01-02.
+const AR_ELE = "#% of Armour also applies to Elemental Damage";
 const GEAR = ["body_armour", "helmet", "gloves", "boots", "shield", "focus", "ring", "amulet", "belt", "quiver", "jewel"];
 const attack = { "#% increased Attack Speed": 2, "#% increased Critical Hit Chance": 2, "#% to Critical Damage Bonus": 2, "#% increased Critical Damage Bonus": 2, "#% increased Attack Damage": 2 };
 const spell = { [L("Spell")]: 3, "#% more Spell Damage": 3, "#% increased Spell Damage": 2, "#% increased Cast Speed": 2, [MANA]: 1, "#% increased Mana Regeneration Rate": 1 };
@@ -34,7 +36,9 @@ const archetypes = [
   { id: "trap", name: "ловушки", slots: ["amulet", "jewel"], src: "SRC-10 SRC-11", wants: { [L("Trap")]: 3, "#% increased Trap Damage": 2, "#% increased Cooldown Recovery Rate for throwing Traps": 2, "#% increased Critical Hit Chance": 1 } },
   { id: "es", name: "билды на энергощите", slots: [...GEAR], src: "SRC-09", wants: { [ES]: 3, ...all(LOCAL_ES, 3), "#% increased maximum Energy Shield": 3, "#% increased Energy Shield Recharge Rate": 2, "#% faster start of Energy Shield Recharge": 2, "# to Intelligence": 1 } },
   { id: "evasion", name: "билды на уклонении", slots: ["body_armour", "helmet", "gloves", "boots", "shield", "amulet", "ring"], src: "HYP-01", wants: { ...all(LOCAL_EV, 2), "# to Evasion Rating": 2, "Gain Deflection Rating equal to #% of Evasion Rating": 2 } },
-  { id: "armour", name: "билды на броне", slots: ["body_armour", "helmet", "gloves", "boots", "shield", "belt", "amulet"], src: "HYP-01", wants: { ...all(LOCAL_AR, 2), "# to Armour": 2, "#% of Armour also applies to Elemental Damage": 2, "#% additional Physical Damage Reduction": 2 } },
+  // Броня против стихий: в гайде Stampede Titan это первый суффикс на шлеме, нагруднике и сапогах и второй на перчатках, цель там «upwards of 250%» (SRC-12).
+  // Без такой строки броня стихийный удар не режет совсем (SRC-13). Цен в источниках нет, поэтому порог общий: две верхние ступени.
+  { id: "armour", name: "билды на броне", slots: ["body_armour", "helmet", "gloves", "boots", "shield", "belt", "amulet"], src: "HYP-01 SRC-12 SRC-13", wants: { ...all(LOCAL_AR, 2), "# to Armour": 2, [AR_ELE]: 3, "#% additional Physical Damage Reduction": 2 } },
   { id: "mana", name: "билды на мане", slots: GEAR, src: "HYP-02", wants: { [MANA]: 2, "#% increased maximum Mana": 3, "#% increased Mana Regeneration Rate": 2, "#% of Damage taken Recouped as Mana": 2, "#% of Damage is taken from Mana before Life": 3 } },
   { id: "attributes", name: "сбор характеристик", slots: ["ring", "amulet"], src: "SRC-10", wants: { "# to all Attributes": 3, "# to Strength": 2, "# to Dexterity": 2, "# to Intelligence": 2 } },
   { id: "rarity", name: "фарм добычи", slots: ["helmet", "gloves", "boots", "ring", "amulet"], src: "SRC-09", wants: { "#% increased Rarity of Items found in Map": 3 } },
@@ -52,6 +56,7 @@ const combos = [
   { id: "SYN-08", slots: ["helmet", "body_armour", "gloves", "boots"], need: [[...LOCAL_ES], [ES, ...RESISTS]], why: "много энергощита и ещё одно сильное свойство", src: "SRC-09" },
   { id: "SYN-09", slots: ["sceptre"], need: [["#% increased Spirit", L("Minion")], ["Allies in your Presence deal #% increased Damage", L("Minion"), "Minions have #% increased maximum Life", "Allies in your Presence have #% increased Attack Speed"]], why: "дух или уровень приспешников вместе с их уроном", src: "HYP-03" },
   { id: "SYN-10", slots: ["helmet", "gloves", "boots", "ring", "amulet"], need: [["#% increased Rarity of Items found in Map"], [LIFE, ES, ...RESISTS, RUN]], why: "редкость находок вместе с защитой", src: "SRC-09" },
+  { id: "SYN-11", slots: ["body_armour", "helmet", "gloves", "boots", "shield"], need: [[AR_ELE], [LIFE, "# to Armour", ...LOCAL_AR, ...RESISTS, RUN]], why: "броня против стихий и ещё одно сильное свойство", src: "SRC-12 SRC-13" },
 ].filter((c) => c.need.every((g) => g.length));
 // SYN-09: одно и то же свойство не может быть парой самому себе.
 combos.find((c) => c.id === "SYN-09").need = [["#% increased Spirit"], combos.find((c) => c.id === "SYN-09").need[1]];

@@ -6,6 +6,7 @@ const { options, potential } = require("./potential");
 const { judge } = require("./judge");
 const { plural } = require("./words");
 const { knows } = require("./market");
+const { judgeMap, plainNumbers, NAME } = require("./waystone");
 
 const BY_NAME = new Map();
 for (const [en, [ru, kind, text, runes]] of Object.entries(DATA.things)) for (const n of [en, ru]) if (!BY_NAME.has(n.toLowerCase())) BY_NAME.set(n.toLowerCase(), { en, ru, kind, text, runes });
@@ -13,9 +14,8 @@ const RU_GEM = Object.fromEntries(Object.entries(GEMS).map(([en, ru]) => [ru.toL
 const GEM_CLASS = /^(Skill Gems|Support Gems|Meta Gems|Камни умений|Камни поддержки|Мета-камни)/i;
 const MAP = /^(Waystones|Путевые камни)$/i, MAP_NAME = /(?:Waystone \(Tier |Путевой камень \(Ур\. )(\d+)\)/i;
 
+const upper = (t) => t[0].toUpperCase() + t.slice(1);
 const lines = (text) => text.replace(/\u200b/g, "").trim().split(/\r?\n/).map((l) => l.trim());
-const plainNumbers = (l) => l.replace(/\s*\((implicit|augmented|enchant|усилено)\)/gi, "").replace(/(\d)\(-?[\d.,]+-+[\d.,]+\)/g, "$1").replace(/\s+/g, " ").trim();
-const norm = (l) => plainNumbers(l).replace(/\d+(?:[.,]\d+)?/g, "#").replace(/[+−-]#/g, "#").toLowerCase();
 
 // Сколько штук в стопке: «Размер стопки: 5/20».
 const stackOf = (text) => parseInt(((text.match(/^(?:Stack Size|Размер стопки): ([\d\s\u00a0.,]+)\//m) || [])[1] || "1").replace(/\D/g, ""), 10) || 1;
@@ -33,59 +33,6 @@ function readLoot(text) {
   // У неогранённого камня уровень бывает отдельной строкой, а цена у каждого уровня своя.
   const level = (text.match(/^(?:Level|Уровень): (\d+)/m) || [])[1], exact = other && level && [`${other} (Level ${level})`, `${other} (уровень ${level})`].find(knows);
   return other ? { kind: "other", name: exact || other, en: exact || other, text: "", stack: stackOf(text) } : null;
-}
-
-// --- Путевой камень ---
-const NAME = { fire: "огонь", cold: "холод", lightning: "молния" };
-const low = (r) => Object.keys(NAME).sort((a, b) => r[a] - r[b])[0];
-const against = (key, name) => (r) => (r[key] >= 75 ? ["good", `${name} у тебя ${r[key]}%, сопротивление на пределе`] : [r[key] < 50 ? "trash" : "mid", `${name} у тебя всего ${r[key]}%`]);
-const weakest = (what) => (r) => [r[low(r)] < 75 ? "trash" : "mid", `${what}, а ${NAME[low(r)]} у тебя ${r[low(r)]}%`];
-const say = (grade, text) => () => [grade, text];
-// trash: опасно, mid: учти, good: не страшно. Числа персонажа берём, где они есть, остальное правила самой игры.
-const RULES = {
-  MonsterDamageAsFire: against("fire", "огонь"), MonsterDamageAsCold: against("cold", "холод"), MonsterDamageAsLightning: against("lightning", "молния"),
-  MonsterDamageAsChaos: (r) => [r.chaos >= 60 ? "good" : r.chaos < 30 ? "trash" : "mid", `хаос у тебя ${r.chaos}%`],
-  MonstersElementalPenetration: weakest("сопротивления станут слабее"), PlayerMaximumResists: weakest("предел сопротивлений упадёт"), PlayerElementalWeakness: weakest("проклятие снизит сопротивления"),
-  MonsterDamageIncrease: say("mid", "бьют больнее любым уроном"), MonsterSpeedIncrease: say("mid", "от быстрых труднее уйти"), MonsterCritIncrease: say("mid", "бывают внезапные сильные удары"),
-  PlayerRecoveryRate: say("mid", "здоровье восстанавливается медленнее"), PlayerFlaskChargeGain: say("mid", "флаконы копятся медленнее"),
-  PlayerCooldownRecovery: say("mid", "умения с перезарядкой готовы реже"), PlayerTemporalChains: say("mid", "ты действуешь медленнее"), PlayerEnfeeble: say("mid", "ты наносишь меньше урона"),
-  MonsterBleeding: say("mid", "поможет оберег от кровотечения"), MonsterPoisoning: say("mid", "поможет оберег от отравления"), MonsterElementAilmentChance: say("mid", "чаще лёд, шок и поджог"),
-  MonsterStunBuildup: say("mid", "чаще оглушают"), SpreadBurningGround: say("mid", "не стой на горящей земле"), SpreadChilledGround: say("mid", "на льду ты медленнее"), SpreadShockedGround: say("mid", "на ней ты получаешь больше урона"),
-  MonsterLifeIncrease: say("good", "дольше убивать"), MonsterElementalResistances: say("good", "дольше убивать стихиями"), MonsterArmoured: say("good", "защищает их от физического урона"), MonsterEvasive: say("good", "чаще промахи"),
-  MonsterEnergyShield: say("good", "дольше убивать"), MonsterStunAilmentThreshold: say("good", "труднее оглушить и заморозить"), MonsterArmourBreak: say("good", "важно только с бронёй"), MonsterAccuracy: say("mid", "уклонение спасает реже"),
-  MonstersBaseSelfCriticalMultiplier: say("good", "криты слабее"), MonstersCurseEffectOnSelf: say("good", "проклятия слабее"), Effectiveness: say("mid", "монстры сильнее, но и награда больше"),
-};
-const HARD = ["MonsterDamageIncrease", "MonsterSpeedIncrease", "MonsterCritIncrease", "PlayerRecoveryRate", "Effectiveness"];
-const MARK = { trash: "Опасно", mid: "Учти", good: "Не страшно" }, ORDER = ["trash", "mid", "good", "unknown"];
-// Строки, которые свойствами не бывают: пояснения, уровень, подсказка игры.
-const NOT_MOD = /^(?:[-{(]|$|(?:Item Level|Уровень предмета|Requires|Требуется)|Can be used|Travel to|Можно использовать|Используйте|Путь|Corrupted$|Осквернено$|Unidentified|Неопознано)|: /i;
-function judgeMap(map, { resists, level }) {
-  const base = { name: map.name, base: map.tier ? `Путевой камень, уровень ${map.tier}` : "Путевой камень", icon: "move", rarity: "other", stats: [], facts: [] };
-  const stop = (label, why, tone) => ({ ...base, advice: { label, why, tone } });
-  if (/^(Unidentified|Неопознано)/m.test(map.text)) return stop("Сначала опознай", "свойства скрыты, среди них могут быть опасные", "mid");
-  const seen = new Set(), stats = [], strange = [];
-  let reward = 0;
-  for (const raw of map.body) {
-    const key = DATA.maps[norm(raw)];
-    if (key === "Reward") { reward++; continue; }
-    if (key && RULES[key]) {
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const [grade, use] = RULES[key](resists);
-      stats.push({ text: plainNumbers(raw), ref: key, grade, label: MARK[grade], use, weight: 1, range: "" });
-    } else if (!NOT_MOD.test(raw) && /\d|монстр|игрок|област|monster|player|area/i.test(raw)) strange.push(plainNumbers(raw));
-  }
-  for (const text of strange) stats.push({ text, grade: "unknown", label: "Не распознал", weight: 0 });
-  stats.sort((a, b) => ORDER.indexOf(a.grade) - ORDER.indexOf(b.grade));
-  // По одному эти свойства терпимы, а вместе складываются.
-  const bad = stats.filter((s) => s.grade === "trash"), some = stats.filter((s) => s.grade === "mid").length, hard = stats.filter((s) => HARD.includes(s.ref)).length, area = map.tier && 64 + map.tier, ahead = area && level && area - level;
-  const facts = [ahead >= 3 && `Монстры ${area} уровня, это на ${ahead} выше твоего.`, !stats.length && !reward && "Свойств нет: идти безопаснее, но и добычи меньше.",
-    stats.length && "Сужу по сопротивлениям после кампании. Хватит ли урона и насколько трудна сама карта, не считаю."].filter(Boolean);
-  const advice = bad.length > 1 ? { label: "Опасно", tone: "trash", why: `для тебя опасны ${plural(bad.length, "свойство", "свойства", "свойств")}` }
-    : hard > 2 ? { label: "Опасно", tone: "trash", why: `${plural(hard, "тяжёлое свойство", "тяжёлых свойства", "тяжёлых свойств")} сразу, вместе они складываются` }
-    : bad.length ? { label: "Осторожно", tone: "mid", why: bad[0].use } : some > 1 ? { label: "Осторожно", tone: "mid", why: `${plural(some, "неприятное свойство", "неприятных свойства", "неприятных свойств")} сразу, вместе они складываются` } : strange.length ? { label: "Не уверен", tone: "unknown", why: "понял не все свойства, прочитай их сам" }
-      : ahead >= 3 ? { label: "Осторожно", tone: "mid", why: "монстры заметно выше уровнем" } : { label: "Можно идти", tone: "good", why: "опасного для тебя в свойствах нет" };
-  return { ...base, advice, stats, facts };
 }
 
 // --- Валюта ---
@@ -132,7 +79,7 @@ const TIPS = [
   [/^Scroll of Wisdom$/, "Опознаёт", "good", "Опознавай редкие вещи на хорошей основе, затем F4."],
 ];
 function judgeCurrency(t, { worn, profile }) {
-  const s = spend(t.en, worn, profile), tip = TIPS.find(([re]) => re.test(t.en) || re.test(t.text)), base = { name: t.ru, base: t.kind === "omen" ? "Предзнаменование" : "Валюта", icon: "rarity", rarity: "other", stats: [], facts: t.text ? [t.text] : [] };
+  const s = spend(t.en, worn, profile), tip = TIPS.find(([re]) => re.test(t.en) || re.test(t.text)), base = { name: t.ru, base: t.kind === "omen" ? "Предзнаменование" : "Валюта", icon: "rarity", rarity: "other", stats: [], facts: [], notes: t.text ? [t.text] : [] }; // описание игра показывает сама
   if (!s) return { ...base, advice: tip ? { label: tip[1], tone: tip[2], why: tip[3] } : { label: "Для справки", tone: "unknown", why: "куда выгоднее потратить, не сужу" } };
   const blind = s.blind ? [`Надетых вещей, о которых не знаю, есть ли свободное место: ${s.blind}. Нажми на них ${profile.hotkey}.`] : [];
   if (s.unsure?.length) blind.push(`Место есть и на этих вещах, но понял я на них не всё, реши сам: ${s.unsure.map((n) => `«${n}»`).join(", ")}.`);
@@ -147,22 +94,35 @@ function judgeCurrency(t, { worn, profile }) {
 const FITS = { bow: ["Bow", "Crossbow Bow or Spear", "Martial Weapon", "Martial Weapon Wand or Staff", "Martial Or Caster Weapon"], helmet: ["Helmet", "Armour"], body_armour: ["Body Armour", "Armour"], gloves: ["Gloves", "Armour"], boots: ["Boots", "Armour"] };
 const SLOT = { bow: "Лук", helmet: "Шлем", body_armour: "Нагрудник", gloves: "Перчатки", boots: "Сапоги" };
 const ELEMENT = { fire: /сопротивлению огню/i, cold: /сопротивлению холоду/i, lightning: /сопротивлению молнии/i, chaos: /сопротивлению хаосу/i };
-function judgeRune(t, { resists }) {
-  const stats = Object.entries(FITS).flatMap(([slot, keys]) => {
-    const lines = ["All", ...keys].flatMap((k) => t.runes?.[k] || []);
-    return lines.length ? [{ text: `${SLOT[slot]}: ${lines.join("; ")}`, ref: "", weight: 0, grade: "unknown", label: "", key: Object.keys(ELEMENT).find((k) => lines.some((l) => ELEMENT[k].test(l))) }] : [];
-  });
-  const base = { name: t.ru, base: "Усилитель в гнездо вещи", icon: "jewel", rarity: "other", stats, facts: ["Из гнезда её не вынуть, только заменить другой."] };
-  if (!stats.length) return { ...base, advice: { label: "Тебе не подходит", tone: "trash", why: "она для другого оружия или щита" } };
-  const key = stats.map((s) => s.key).find(Boolean), names = { ...NAME, chaos: "хаос" };
-  if (key && resists[key] < 75) return { ...base, advice: { label: "Пригодится", tone: "good", why: `${names[key]} у тебя ${resists[key]}%, до предела есть куда расти` } };
-  if (key) return { ...base, advice: { label: "Пока не нужна", tone: "mid", why: `${names[key]} у тебя уже ${resists[key]}%` } };
-  return { ...base, advice: { label: "Можно вставить", tone: "good", why: "подходит к твоему снаряжению, эффекты ниже" } };
+// Куда и зачем. later: сопротивления в me уже после кампании, before: те, что сейчас. holes: свободные гнёзда надетого, первым то место, которое менять не скоро.
+// plan: места, куда эту руну ставит общий расчёт рун, null: расчёта нет.
+const capped = (v, cap) => Math.min(v, cap), pctOf = (v) => `${Math.round(v)}%`;
+function judgeRune(t, { resists, later = false, before = null, caps, holes = null, plan = null }) {
+  // Места с одинаковым действием сводим в одну строку.
+  const same = new Map(), lineOf = {};
+  for (const [slot, keys] of Object.entries(FITS)) { const text = ["All", ...keys].flatMap((k) => t.runes?.[k] || []).join("; "); if (text) { same.set(text, [...(same.get(text) || []), SLOT[slot]]); lineOf[slot] = text; } }
+  const effects = [...same].map(([text, slots]) => `${slots.map((s, i) => (i ? s.toLowerCase() : s)).join(", ")}: ${text}`), row = (text, label, grade = "unknown") => ({ text, ref: "", weight: 0, grade, label });
+  const base = { name: t.ru, base: "Усилитель в гнездо вещи", icon: "jewel", rarity: "other", lined: true, facts: [], notes: ["Из гнезда её не вынуть, только заменить другой."] };
+  if (!effects.length) return { ...base, stats: [], advice: { label: "Тебе не подходит", tone: "trash", why: "она для другого оружия или щита" } };
+  const key = Object.keys(ELEMENT).find((k) => Object.values(lineOf).some((l) => ELEMENT[k].test(l))), gives = key && parseInt((Object.values(lineOf).find((l) => ELEMENT[key].test(l)).match(/(\d+)%/) || [])[1], 10), names = { ...NAME, chaos: "хаос" };
+  const open = (holes || []).filter((h) => lineOf[h.slot] && (!key || ELEMENT[key].test(lineOf[h.slot]))).map((h) => SLOT[h.slot]), set = (plan || []).map((s) => SLOT[s]).filter(Boolean);
+  const best = set.length ? set : open, where = !holes ? [] : best.length ? [row(set.length ? "Место по расчёту рун" : "Лучшее место", best[0], "good"), ...(best[1] || open.find((x) => x !== best[0]) ? [row("Запасное", best[1] || open.find((x) => x !== best[0]))] : [])] : [row("Свободных гнёзд под неё нет", "Только замена")];
+  const done = (advice, stats) => ({ ...base, advice, stats: [...stats, ...where], notes: [...effects, ...base.notes] });
+  if (key && gives) {
+    const cap = caps?.[key] ?? 75, step = (v) => ({ from: capped(v, cap), to: capped(v + gives, cap), lost: Math.max(0, v + gives - Math.max(v, cap)) }), then = step(resists[key]), now = later && before ? step(before[key]) : then, up = upper(names[key]);
+    const line = (name, x) => row(name, x.to > x.from ? `${pctOf(x.from)} → ${pctOf(x.to)}` : `${pctOf(x.from)}, предел`, x.to > x.from ? "good" : "mid");
+    const rows = [...(later ? [line(`${up} сейчас`, now), line(`${up} после кампании`, then)] : [line(up, then)]), ...(then.lost && then.to > then.from ? [row("Уйдёт сверх предела", `${Math.round(then.lost)}% из ${gives}%`, "mid")] : [])];
+    if (then.to <= then.from && now.to <= now.from) return done({ label: "Не трать", tone: "mid", why: `${names[key]} и так на пределе${later ? ", и после кампании тоже" : ""}` }, rows);
+    if (now.to <= now.from) return done({ label: "Пригодится на картах", tone: "good", why: `сейчас ${names[key]} на пределе, после кампании добавит ${Math.round(then.to - then.from)}%` }, rows);
+    return done({ label: holes && !best.length ? "Пригодится" : "Вставляй", tone: "good", why: `${names[key]} вырастет на ${Math.round(now.to - now.from)}%${then.lost > gives / 2 ? ", но больше половины уйдёт впустую" : ""}` }, rows);
+  }
+  if (set.length) return done({ label: "Вставляй", tone: "good", why: "она в лучшем наборе рун по расчёту" }, []);
+  return done(plan ? { label: "Придержи", tone: "mid", why: "в лучший набор рун по расчёту не вошла" } : { label: "Подходит", tone: "unknown", why: "насколько поможет, считает вкладка «Руны»" }, effects.map((x) => row(x, "")));
 }
 
 // --- Камни умений ---
 function judgeGem(t, { gems }) {
-  const ru = GEMS[t.en] || t.name, base = { name: ru, base: SUPPORTS[t.en] != null ? "Камень поддержки" : "Камень умения", icon: "other", rarity: "other", stats: [], facts: SUPPORTS[t.en] ? [SUPPORTS[t.en]] : [] };
+  const ru = GEMS[t.en] || t.name, base = { name: ru, base: SUPPORTS[t.en] != null ? "Камень поддержки" : "Камень умения", icon: "other", rarity: "other", stats: [], facts: [], notes: SUPPORTS[t.en] ? [SUPPORTS[t.en]] : [] };
   if (SUPPORTS[t.en] == null) return { ...base, advice: { label: "Для справки", tone: "unknown", why: "камни умений целиком пока не сравниваю, поддержки к ним есть на вкладке «Умения»" } };
   if (!gems?.groups) return { ...base, advice: { label: "Посчитаю в окне", tone: "unknown", why: "открой вкладку «Умения», и я сравню её с твоими" } };
   const held = gems.groups.filter((g) => g.held.some((h) => h.name === ru)), fit = gems.groups.flatMap((g) => g.options.filter((o) => o.name === ru).map((o) => ({ g, o })));
@@ -176,4 +136,4 @@ function judgeGem(t, { gems }) {
 // now: { resists: после кампании, level, worn, profile, gems }
 const judgeOther = (t) => ({ name: t.name, base: "Продаётся на обмене", icon: "rarity", rarity: "other", stats: [], facts: [], advice: { label: "Для справки", tone: "unknown", why: "пользу для твоего билда не считаю" } });
 const judgeLoot = (t, now) => ({ ...{ map: judgeMap, rune: judgeRune, gem: judgeGem, other: judgeOther }[t.kind]?.(t, now) || judgeCurrency(t, now), loot: true, slot: "", grade: "unknown" });
-module.exports = { readLoot, judgeLoot, RULES };
+module.exports = { readLoot, judgeLoot };
