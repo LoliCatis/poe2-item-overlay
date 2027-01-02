@@ -222,7 +222,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     if (base !== from || job || roomWanted !== w || last.error || last.list[0].bad) return;
     // Свойства, которые выпадают только парой, по отдельности не меряли.
     const worth = Object.fromEntries(adds.map((a, i) => [a.refs, each[i], a.at]).filter(([refs, e]) => refs.length === 1 && !e.error).map(([refs, e, at]) => [refs[0], { ...e, at }]));
-    got.push({ place: plan.place, slot: plan.slot, worth, want, cost: { was: base.ManaPerSecondCost || 0, now: last.list[0].ManaPerSecondCost || 0 }, spirit: { was: base.Spirit || 0, now: last.list[0].Spirit ?? base.Spirit ?? 0 }, ...against(last.list[0], base) });
+    got.push({ place: plan.place, slot: plan.slot, worth, want, cost: { was: base.ManaPerSecondCost || 0, now: last.list[0].ManaPerSecondCost || 0 }, spirit: { was: base.Spirit || 0, now: last.list[0].Spirit ?? base.Spirit ?? 0 }, charms: { was: base.CharmLimit ?? 0, now: last.list[0].CharmLimit ?? base.CharmLimit ?? 0 }, ...against(last.list[0], base) });
     if (plan.slot === near) changed();
   }
   // Комплекты вещей. search: генератор из optimizer.js, он просит посчитать порцию и по ответам решает, что пробовать дальше.

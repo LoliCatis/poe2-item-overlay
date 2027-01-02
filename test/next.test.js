@@ -52,10 +52,20 @@ test("воображаемая находка так и названа: свой
   const amulet = { ...room[0], slot: "amulet", place: "Amulet", spirit: { was: 133, now: 100 } };
   assert.equal(nextSteps({ room: [amulet, room[0]] }).find((s) => s.kind === "find").slot, "bow");
   assert.match(aboutFind(amulet).join(), /дух упал бы с 133 до 100/);
+  assert.match(aboutFind({ ...room[0], charms: { was: 3, now: 1 } }).join(), /мест под обереги стало бы 1 вместо 3/);
+  assert.doesNotMatch(aboutFind({ ...room[0], charms: { was: 1, now: 1 } }).join(), /обереги/);
+  assert.match(aboutFind({ ...room[0], slot: "belt", charms: { was: 3, now: 3 } }).join(), /на одно меньше, станет 2 вместо 3/, "прикидка взяла средний пояс, настоящий бывает беднее");
 });
 test("находка собрана из двух лучших префиксов и двух лучших суффиксов", () => {
   const { bestFind } = require("../src/room"), add = (n) => ({ says: n, mods: [n] });
   const plan = { blank: {}, adds: { prefix: ["a", "b", "c"].map(add), suffix: ["x", "y", "z"].map(add) } };
   const r = bestFind(plan, [1, 5, 3, 9, 0, 2].map((damage) => ({ damage, life: 0 })), "even");
   assert.deepEqual([r.mods, r.want], [["b", "c", "x", "z"], ["x", "b", "c", "z"]]);
+});
+
+test("список улучшений называет руны с числом после кампании и равный набор", () => {
+  const v = (key, name) => ({ key, modes: [], places: [{ place: "Helmet", runes: [{ name, n: 1 }] }], e: { damage: 0, life: 20, now: {}, later: { damage: 0, life: 25.2 } } });
+  const s = nextSteps({ holes: 1, runes: { picked: "a", twin: "b", variants: [v("a", "Руна ледника"), v("b", "Руна пустыни")] } }).find((x) => x.kind === "runes");
+  assert.match(s.title, /ледника/);
+  assert.match(s.why.join("; "), /после кампании живучесть \+25%; не хуже и «Руна пустыни»/);
 });

@@ -72,25 +72,31 @@ function choices(holes, tier) {
   const name = (f) => `${TIERS[tier].en}${f} Rune`, ok = (n) => !!THINGS[n], places = Object.keys(holes).filter((p) => holes[p] > 0), armour = places.filter((p) => p !== BOW);
   return [...(armour.length ? ARMOUR : []).flatMap((f) => (LOCAL.has(f) ? armour.map((at) => ({ rune: name(f), at })) : [{ rune: name(f) }])), ...(places.includes(BOW) ? WEAPON.map((f) => ({ rune: name(f), at: BOW })) : [])].filter((p) => ok(p.rune));
 }
-const lowest = (n) => Math.min(...ELEMENTS.map((k) => n[k]));
-// Средняя польза по этапам: руну потом не вынуть, поэтому она должна годиться и после кампании.
+// Кампания почти пройдена, а руну не вынуть: наборы сравниваем по этапу после неё. Числа «сейчас» идут рядом.
+const then = (x) => x.later || x;
+// Среднее по этапам годится для вещей: их, в отличие от рун, можно сменить.
 const both = (x, f) => (x.later ? (f(x) + f(x.later)) / 2 : f(x));
-// Худший из двух этапов: руну не вынуть, поэтому первым идёт набор, который ни сейчас, ни потом не подведёт.
-const worst = (x, f) => (x.later ? Math.min(f(x), f(x.later)) : f(x));
 const missing = (n) => ELEMENTS.reduce((sum, k) => sum + Math.max(0, n.cap[k] - n.full[k]), 0);
 const closed = (e) => missing(e.was) - missing(e.now);
-const LATER = "После кампании";
+const BEST = "Лучший выбор", TWIN = "Не хуже первого", NOW = "Сильнее сейчас";
 const MODES = (focus) => [
-  { id: "even", name: "Лучший выбор", score: (x) => worst(x, (e) => gain(e, focus) + (lowest(e.now) - lowest(e.was)) * 0.4) },
-  // Чего не хватает до предела, сейчас и потом: предел просит любой билд после кампании.
-  { id: "resist", name: "Закрыть сопротивления", score: (x) => both(x, (e) => closed(e) * 0.5 + gain(e, focus) * 0.3) },
-  { id: "life", name: "Больше живучести", score: (x) => both(x, (e) => e.life + Math.min(e.damage, 0) * 0.3) },
-  { id: "damage", name: "Больше урона", score: (x) => both(x, (e) => e.damage + Math.min(e.life, 0) * 0.3) },
-  // Лучший в среднем бывает не лучшим потом, а руну назад не вернуть.
-  { id: "later", name: LATER, later: true, score: (x) => gain(x.later, focus) },
+  // При равной пользе выше тот, кому до предела стихий не хватает меньше: 0,01 польза не перебивает.
+  { id: "even", name: BEST, score: (x) => gain(then(x), focus) - missing(then(x).now) * 0.01 },
+  { id: "resist", name: "Закрыть сопротивления", score: (x) => closed(then(x)) * 0.5 + gain(then(x), focus) * 0.3 },
+  { id: "life", name: "Больше живучести", score: (x) => then(x).life + Math.min(then(x).damage, 0) * 0.3 },
+  { id: "damage", name: "Больше урона", score: (x) => then(x).damage + Math.min(then(x).life, 0) * 0.3 },
+  { id: "now", name: NOW, now: true, score: (x) => gain(x, focus) },
 ];
+const EQUAL = 0.25, EVEN = 1; // польза и нехватка стихий, разницу меньше которых игрок не заметит
+const kinds = (s) => new Set(s.picks.map((p) => p.rune)).size;
+// Первый набор и равный ему. Из равных первым идёт тот, где меньше разных рун: его проще собрать.
+function leaders(sets, focus) {
+  const [top] = [...sets].sort((a, b) => MODES(focus)[0].score(b.x) - MODES(focus)[0].score(a.x));
+  if (!top) return [];
+  const lack = (s) => missing(then(s.x).now), same = (s) => Math.abs(gain(then(s.x), focus) - gain(then(top.x), focus)) < EQUAL && Math.abs(lack(s) - lack(top)) < EVEN;
+  return sets.filter(same).sort((a, b) => kinds(a) - kinds(b) || keyOf(a.picks).localeCompare(keyOf(b.picks))).slice(0, 2);
+}
 const BEAM = 3, USEFUL = 0.05;
-const NEAR = 3; // наборы, у которых худший этап отличается меньше, почти равны: называем оба
 const felt = (x) => [x, x.later].filter(Boolean).some((e) => Math.abs(e.damage) >= USEFUL || Math.abs(e.life) >= USEFUL);
 
 // compare(a, b): разница двух ответов движка, её даёт exact.js. items: вещи, которые уже решено надеть.
@@ -109,7 +115,7 @@ function* fill({ holes, tier, focus, items = [], pick = "", modes = MODES(focus)
   yield* count(all.map((p) => [p]));
   // Руну, от которой не меняются ни урон, ни живучесть, дальше не пробуем.
   const use = [...known.values()].filter((s) => felt(s.x)).map((s) => s.picks[0]);
-  const fronts = modes.filter((m) => !m.later || self.x.later).map((mode) => ({ mode, front: [...known.values()].filter((s) => felt(s.x)).sort((a, b) => mode.score(b.x) - mode.score(a.x)).slice(0, BEAM) }));
+  const fronts = modes.filter((m) => !m.now || self.x.later).map((mode) => ({ mode, front: [...known.values()].filter((s) => felt(s.x)).sort((a, b) => mode.score(b.x) - mode.score(a.x)).slice(0, BEAM) }));
   for (let size = 2; size <= total; size++) {
     const next = new Map(fronts.map((f) => [f, f.front.flatMap((s) => use.map((p) => [...s.picks, p]))]));
     yield* count([...next.values()].flat());
@@ -123,10 +129,14 @@ function* fill({ holes, tier, focus, items = [], pick = "", modes = MODES(focus)
   if (mine.length) yield* count([mine]);
   const best = new Map();
   for (const { mode, front } of fronts) {
-    const s = front[0];
-    if (!s || mode.score(s.x) < 0.5) continue;
+    // Ради набора, который сейчас сильнее меньше чем на процент, отдельной карточки не заводим.
+    const twins = mode.id === "even" ? leaders([...known.values()].filter((x) => x.picks.length === front[0]?.picks.length), focus) : [], lead = [...best.values()][0];
+    // Если первый набор так же хорош и по этой цели, она его: иначе равный выглядел бы лучше.
+    const s = twins[0] || (lead && front[0] && !mode.now && mode.score(front[0].x) - mode.score(lead.x) < EQUAL ? lead : front[0]);
+    if (!s || (mode.id === "even" ? gain(then(s.x), focus) : mode.score(s.x)) < 0.5 || (mode.now && lead && mode.score(s.x) - mode.score(lead.x) < 1)) continue;
     const k = keyOf(s.picks);
     if (best.has(k)) best.get(k).modes.push(mode.name); else best.set(k, { ...s, key: k, modes: [mode.name] });
+    if (twins[1]) best.set(keyOf(twins[1].picks), { ...twins[1], key: keyOf(twins[1].picks), modes: [TWIN] });
   }
   if (known.has(pick) && !best.has(pick)) best.set(pick, { ...known.get(pick), key: pick, modes: ["Твой выбор"] });
   return { bare: self, best: [...best.values()] };
@@ -147,13 +157,7 @@ function* plan({ holes, tier, focus, min, risk, keep = [], pick = "", chain = []
   const got = yield { list: [{ items: [], runes: {} }, ...sets], final: true };
   const start = got[0];
   variants.forEach((v, i) => { v.e = compare(got[i + 1], start); v.reserve = reserve(v.e.now, v.e.later?.now); });
-  // Какой набор сильнее после кампании. Разницу меньше процента не называем и отдельный набор ради неё не показываем.
-  const after = (v) => (v.e.later ? gain(v.e.later, focus) : 0), late = variants.reduce((a, v) => (!a || after(v) > after(a) ? v : a), null), stronger = late && late !== variants[0] && after(late) - after(variants[0]) >= 1 ? late.key : "";
-  // Почти равный набор, который на одном из этапов заметно сильнее первого: что важнее, решает игрок.
-  const least = (v) => worst(v.e, (e) => gain(e, focus)), ahead = (v) => Math.max(gain(v.e, focus) - gain(variants[0].e, focus), after(v) - after(variants[0]));
-  const near = variants.slice(1).filter((v) => v.e.later && least(variants[0]) - least(v) < NEAR && ahead(v) >= 1).sort((a, b) => least(b) - least(a))[0]?.key || "";
-  for (const v of variants) if (v.modes.length > 1) v.modes = v.modes.filter((m) => m !== LATER);
-  const offered = variants.filter((v) => v.modes[0] !== LATER || v.key === stronger || v.key === near || v.key === pick);
+  const twin = variants.find((v) => v.modes[0] === TWIN)?.key || "", ahead = variants.find((v) => v.modes.includes(NOW))?.key || "";
   const steps = got.slice(best.length + 1), links = chain.map((c, i) => ({ ...c, e: compare(steps[i + 1], steps[i]), loses: !!chosen.runes[c.place] }));
   const top = steps.at(-1), next = rivals.filter((r) => !chain.some((c) => c.place === r.place || c.id === r.id));
   const tried = next.length ? yield { list: next.map((r) => ({ items: [...chain, r], runes: without([...chain, r]) })), final: true } : [];
@@ -162,7 +166,7 @@ function* plan({ holes, tier, focus, min, risk, keep = [], pick = "", chain = []
     return { id: r.id, name: r.name, slot: r.slot, place: r.place, old: r.old, owed: r.owed || [], sure: r.sure, e, loses: !!chosen.runes[r.place], worth: both(e, (x) => gain(x, focus)), contest: contest(view, e.later ? { ...e, damage: Math.max(e.damage, e.later.damage), life: Math.max(e.life, e.later.life) } : e, { keep }), bad: tried[i].bad || e.broken.length || risky(view, { risk }) || (e.later && risky({ exact: e.later }, { risk })) };
   }).filter((r) => !r.bad && r.worth >= min && Math.min(r.e.damage, r.e.hit ?? 0) > -risk).sort((a, b) => b.worth - a.worth || a.id - b.id);
   const sum = compare(top, start);
-  return { stronger, near, variants: offered.map(({ runes, ...v }) => v), picked: chosen.key || "", chain: links, sum, reserve: reserve(sum.now, sum.later?.now), next: list.slice(0, 5), tried: next.length };
+  return { twin, ahead: ahead === variants[0]?.key ? "" : ahead, variants: variants.map(({ runes, ...v }) => v), picked: chosen.key || "", chain: links, sum, reserve: reserve(sum.now, sum.later?.now), next: list.slice(0, 5), tried: next.length };
 }
 
 // Новая вещь с рунами против надетой с рунами: пустые гнёзда бывают у обеих, иначе сравнение нечестное.

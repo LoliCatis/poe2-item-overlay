@@ -65,27 +65,34 @@ test("примерил вещь и вернул прежнюю: сопротив
     assert.equal(peakOf(m, build).fire, 69);
   }
 });
-test("окно само называет набор, который сильнее после кампании", () => {
-  // Сейчас до предела не хватает огня, а после кампании ещё и молнии с холодом.
-  const { value } = drive(runes.plan({ ...ask, rivals: [] }, compare)), first = value.variants[0], gain = (v) => v.e.later.life;
-  const top = value.variants.reduce((a, v) => (gain(v) > gain(a) ? v : a));
-  assert.equal(value.stronger, gain(top) - gain(first) >= 1 ? top.key : "");
-  const fake = (o, b) => { const r = compare(o, b); const storm = o.runs || 0; return { ...r, life: storm ? 3 : r.life, later: { ...r.later, life: storm ? 30 : r.later.life } }; };
-  const g = runes.plan({ ...ask, rivals: [] }, fake), answer = (s) => ({ ...engine(s), runs: Object.values(s.runes).flat().filter((x) => x === "Vision Rune").length === 3 ? 1 : Object.values(s.runes).flat().includes("Vision Rune") && Object.values(s.runes).flat().every((x) => x === "Vision Rune") ? 1 : 0 });
+// Одно гнездо и заданные числа: живучесть и сопротивления сейчас и после кампании для каждой руны.
+function table(rows, pick = "") {
+  const at = (r, i) => { const full = { fire: 75, cold: 75, lightning: 75, ...(r?.[i + 2] || {}) }; return { damage: 0, hit: 0, life: r?.[i] || 0, broken: [], was: view(engine({ items: [], runes: {} })), now: { ...full, full, cap } }; };
+  const g = runes.plan({ ...ask, holes: { Helmet: 1 }, rivals: [], pick }, (o) => ({ ...at(rows[o.name], 0), later: at(rows[o.name], 1) }));
   let r = g.next();
-  while (!r.done) r = g.next(r.value.list.map(answer));
-  assert.equal(r.value.stronger, "*:Vision Rune|*:Vision Rune|*:Vision Rune");
-  assert.ok(r.value.variants.some((v) => v.key === r.value.stronger));
-  assert.ok(r.value.variants.every((v) => v.modes.length === 1 || !v.modes.includes("После кампании")));
+  while (!r.done) r = g.next(r.value.list.map((s) => ({ ...engine(s), name: Object.values(s.runes).flat()[0] })));
+  return r.value;
+}
+test("наборы сравниваем по этапу после кампании, а тот, что сильнее сейчас, назван рядом", () => {
+  const rows = { "Body Rune": [23.9, 21.6], "Desert Rune": [20.2, 25.2] }, r = table(rows);
+  assert.deepEqual([r.variants[0].key, r.picked, r.ahead, r.twin], ["*:Desert Rune", "*:Desert Rune", "*:Body Rune", ""]);
+  assert.deepEqual(r.variants.find((v) => v.key === r.ahead).modes, ["Сильнее сейчас"]);
+  assert.equal(table(rows, "*:Body Rune").variants[0].key, "*:Desert Rune", "выбор игрока порядок не меняет");
+  assert.equal(table({ "Body Rune": [20.9, 21], "Desert Rune": [20.2, 25.2] }).ahead, "", "сейчас сильнее меньше чем на процент");
 });
-test("первым идёт набор, у которого лучше худший этап, а почти равный показан рядом", () => {
-  // Числа живучести как у персонажа: 23,9 и 21,6 у рун тела, 20,2 и 25,2 у рун пустыни. В среднем вторые лучше.
-  const life = { "Body Rune": [23.9, 21.6], "Desert Rune": [20.2, 25.2], "Storm Rune": [30, 5] }, hole = { ...ask, holes: { Helmet: 1 }, rivals: [] };
-  const fake = (o, b) => { const at = (i) => ({ ...compare(o, b), life: life[o.name]?.[i] || 0, later: undefined, now: view(START_AT), was: view(START_AT) }); return { ...at(0), later: at(1) }; }, START_AT = engine({ items: [], runes: {} });
-  const run = (pick) => { const g = runes.plan({ ...hole, pick }, fake); let r = g.next(); while (!r.done) r = g.next(r.value.list.map((s) => ({ ...engine(s), name: Object.values(s.runes).flat()[0] }))); return r.value; };
-  const r = run("");
-  assert.deepEqual([r.variants[0].key, r.picked, r.near], ["*:Body Rune", "*:Body Rune", "*:Desert Rune"]);
-  assert.ok(r.variants.some((v) => v.key === r.near));
+test("при равной живучести выше набор, которому меньше не хватает до предела, а полностью равный показан вторым", () => {
+  const lack = (k, n) => [{ [k]: n }, { [k]: n }];
+  const less = table({ "Body Rune": [20, 25, ...lack("fire", 60)], "Storm Rune": [20, 25, ...lack("cold", 63)] });
+  assert.deepEqual([less.variants[0].key, less.twin], ["*:Storm Rune", ""]);
+  const same = table({ "Glacial Rune": [20, 25, ...lack("fire", 63)], "Desert Rune": [20, 25, ...lack("cold", 63)] });
+  assert.deepEqual([same.variants.length, same.variants.map((v) => v.key).sort(), same.twin], [2, ["*:Desert Rune", "*:Glacial Rune"], same.variants[1].key]);
+  assert.ok(same.variants[0].modes.length > 1 && same.variants[1].modes.length === 1, "цели записаны за первым");
+});
+test("снимок персонажа: три «Ледника» первые, «Пустыня» и два «Ледника» равны им, карточка вещи называет то же", () => {
+  const { value } = drive(runes.plan({ ...ask, rivals: [] }, compare)), three = "*:Glacial Rune|*:Glacial Rune|*:Glacial Rune";
+  assert.deepEqual([value.picked, value.twin], [three, "*:Desert Rune|*:Glacial Rune|*:Glacial Rune"]);
+  const on = (place) => drive(runes.mount({ holes: ask.holes, place, tier: "usual", focus: "even" }, compare)).value.runes;
+  assert.deepEqual([on("Body Armour"), on("Helmet")], [[{ name: "Руна ледника", n: 2 }], [{ name: "Руна ледника", n: 1 }]]);
 });
 test("незнакомая запись гнёзд это «не знаю», руну сверяем без допуска", () => {
   const { sameItem } = require("../src/judge");

@@ -240,7 +240,7 @@ function drawPlan(c) {
     ...(c.room ? [el("div", "slots", null, ...c.room.map((r, i) => {
       const w = c.worn.find((x) => x.place === r.place), b = button(null, () => { picked = cellAt(c, r.place); pickedId = null; go("hero"); }, "slot");
       b.append(el("span", "n", i + 1), icon(r.slot), el("span", "", placeName(r.slot, r.place), el("small", "", w?.name || "")),
-        el("span", "num", null, ...[["урон", r.damage], ["живучесть", r.life]].filter((p) => Math.round(p[1])).map(([n, v]) => el("span", "", `${n} `, el("b", "", percent(v)))), r.spirit?.now < r.spirit?.was ? el("span", "low", `дух −${Math.round(r.spirit.was - r.spirit.now)}`) : ""));
+        el("span", "num", null, ...[["урон", r.damage], ["живучесть", r.life]].filter((p) => Math.round(p[1])).map(([n, v]) => el("span", "", `${n} `, el("b", "", percent(v)))), r.spirit?.now < r.spirit?.was ? el("span", "low", `дух −${Math.round(r.spirit.was - r.spirit.now)}`) : "", r.charms?.now < r.charms?.was ? el("span", "low", `оберегов ${r.charms.now} вместо ${r.charms.was}`) : ""));
       return b;
     }))] : [wait]));
   $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), nextPlate(c), weak, finds), el("div", "stack", null, slots)));
@@ -494,13 +494,13 @@ function drawRunes(c) {
     unread.length ? el("p", "warn", `Не знаю, сколько пустых гнёзд: ${quote(unread)}. Игра записала их незнакомо, проверь по самой вещи.`) : null,
     unknown.length ? el("p", "warn", `Не знаю, сколько гнёзд: ${quote(unknown)}. Нажми на этих вещах ${c.profile.hotkey}, и я их увижу.`) : null,
     el("p", "", `Добавил гнездо или вставил руну? Нажми на вещи ${c.profile.wearKey}.`), el("label", "", "Какие руны считать", tiers));
-  const rules = plate("Как читать", el("p", "", "Вынуть руну нельзя: новая на её месте уничтожит старую. Поэтому выбираю те, что пригодятся и после кампании: там игра снимет ещё 10% огня, холода и молнии."),
+  const rules = plate("Как читать", el("p", "", "Вынуть руну нельзя: новая на её месте уничтожит старую. Поэтому сравниваю наборы по тому, что будет после кампании, где игра снимет ещё 10% огня, холода и молнии. Числа «сейчас» стоят рядом."),
     el("p", "", "Запас это сопротивление сверх предела. Он один на все замены: каждая тратит то, что осталось от прошлой."),
     el("p", "", "Перебираю обычные руны. Ядра душ и особые руны не считаю, цен не знаю. Руны на ману и порог оглушения в урон и живучесть не входят, поэтому сам их не предложу."));
   const wait = (t) => plate("Какие руны вставить", el("p", "", t));
   const main = !c.exact.on ? [wait(c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.")]
     : !r ? [wait("Примеряю руны…")] : r.error ? [wait("Посчитать не вышло. Причина записана в log.txt рядом с программой.")]
-    : [...(r.variants.length ? r.variants.map((v) => { const on = v.key === r.picked; return el("section", `plate rune${on ? " chosen" : ""}`, null, el("h2", "", v.modes[0]), v.modes.length > 1 ? el("p", "", `Он же лучший по целям: ${v.modes.slice(1).map((m) => m.toLowerCase()).join(", ")}.`) : null, nearly(r, v) ? el("p", "warn", nearly(r, v)) : v.key === r.picked && r.stronger && r.stronger !== v.key ? el("p", "warn", `После кампании сильнее другой набор: ${said(r.variants.find((x) => x.key === r.stronger))}.`) : null, runeList(v.places), stageTable(v.e, q.twoStages),
+    : [...(r.variants.length ? r.variants.map((v) => { const on = v.key === r.picked; return el("section", `plate rune${on ? " chosen" : ""}`, null, el("h2", "", v.modes[0]), v.modes.length > 1 ? el("p", "", `Он же лучший по целям: ${v.modes.slice(1).map((m) => m.toLowerCase()).join(", ")}.`) : null, ...nearly(r, v).map((t) => el("p", "", t)), runeList(v.places), stageTable(v.e, q.twoStages),
         r.variants.length < 2 ? null : on ? el("p", "good", "Замены ниже посчитаны поверх этих рун") : el("div", "buttons", null, button("Считать замены поверх этих рун", () => act({ pick: v.key })))); })
       : [wait(q.count ? "Ни одна обычная руна заметно не поднимает урон или живучесть." : "Вставлять некуда. Ниже посчитано, какую вещь менять первой.")]),
       r.chain.length ? plate("Выбранные замены", el("p", "", "Каждая посчитана поверх рун и прошлых замен."), el("ul", "talents rewards", null, ...r.chain.map((x) => swap(x, button("Убрать", () => act({ drop: x.id }))))), el("h3", "", "Вместе с рунами, против того, что на тебе"), stageTable(r.sum, q.twoStages)) : null,
@@ -510,12 +510,14 @@ function drawRunes(c) {
   if (focused) $("runeTier").focus();
 }
 const said = (v) => { const n = {}; for (const r of v.places.flatMap((p) => p.runes)) n[r.name] = (n[r.name] || 0) + r.n; return Object.entries(n).map(([name, k]) => (k > 1 ? `${k} × ${name}` : name)).join(", "); };
-// Два почти равных набора: одной строкой, чем они отличаются. Говорим у первого, пока игрок не выбрал другой.
+// Чем отличаются два набора: у первого называем равный ему и тот, что сильнее сейчас, но слабее потом.
 function nearly(r, v) {
-  const x = r.near && v === r.variants[0] && v.key === r.picked && r.variants.find((o) => o.key === r.near);
-  if (!x) return "";
-  const pair = (e) => { const f = Math.abs(e.life - v.e.life) + Math.abs(e.later.life - v.e.later.life) >= 1 ? "life" : "damage"; return f; }, f = pair(x.e), both = (e) => `${percent(e[f])} сейчас и ${percent(e.later[f])} после кампании`;
-  return `Почти равен ему набор ${said(x)}: ${f === "life" ? "живучесть" : "урон"} ${both(x.e)}, у этого ${both(v.e)}. Руну не вынуть, поэтому первым идёт набор, у которого лучше худший из двух этапов.`;
+  if (v !== r.variants[0]) return [];
+  const twin = r.twin && r.variants.find((x) => x.key === r.twin), ahead = r.ahead && r.variants.find((x) => x.key === r.ahead);
+  const end = (x) => (x.e.later || x.e).now, when = v.e.later ? "после кампании " : "", list = (x) => ["fire", "cold", "lightning"].filter((k) => Math.round(end(v).full[k]) !== Math.round(end(x).full[k]) && Math.min(end(v).full[k], end(x).full[k]) < end(v).cap[k]).map((k) => `${RESIST[k].toLowerCase()} ${Math.round(Math.min(end(v).full[k], end(v).cap[k]))}% и ${Math.round(Math.min(end(x).full[k], end(x).cap[k]))}%`);
+  const f = (x) => (Math.abs(x.e.life - v.e.life) >= Math.abs(x.e.damage - v.e.damage) ? ["life", "живучесть"] : ["damage", "урон"]);
+  return [twin && `Не хуже него набор ${said(twin)}: польза ${when}та же${list(twin).length ? `, разница только в сопротивлениях: ${list(twin).join(", ")}` : ""}. Бери, что проще достать.`,
+    ahead && ahead.e.later && `Сейчас сильнее ${said(ahead)}: ${f(ahead)[1]} ${percent(ahead.e[f(ahead)[0]])} против ${percent(v.e[f(ahead)[0]])}. После кампании слабее: ${percent(ahead.e.later[f(ahead)[0]])} против ${percent(v.e.later[f(ahead)[0]])}.`].filter(Boolean);
 }
 const open_ = (x) => open(x.slot, x.id);
 

@@ -15,6 +15,7 @@ const HOLD = { resists: "Не опускать сопротивления", mana
 
 const ATTRS = { str: "силы", dex: "ловкости", int: "интеллекта" };
 const FAINT = 2.5; // столько должна дать пара, чтобы назвать её хотя бы небольшим выигрышем
+const SLIP = 1, GAP = 2; // на столько процентов и единиц сопротивления в такой паре ещё можно просесть
 const TRIES = 6, ROUNDS = 5; // сколько лучших на цель проверяем до конца и сколько раз берём следующих
 const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
 const lowest = (n) => Math.min(...ELEMENTS.map((k) => n[k]));
@@ -138,7 +139,9 @@ function* search(list, { keep = [], hold = [], risk = 10 } = {}) {
   // Пара из двух вещей, каждая из которых одна сделала бы хуже. Выигрыш мал для настоящего совета, но сам игрок её не заметит.
   // Такую называем одну и отдельно, и только если она ничего не отнимает.
   const single = new Set(alone.map((x) => `${x.place}=${x.id}`)), rules = { keep, hold, risk }, aims = MODES.filter((m) => ["damage", "life"].includes(m.id));
-  const worthy = (s) => !breach(s.items, s.e, rules) && !(s.e.now.spirit < s.e.was.spirit) && !contest(together(s.items), s.e, { keep }, true);
+  // Размен небольшим выигрышем не называем: не падает ни урон (и по боссу, и обычным выстрелом), ни живучесть, ни здоровье с маной, ни сопротивления.
+  const whole = ({ was, now, ...e }) => [e.damage, e.hit, e.life].every((n) => n == null || n > -SLIP) && ["boss", "hitBoss", "life", "pool"].every((k) => !(was[k] > 0) || now[k] == null || now[k] > was[k] * (1 - SLIP / 100)) && [...ELEMENTS, "chaos"].every((k) => was[k] == null || now[k] == null || now[k] > was[k] - GAP);
+  const worthy = (s) => whole(s.e) && !breach(s.items, s.e, rules) && !(s.e.now.spirit < s.e.was.spirit) && !contest(together(s.items), s.e, { keep }, true);
   const faint = [...known.values()].filter((s) => s.items.length === 2 && s.items.every((x) => !x.dear && single.has(`${x.place}=${x.id}`)) && worthy(s))
     .map((s) => { const [score, mode] = aims.map((m) => [m.score(s.e), m]).sort((a, b) => b[0] - a[0])[0]; return { ...s, score, mode }; })
     .filter((s) => s.score >= FAINT && !tops.some((t) => t.best && s.items.every((x) => t.best.items.some((i) => i.id === x.id)))).sort((a, b) => b.score - a.score).slice(0, 3);

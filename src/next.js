@@ -17,7 +17,8 @@ function nextSteps({ list = [], runes = null, holes = 0, way = null, room = null
   if (top) today.push({ kind: "wear", title: `${top.advice.label === "Надень" ? "Надень" : "Примерь"} «${top.name}»`, slot: top.slot, id: top.id, e: top.compare.exact,
     why: [top.compare.name ? `вместо «${top.compare.name}»` : "место свободно", top.advice.label !== "Надень" && top.advice.why, !owned(top) && "ты её смотрел, но есть ли она у тебя, не отмечено", ready.length > 1 && `подходящих вещей ещё ${ready.length - 1}, после этой пересчитаю`].filter(Boolean) });
   const set = runes?.variants?.find((v) => v.key === runes.picked) || runes?.variants?.[0];
-  if (set && holes) today.push({ kind: "runes", title: `Вставь руны: ${named(set)}`, tab: "runes", e: set.e, why: [`пустых гнёзд: ${holes}`, "вынуть руну потом нельзя"] });
+  const twin = set === runes?.variants?.[0] && runes?.variants?.find((v) => v.key === runes.twin);
+  if (set && holes) today.push({ kind: "runes", title: `Вставь руны: ${named(set)}`, tab: "runes", e: set.e, why: [`пустых гнёзд: ${holes}`, set.e?.later && `после кампании живучесть ${set.e.later.life < 0 ? "−" : "+"}${Math.abs(Math.round(set.e.later.life))}%`, twin && `не хуже и ${named(twin)}`, "вынуть руну потом нельзя"].filter(Boolean) });
   today.sort((a, b) => worth(b.e) - worth(a.e));
   out.push(...today);
   if (check) out.push({ kind: "rewards", title: `Проверь награды кампании: ${check}`, tab: "rewards", why: ["это прибавки навсегда, а взяты ли они, по файлу не видно"] });
@@ -42,6 +43,9 @@ function aboutFind(r) {
     r.seen > 0 && !r.better && `просмотренных на это место: ${r.seen}, лучше надетого среди них нет`,
     r.cost?.now > r.cost?.was * 1.05 && `расход маны вырос бы с ${n(r.cost.was)} до ${n(r.cost.now)} в секунду`,
     r.spirit?.now < r.spirit?.was && `дух упал бы с ${Math.round(r.spirit.was)} до ${Math.round(r.spirit.now)}: его держат включённые умения`,
+    r.charms?.now < r.charms?.was && `мест под обереги стало бы ${r.charms.now} вместо ${r.charms.was}`,
+    // Прикидка берёт основу со средним числом мест, 2 из 1–3: настоящий пояс может оказаться беднее.
+    r.slot === "belt" && r.charms?.now >= r.charms?.was && r.charms.now - 1 < r.charms.was && `мест под обереги здесь ${r.charms.now}, как с обычным поясом. Если на найденном на одно меньше, станет ${r.charms.now - 1} вместо ${r.charms.was}`,
     r.hidden?.length && `на надетом не посчитано «${r.hidden.join("», «")}», поэтому прибавка может быть завышена`].filter(Boolean);
 }
 module.exports = { nextSteps, aboutFind };
