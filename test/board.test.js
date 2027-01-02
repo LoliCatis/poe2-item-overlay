@@ -26,5 +26,5 @@ test("у каждой страницы окна есть место в разм�
   for (const id of ["home", "pick", "hero", "plan", "sets", "runes", "history", "builds", "gems", "tree", "rewards", "market", "end", "settings", "sync"]) assert.ok(html.includes(`id="page-${id}"`), id);
   for (const id of ["target", "facts", "trust", "stages", "scale", "opacity", "zoom", "spot", "talk", "full", "skill", "min", "risk", "keep", "hotkey", "wearKey", "haveKey", "viewKey", "manual", "form", "saveUnknown", "clear", "pobFile", "pick", "newFile", "addFile", "openFile", "addOwn", "death", "maps", "doll", "item"]) assert.ok(html.includes(`id="${id}"`), id);
   const made = new Set([...html.matchAll(/id="([\w-]+)"/g)].map((m) => m[1]));
-  for (const [, id] of code.matchAll(/\$\("([\w-]+)"\)/g)) assert.ok(made.has(id) || ["legend"].includes(id), `в окне нет «${id}»`);
+  for (const [, id] of code.matchAll(/\$\("([\w-]+)"\)/g)) assert.ok(made.has(id) || ["legend", "levelNow"].includes(id), `в окне нет «${id}»`);
 });

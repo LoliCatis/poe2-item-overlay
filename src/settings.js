@@ -970,7 +970,9 @@ function render(c) {
   if (first && !picked) tab = "settings";
 
   $("name").textContent = b ? b.name : "Мой персонаж";
-  $("from").textContent = [`${c.now.level} уровень${auto && b.level >= c.now.level ? " по файлу" : ""}`, auto && (ASCENDANCY[b.className] || b.className), c.exact.skillName, c.goalNow ? c.goalNow.name : c.guide.title].filter(Boolean).join(", ");
+  // Уровень в шапке ведёт туда, где его меняют: файл отстаёт от игры.
+  const reached = button(`${c.now.level} уровень`, () => { go("home"); $("levelNow")?.select(); }, "link"); reached.title = "Указать уровень";
+  $("from").replaceChildren(auto ? reached : `${c.now.level} уровень`, [auto && b.level >= c.now.level ? " по файлу" : "", ...[auto && (ASCENDANCY[b.className] || b.className), c.exact.skillName, c.goalNow ? c.goalNow.name : c.guide.title].filter(Boolean).map((t) => `, ${t}`)].join(""));
   const waits = toCheck(c).length + (c.sync?.newer ? 1 : 0), sync = $("refresh");
   sync.className = `btn ${c.fresh.old || waits ? "old" : ""}`;
   sync.replaceChildren("Обновить", el("small", "", b && !c.profile.manual ? `файл ${ago(c.sync?.changed || b.time)}` : c.profile.manual ? "числа вручную" : "нет персонажа"));
