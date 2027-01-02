@@ -15,12 +15,18 @@ function near(a, b) {
 // Высота слова нужна как мера расстояний. Пятно рядом с буквами её раздувает, поэтому слишком высокие слова равняем на остальные.
 function flat(lines) {
   const all = lines.flat().filter((w) => w.text.trim()), tall = all.map((w) => w.h).sort((a, b) => a - b)[all.length >> 1] || 1;
+  // «1 422» Windows отдаёт двумя словами: соединяем, иначе вышло бы 1.
+  for (const w of [...all]) {
+    if (!/^\d{3}$/.test(w.text)) continue;
+    const head = all.find((x) => x !== w && /^[1-9]\d{0,1}$/.test(x.text) && Math.abs(x.y + x.h / 2 - w.y - w.h / 2) < 0.5 * tall && w.x - x.x - x.w > -2 && w.x - x.x - x.w < 0.7 * tall);
+    if (head) { all.splice(all.indexOf(head), 1); all[all.indexOf(w)] = { ...w, text: head.text + w.text, x: head.x, w: w.x + w.w - head.x }; }
+  }
   return all.map((w) => ({ ...w, key: clean(w.text), cx: w.x + w.w / 2, cy: w.y + w.h / 2, h: Math.min(w.h, 1.6 * tall) }));
 }
 const named = (words, name) => words.filter((w) => near(w.key, name));
 const row = (a, b) => Math.abs(a.cy - b.cy) < 0.7 * Math.max(a.h, b.h);
 const digits = (s) => String(s).replace(/(?<=\d)[oOоО]|[oOоО](?=\d)/g, "0").replace(/(?<=\d)[зЗ]|[зЗ](?=\d)/g, "3").replace(/[−–—]/g, "-");
-const whole = (s, max) => { const m = /^\D{0,2}?(\d{1,5})\D{0,1}$/.exec(digits(s).replace(/(?<=\d)[\s.,](?=\d{3}\b)/g, "")); return m && Number(m[1]) <= max ? Number(m[1]) : null; };
+const whole = (s, max) => { const m = /^[^\p{L}\d]{0,2}(\d{1,5})[^\p{L}\d]?$/u.exec(digits(s).replace(/(?<=\d)[\s.,](?=\d{3}\b)/g, "")); return m && Number(m[1]) <= max ? Number(m[1]) : null; };
 
 const HERO = ["сопротивления", "здоровье", "уклонение", "ловкость", "интеллект", "сила", "мана", "огонь", "холод", "молния", "хаос", "дух", "броня"];
 const has = (words, list) => list.filter((n) => words.some((w) => near(w.key, n)));
@@ -29,7 +35,9 @@ function panelOf(lines, w, h) {
   const words = flat(lines), side = words.filter((x) => x.cx < 0.66 * h), all = clean(lines.map((l) => l.map((x) => x.text).join(" ")).join(" "));
   const box = { x: 0, y: 0, w: Math.min(w, Math.round(0.64 * h)), h: Math.round(0.8 * h) };
   if (has(side, ["ловкость", "интеллект"]).length && has(side, ["сопротивления", "уклонение", "броня"]).length && has(side, HERO).length >= 7) return { kind: "hero", box };
-  if (rowsOf(side).length >= 2 && (/вместимость|поддержки/.test(all) || named(side.filter((x) => x.cy < 0.12 * h), "умения").length)) return { kind: "skills", box };
+  // В списке наград тоже бывает «Уровень 19» и «поддержки», поэтому смотрим на заголовок и на то, где стоят уровни.
+  const u = 1080 / h, title = named(side.filter((x) => Math.abs(x.cx * u - 334) < 60 && Math.abs(x.cy * u - 69) < 25), "умения").length || /вместимость/.test(all);
+  if (title && !/рунотворческ/.test(all) && rowsOf(side.filter((x) => x.cy * u > 150)).filter((r) => Math.abs(r.at * u - 338) < 30).length >= 2) return { kind: "skills", box };
   const top = words.filter((x) => x.cy < 0.07 * h && Math.abs(x.cx - w / 2) < 0.3 * h);
   if (named(top, "пассивные").length || /осталось очков/.test(all)) return { kind: "tree" };
   return null;
@@ -49,7 +57,7 @@ function beside(words, name, max) {
 }
 // «75% (97%)»: что действует и сколько всего. Числа проверяют друг друга: действует меньше, только когда упёрлось в предел.
 function pair(line) {
-  const text = digits(line.map((x) => x.text).join("")).replace(/[oоOО]\/[oоOО0]|[°º]\/[oоOО0]/g, "%").replace(/\s/g, ""), m = /(-?\d{1,3})%+[([{]?(-?\d{1,3})%/.exec(text);
+  const text = digits(line.map((x) => x.text).join("")).replace(/[oоOО]\/[oоOО0]|[°º]\/[oоOО0]/g, "%").replace(/\s/g, ""), m = /(-?\d{1,3})%+[([{]?(-?\d{1,3})%/.exec(text) || /^(-?\d{1,3}?)(?:%|96)[([{](-?\d{1,3}?)(?:%|96)[)\]}]?$/.exec(text); // знак процента Windows иногда читает как 96
   if (!m) return null;
   const now = Number(m[1]), sum = Number(m[2]);
   return (now === sum ? now <= 90 : now < sum && now >= 75 && now <= 90) ? { sum } : null;
@@ -84,7 +92,7 @@ function rowsOf(words) {
   return named(words, "уровень").map((l) => {
     const n = right(words, l, 4).map((x) => whole(x.text, 40)).find((x) => x != null) ?? whole(l.text.replace(/^.*[:.]/, ""), 40);
     const name = words.filter((x) => x !== l && row(x, l) && x.x + x.w <= l.x + 2 && l.x - x.x < 20 * l.h && /\p{L}{3}|^(из|на|в|с|и|к|по)$/u.test(x.key)).sort((a, b) => a.x - b.x).map((x) => x.key).join(" ");
-    return name && n ? { name, level: n } : null;
+    return name && n ? { name, level: n, at: l.x } : null;
   }).filter(Boolean);
 }
 // Из трёх чтений берём то, что повторилось.
@@ -95,9 +103,12 @@ function hero(passes, h) {
   return out;
 }
 // names: русские имена умений, { имя, как его пишет Path of Building }.
-function skills(passes, names) {
+// strange: сколько на панели умений, которых у персонажа нет. Имя такого умения должно прочитаться буква в букву и дважды.
+function skills(passes, names, all = []) {
   const list = names.map(([ru, en]) => [clean(ru), en]), find = (t) => { const hit = list.filter(([n]) => n === t); return (hit.length ? hit : list.filter(([n]) => n.length > 7 && near(t, n))); };
   const seen = passes.map((p) => new Map(rowsOf(flat(p)).map((r) => { const hit = [...new Set(find(r.name).map((x) => x[1]))]; return hit.length === 1 ? [hit[0], r.level] : [null, 0]; })));
-  return [...new Set(seen.flatMap((m) => [...m.keys()]))].filter(Boolean).map((en) => ({ name: en, level: agreed(seen.map((m) => m.get(en) ?? null)) }));
+  const foreign = new Set(all.map(clean).filter((n) => !list.some(([x]) => x === n))), rows = passes.map((p) => new Set(rowsOf(flat(p)).map((r) => r.name).filter((n) => foreign.has(n)))), twice = [...new Set(rows.flatMap((r) => [...r]))].filter((n) => rows.filter((r) => r.has(n)).length > 1);
+  const out = [...new Set(seen.flatMap((m) => [...m.keys()]))].filter(Boolean).map((en) => ({ name: en, level: agreed(seen.map((m) => m.get(en) ?? null)) }));
+  return Object.assign(out, { strange: twice.length });
 }
 module.exports = { near, LEVEL, panelOf, hero, skills, readHero };

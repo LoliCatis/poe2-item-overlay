@@ -556,8 +556,12 @@ function commands.load(q)
 	kept, inserted = {}, {}
 	setGems(q.gems or {})
 	local given = giveRewards(q.rewards or {})
+	-- Сначала новые, потом снятые: при смене пути дальний конец ветки иначе остался бы без опоры и ушёл бы весь.
+	giveTalents(q.talents or {})
 	dropTalents(q.gone or {})
-	local marked = giveTalents(q.talents or {})
+	giveTalents(q.talents or {})
+	local marked = {}
+	for _, t in ipairs(q.talents or {}) do local node = build.spec.nodes[t.id] if node and node.alloc then marked[#marked + 1] = t.id end end
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }
 	-- Метка без урона главной быть не может, даже если камней у неё столько же или больше.

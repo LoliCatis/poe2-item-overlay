@@ -22,8 +22,8 @@ const start = nodes.find((n) => inside(n) && n.x < -3000).id, real = grow(start,
 function draw(on, cover = []) {
   const bgra = Buffer.alloc(W * H * 4), put = (x, y, [r, g, b]) => { if (x >= 0 && y >= 0 && x < W && y < H) { const i = (y * W + x) * 4; bgra[i] = b; bgra[i + 1] = g; bgra[i + 2] = r; } };
   for (let i = 0; i < W * H; i++) { const v = 10 + ((i * 7919) % 9); bgra[i * 4] = v + 8; bgra[i * 4 + 1] = v; bgra[i * 4 + 2] = v; }
-  const set = new Set(on), gold = [190, 150, 80], grey = [62, 56, 46];
-  for (const n of nodes) for (const o of n.links) { const m = by.get(o), d = Math.hypot(m.x - n.x, m.y - n.y) * s; for (let t = 0; t <= d; t++) put(Math.round((n.x + ((m.x - n.x) * t) / d) * s + W / 2), Math.round((n.y + ((m.y - n.y) * t) / d) * s + H / 2), set.has(n.id) && set.has(o) ? gold : grey); }
+  const set = new Set(on), gold = [126, 100, 58], grey = [62, 56, 46];
+  for (const n of nodes) for (const o of n.links) { const m = by.get(o), d = Math.hypot(m.x - n.x, m.y - n.y) * s; for (let t = 0; t <= d; t++) for (const [p, q] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) put(Math.round((n.x + ((m.x - n.x) * t) / d) * s + W / 2) + p, Math.round((n.y + ((m.y - n.y) * t) / d) * s + H / 2) + q, set.has(n.id) && set.has(o) ? gold : grey); }
   for (const n of nodes) {
     const cx = n.x * s + W / 2, cy = n.y * s + H / 2, r = (n.type === "Notable" ? 55 : 37) * s;
     for (let y = Math.floor(cy - r - 2); y <= cy + r + 2; y++) for (let x = Math.floor(cx - r - 2); x <= cx + r + 2; x++) { const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy); if (d < r + 1.3) put(x, y, d > r - 1.3 ? (set.has(n.id) ? gold : grey) : [90, 95, 110]); }
@@ -49,4 +49,7 @@ test("чужое дерево и экран без дерева ничего н�
   assert.ok(["strange", "few"].includes(readTree(draw(other), nodes, real).error));
   const noise = Buffer.alloc(W * H * 4); for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24;
   assert.equal(readTree({ w: W, h: H, bgra: noise }, nodes, real).error, "place");
+});
+test("серое окно поверх дерева талантов не снимает", () => {
+  for (const c of [34, 45, 58]) { const f = draw(real), t = by.get(real[20]), x0 = Math.round(t.x * s + W / 2) - 150, y0 = Math.round(t.y * s + H / 2) - 120; for (let y = Math.max(0, y0); y < Math.min(H, y0 + 240); y++) for (let x = Math.max(0, x0); x < Math.min(W, x0 + 300); x++) { const i = (y * W + x) * 4; f.bgra[i] = f.bgra[i + 1] = f.bgra[i + 2] = c; } assert.deepEqual([readTree(f, nodes, real).added || [], readTree(f, nodes, real).removed || []], [[], []]); }
 });

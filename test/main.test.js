@@ -767,6 +767,7 @@ test("F3 на панелях игры обновляет персонажа бе
   const at = (text, x, y) => text.split(" ").map((t, i, all) => ({ text: t, x: x + all.slice(0, i).join(" ").length * 9 + (i ? 9 : 0), y, w: t.length * 9, h: 14 }));
   const look = async (...answers) => { looks.length = 0; const done = keys.F3(); for (const a of answers) { const q = await until(() => looks.shift()); if (q.cmd === "read") eye.emit("message", { id: q.id, taken: true, rect }); eye.emit("message", { id: q.id, ...a(q) }); } await done; };
   // Расчёт ещё не знает дерева: просим заново, сменив этап туда и обратно.
+  fs.utimesSync(view().build.file, new Date(1e12), new Date(1e12)); ipc.save({ pobFile: view().build.file });
   engine.emit("exit"); await tick();
   const { stage } = view().profile; ipc.save({ stage: view().stages.find((x) => x.id !== stage).id }); reply(await next("start"), {}); await loaded(); ipc.save({ stage }); await loaded();
   const was = view().build.level, words = (level) => [at(`Уровень ${level} Снайпер`, 78, 129), at("Сила", 413, 129), at("105", 541, 129), at("Ловкость", 413, 153), at("95", 541, 153), at("Интеллект", 413, 177), at("100", 541, 177), at("Огонь", 114, 480), at("75% (81%)", 226, 480)];
@@ -780,10 +781,11 @@ test("F3 на панелях игры обновляет персонажа бе
   // Сила выше расчёта на 5, ловкость ниже на 5: на новом узле выбрана сила.
   assert.deepEqual((await loaded({ marked: [7, 8] })).talents, [{ id: 7 }, { id: 8, pick: 1 }]);
   assert.deepEqual(view().sync.edits.slice(0, 2).map((e) => [e.kind, e.name]), [["hero", `Уровень ${was + 2}`], ["tree", "Взято: 2 таланта, снято: 1 талант"]]);
-  const rows = [at("Вместимость камней поддержки", 200, 105), at("Вольтова метка", 167, 200), at("Уровень: 16", 337, 202)], name = require("../src/data/gems.json")["Voltaic Mark"]; rows[1] = at(name, 167, 200);
+  const rows = [at("Умения", 300, 62), at("Вместимость камней поддержки", 200, 105), at("Выстрел из лука", 167, 350), at("Уровень: 16", 337, 352), at("Вольтова метка", 167, 200), at("Уровень: 16", 337, 202)], name = require("../src/data/gems.json")["Voltaic Mark"]; rows[4] = at(name, 167, 200);
   await look(() => ({ panel: "skills", h: 1080, rect, passes: [rows, rows] }));
   assert.deepEqual((await loaded()).gems, { "Voltaic Mark": 15 });
   assert.ok(view().sync.edits.some((e) => e.kind === "gems" && /\+2$/.test(e.name)));
+  fs.utimesSync(view().build.file, new Date(1e12), new Date(1e12));
   const disk = JSON.parse(fs.readFileSync(path.join(home, "sync.json"), "utf8")); assert.ok(Object.values(disk.of).some((r) => r.scan?.gems["Voltaic Mark"]?.level === 15));
   for (const kind of ["hero", "tree", "gems"]) ipc.scanUndo(kind);
   const back = await loaded(); assert.deepEqual([back.talents, back.gone, back.gems, view().now.level, view().sync.check], [[], [], {}, was, null]);

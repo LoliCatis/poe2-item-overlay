@@ -110,23 +110,33 @@ function pixel({ w, bgra }, x, y, c) {
 }
 const median = (list) => list.sort((a, b) => a - b)[list.length >> 1];
 const ROUND = Array.from({ length: 32 }, (_, i) => [Math.cos((i * Math.PI) / 16), Math.sin((i * Math.PI) / 16)]);
-// Рамка: насколько светлая, насколько краснее зелёного и желтее серого. null: узел закрыт или за краем.
+const RINGS = [0.3, 0.65, 1, 1.35];
+// Рамка: насколько светлая, насколько краснее зелёного и желтее серого. null: узел за краем или под частью игры.
+// spread: пестрота узла, edge: насколько рамка светлее места вокруг. У чужого окна поверх дерева нет ни того, ни другого.
 function frameOf(frame, v, n) {
-  const x = n.x * v.s + v.x, y = n.y * v.s + v.y, r = (big(n) ? 55 : 37) * v.s, edge = r + 4;
+  const x = n.x * v.s + v.x, y = n.y * v.s + v.y, r = (big(n) ? 55 : 37) * v.s, edge = r * 1.5 + 2;
   for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (!free(x + a * edge, y + b * edge, frame.w, frame.h)) return null;
   if (Math.hypot(n.x, n.y) < DISC) return null;
-  const of = (c) => median(ROUND.map(([a, b]) => pixel(frame, x + a * r, y + b * r, c))), R = of(2), G = of(1), B = of(0);
-  return { light: Math.min(R, G), red: R - G, blue: R - B };
+  const of = (c, q = 1) => median(ROUND.map(([a, b]) => pixel(frame, x + a * r * q, y + b * r * q, c))), R = of(2), G = of(1), B = of(0), light = Math.min(R, G);
+  const all = RINGS.flatMap((q) => ROUND.filter((_, i) => i % 2).map(([a, b]) => Math.max(...[0, 1, 2].map((c) => pixel(frame, x + a * r * q, y + b * r * q, c))))), mean = all.reduce((t, p) => t + p, 0) / all.length;
+  return { light, red: R - G, blue: R - B, spread: Math.sqrt(all.reduce((t, p) => t + (p - mean) ** 2, 0) / all.length), edge: light - Math.min(of(2, 1.5), of(1, 1.5)) };
 }
 // Взят, не взят или непонятно. Числа сверены со снимком игры: у взятых рамка не темнее 71 и желтее серого на 42, у остальных не светлее 65 и на 21.
-// Совсем тёмное место чем-то закрыто. Цветную рамку талантов для одного набора оружия за пустую не принимаем.
-const verdict = (f) => (!f ? null : f.light >= 67 && f.blue >= 32 ? true : f.light >= 28 && f.light < 67 && f.blue < 26 && Math.abs(f.red) < 14 ? false : null);
+// Совсем тёмное или ровное место чем-то закрыто. Цветную рамку талантов для одного набора оружия за пустую не принимаем.
+// gain: насколько снимок ярче того, по которому сверяли.
+function verdict(f, gain = 1) {
+  if (!f) return null;
+  const light = f.light / gain, blue = f.blue / gain;
+  if (f.spread != null && f.spread / gain < 16) return null;
+  if (light >= 67 && blue >= 32) return true;
+  return light >= 28 && light < 67 && blue < 26 && Math.abs(f.red) / gain < 14 && (f.edge == null || f.edge / gain >= 15) ? false : null;
+}
 // У гнезда самоцвета своя рамка, поэтому смотрим на линию к нему: у взятых она золотая.
-function lineLit(frame, v, a, b) {
+function lineLit(frame, v, a, b, gain) {
   const x0 = a.x * v.s + v.x, y0 = a.y * v.s + v.y, dx = b.x * v.s + v.x - x0, dy = b.y * v.s + v.y - y0, d = Math.hypot(dx, dy), from = (55 * v.s + 2) / d;
   if (from > 0.4 || !free(x0, y0, frame.w, frame.h) || !free(x0 + dx, y0 + dy, frame.w, frame.h)) return null;
   const all = Array.from({ length: 15 }, (_, i) => { const t = from + ((1 - 2 * from) * i) / 14; return [2, 1, 0].map((c) => pixel(frame, x0 + dx * t, y0 + dy * t, c)); }), [R, G, B] = [0, 1, 2].map((c) => median(all.map((p) => p[c])));
-  return verdict({ light: Math.min(R, G), red: R - G, blue: R - B });
+  return verdict({ light: Math.min(R, G), red: R - G, blue: R - B }, gain);
 }
 
 // taken: что взято по прежним данным. Ответ: что прибавилось и убавилось среди видимого.
@@ -144,23 +154,34 @@ function readTree(frame, nodes, taken, last) {
       if (f > fit) { fit = f; Object.assign(view, v); again = true; }
     }
   }
+  // Яркость в игре у всех разная: взятых рамок много, по ним её и узнаём. Оттенок от яркости не зависит.
+  const shine = sharp.map((n) => frameOf(frame, view, n)).filter((f) => f.light > 20 && f.blue / f.light > 0.35 && f.spread > 10).map((f) => f.light), gain = shine.length < 5 ? 1 : Math.max(0.6, Math.min(1.7, median(shine) / 99));
   const was = new Set(taken), by = new Map(nodes.map((n) => [n.id, n])), links = new Map(nodes.map((n) => [n.id, new Set()]));
   for (const n of nodes) for (const o of n.links) if (by.has(o)) { links.get(n.id).add(o); links.get(o).add(n.id); }
   const real = nodes.filter((n) => ["Normal", "Notable", "Keystone", "Socket"].includes(n.type)), says = new Map(real.map((n) => {
-    if (n.type !== "Socket") return [n.id, verdict(frameOf(frame, view, n))];
-    const all = [...links.get(n.id)].map((o) => lineLit(frame, view, n, by.get(o)));
-    return [n.id, all.includes(true) ? true : all.length && all.every((x) => x === false) ? false : null];
+    if (n.type !== "Socket") return [n.id, verdict(frameOf(frame, view, n), gain)];
+    // Снятым гнездо не называем: пустую линию от закрытой не отличить.
+    return [n.id, [...links.get(n.id)].some((o) => lineLit(frame, view, n, by.get(o), gain)) || null];
   }));
   const mine = real.filter((n) => was.has(n.id)), seen = mine.filter((n) => says.get(n.id) !== null), still = seen.filter((n) => says.get(n.id)).length;
   const others = real.filter((n) => !was.has(n.id) && says.get(n.id) !== null), lit = others.filter((n) => says.get(n.id)).length;
-  const more = { view, seen: seen.length, still, others: others.length, lit, all: mine.length };
+  const more = { view, seen: seen.length, still, others: others.length, lit, all: mine.length, gain };
   if (seen.length < 5) return { error: "few", ...more };
   // Почти ничего не сошлось: это чужое дерево, сброс или другой вид рамок. Сами такое не решаем.
   if (still < seen.length * 0.6 || lit > Math.max(25, others.length * 0.06)) return { error: "strange", ...more };
-  const now = new Set(mine.filter((n) => says.get(n.id) !== false).map((n) => n.id)), removed = mine.filter((n) => says.get(n.id) === false).map((n) => n.id);
+  let removed = mine.filter((n) => says.get(n.id) === false).map((n) => n.id);
+  const now = new Set(mine.filter((n) => says.get(n.id) !== false).map((n) => n.id));
   // Новый узел обязан продолжать взятое: так случайный отблеск талантом не станет.
   const added = [];
-  for (let grew = true; grew;) { grew = false; for (const n of real) if (!now.has(n.id) && !was.has(n.id) && says.get(n.id) && [...links.get(n.id)].some((o) => now.has(o))) { now.add(n.id); added.push(n.id); grew = true; } }
-  return { added, removed, ...more };
+  for (let grew = true; grew;) { grew = false; for (const n of real) if (!now.has(n.id) && !was.has(n.id) && says.get(n.id) && [...links.get(n.id)].some((o) => now.has(o) && lineLit(frame, view, n, by.get(o), gain) !== false)) { now.add(n.id); added.push(n.id); grew = true; } }
+  // Игра не даёт снять талант, на котором держатся другие. Вышло так: значит, часть дерева чем-то закрыта, и снятым не верим.
+  const reach = (set) => { const open = taken.filter((id) => set.has(id) && by.get(id)?.type === "ClassStart"), walk = (from) => { const got = new Set(from); for (const id of got) for (const o of links.get(id) || []) if (set.has(o)) got.add(o); return got; };
+    if (open.length) return walk(open); let best = new Set(); const left = new Set(set); for (const id of set) if (left.has(id)) { const got = walk([id]); got.forEach((x) => left.delete(x)); if (got.size > best.size) best = got; } return best; };
+  let doubt = false;
+  if (removed.length) {
+    const rest = new Set([...taken.filter((id) => by.has(id) && !removed.includes(id)), ...added]), held = reach(new Set([...rest, ...removed])), still = reach(rest);
+    if ([...rest].some((id) => held.has(id) && !still.has(id))) { removed = []; doubt = true; }
+  }
+  return { added, removed, doubt, ...more };
 }
 module.exports = { readTree, locate, frameOf, verdict, lineLit, free, FAR };

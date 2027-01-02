@@ -284,6 +284,8 @@ function readBuild(entry) {
 }
 // Уровни умений, прочитанные в игре, поверх тех, что в файле. fileSkills: как было в файле.
 function layGems() {
+  const settled = fresh.settleFile(record().scan, learnt[owner], build.time);
+  if (settled) { learnt[owner] = settled.marks; saveMarks(); setScan(settled.scan); }
   const skills = build.fileSkills || build.skills;
   build = { ...build, skills: fresh.withGems(skills, fresh.gemsNow(record().scan, skills)), fileSkills: skills };
 }
@@ -1114,6 +1116,7 @@ async function readList() {
 // --- Персонаж с экрана игры. По нажатию игрока, вместо нового импорта: уровень и числа с панели героя, уровни умений, таланты с дерева. ---
 const CLASSES = { снайпер: "Deadeye" }; // русские имена сверены с игрой, остальные классы пока не сравниваем
 const sayScan = (k) => `${sync.NAMES[k].toLowerCase()}`;
+let asking = { who: "", at: 0, gems: {} }; // уровни умений, которые просили подтвердить
 let treeView = null; // где в прошлый раз нашли дерево: в следующий раз ищем с того же отдаления
 function setScan(scan, more = {}) { setRecord({ ...more, scan }); }
 async function readPanel(r, askTree) {
@@ -1127,8 +1130,9 @@ function readHeroPanel(r) {
   // В журнал идут только числа: имя персонажа не пишем.
   const log = { read: Object.fromEntries(Object.entries(read).filter(([k]) => k !== "who")) };
   if (read.level && read.level < file) return { ...log, said: "другой персонаж", text: `На экране ${read.level} уровень, а в файле уже ${file}. Похоже, это другой персонаж: ничего не менял` };
-  const seen = Object.keys(CLASSES).find((c) => panels.near(read.who || "", c));
-  if (seen && build.className && CLASSES[seen] !== build.className) return { ...log, said: "другой персонаж", text: "Похоже, на экране другой персонаж: ничего не менял" };
+  const seen = Object.keys(CLASSES).find((c) => (read.who || "").split(" ").some((w) => panels.near(w, c)));
+  // Имя класса прочитано, а у персонажа из файла оно другое. Классы, русских имён которых не знаем, сравниваем только с известным.
+  if (seen ? build.className && CLASSES[seen] !== build.className : read.who && Object.values(CLASSES).includes(build.className)) return { ...log, said: "другой персонаж", text: "Похоже, на экране другой персонаж: ничего не менял" };
   const at = Date.now(), key = gearKey(), { hero, lost } = fresh.heroOf(read, p, at, key), was = levelNow();
   if (lost.length > 7) return { ...log, said: "не прочитал", text: "Панель героя вижу, а числа не разобрал. Нажми ещё раз" };
   const game = Object.fromEntries(fresh.RESIST.filter((k) => hero[k] != null).map((k) => [k, hero[k]]));
@@ -1158,12 +1162,15 @@ function settlePicks() {
 function readSkillPanel(r) {
   const skills = build.fileSkills || build.skills, names = skills.map((s) => [gem(s.name), s.name]), engine = exact.gemLevels();
   if (!engine) return { said: "ждём расчёт", text: "Ещё считаю персонажа. Нажми через минуту" };
-  const seen = panels.skills(r.passes, names), got = fresh.putGems(seen, { skills, engine, scan: record().scan, at: Date.now() }), log = { seen };
-  if (!got.up.length && !got.same && !got.low.length) return { ...log, said: "не прочитал", text: "Панель умений вижу, а уровни не разобрал. Нажми ещё раз" };
+  const seen = panels.skills(r.passes, names, Object.values(GEMS)), log = { seen, strange: seen.strange };
+  if (seen.strange > seen.length) return { ...log, said: "другой персонаж", text: "Этих умений нет у персонажа из файла. Если умения новые, нужен импорт. Ничего не менял" };
+  const sure = asking.who === owner && Date.now() - asking.at < 12e4 ? asking.gems : {}, got = fresh.putGems(seen, { skills, engine, scan: record().scan, at: Date.now(), sure }), unsure = Object.keys(got.ask);
+  asking = { who: owner, at: Date.now(), gems: got.ask };
+  if (!got.up.length && !got.same && !got.low.length && !unsure.length) return { ...log, said: "не прочитал", text: "Панель умений вижу, а уровни не разобрал. Нажми ещё раз" };
   setScan(got.scan);
   layGems();
   const say = (list) => list.map((x) => `«${gem(x.name || x)}»${x.level ? ` ${x.level}` : ""}`).join(", ");
-  return { ...log, said: "умения", text: [got.up.length ? `Обновил уровни: ${say(got.up)}` : got.same ? "Уровни умений те же" : "", got.low.length ? `В игре ниже, чем в расчёте: ${say(got.low)}. Отметь новые вещи через ${profile.wearKey}` : "", got.unread.length ? `Не разобрал: ${say(got.unread)}` : "", "Остальные умения: прокрути список и нажми ещё раз"].filter(Boolean).join(". ") };
+  return { ...log, said: "умения", text: [unsure.length ? `${got.item ? "Все умения выше. Новая вещь? Отметь её через " + profile.wearKey : `Большой рост: ${say(unsure)}`}. Если это камни, нажми ещё раз` : "", got.up.length ? `Обновил уровни: ${say(got.up)}` : got.same ? "Уровни умений те же" : "", got.low.length ? `В игре ниже, чем в расчёте: ${say(got.low)}. Отметь новые вещи через ${profile.wearKey}` : "", got.unread.length ? `Не разобрал: ${say(got.unread)}` : "", "Остальные умения: прокрути список и нажми ещё раз"].filter(Boolean).join(". ") };
 }
 async function readTreePanel(askTree, mine) {
   const nodes = exact.map();
@@ -1180,7 +1187,7 @@ async function readTreePanel(askTree, mine) {
   saveMarks();
   setScan(put.scan);
   const left = treeNow().behind, n = (x) => fresh.MANY(x, "талант", "таланта", "талантов"), free = t.added.filter((id) => put.marks[id]?.guess).length;
-  return { ...log, said: "дерево", added: t.added.length, removed: t.removed.length, text: [t.added.length || t.removed.length ? [t.added.length ? `Новых: ${n(t.added.length)}` : "", t.removed.length ? `снято: ${n(t.removed.length)}` : ""].filter(Boolean).join(", ") : "Новых талантов здесь нет",
+  return { ...log, said: "дерево", added: t.added.length, removed: t.removed.length, text: [t.added.length || t.removed.length ? [t.added.length ? `Новых: ${n(t.added.length)}` : "", t.removed.length ? `снято: ${n(t.removed.length)}` : ""].filter(Boolean).join(", ") : "Новых талантов здесь нет", t.doubt ? "Часть дерева закрыта чужим окном, снятых не считал" : "",
     left ? `Ещё до ${left} не вижу: отдали дерево до конца, сдвинь и нажми ещё раз` : "", free ? "Чтобы узнать выбранную характеристику, открой панель героя и нажми ещё раз" : ""].filter(Boolean).join(". ") };
 }
 // Вернуть то, что было в файле. kind: «hero», «tree» или «gems».
@@ -1189,7 +1196,7 @@ ipcMain.handle("scanUndo", (_, kind) => {
   const { scan, check } = record();
   if (kind === "hero") setScan({ ...scan, hero: null }, check && check.at === scan.hero?.at ? { check: null } : {});
   if (kind === "gems") { setScan({ ...scan, gems: {}, gemsAt: 0 }); layGems(); }
-  if (kind === "tree") { learnt[owner] = Object.fromEntries(Object.entries(learnt[owner] || {}).filter(([, m]) => !m.eye)); saveMarks(); setScan({ ...scan, gone: {}, treeAt: 0 }); }
+  if (kind === "tree") { const back = fresh.undoTree(scan, learnt[owner]); learnt[owner] = back.marks; saveMarks(); setScan(back.scan); }
   pushCharacter();
 });
 let again = null; // как перерисовать то, что сейчас на экране
@@ -1950,16 +1957,18 @@ async function lensTest() {
 }
 // Панели персонажа: нарисованы у нас, места те же, что в игре на экране 1920x1080.
 async function heroTest() {
-  const page = new BrowserWindow({ width: 1920, height: 1080, show: false, frame: false, webPreferences: { ...webPreferences, offscreen: true } });
+  const page = new BrowserWindow({ width: 1000, height: 700, show: false, frame: false, webPreferences: { ...webPreferences, offscreen: true } });
   let bad = false;
   for (const name of ["hero", "skills", "tree"]) {
     const drawn = new Promise((done) => page.webContents.on("paint", (_, __, image) => { if (page.webContents.getURL().endsWith(`#${name}`)) done(image); }));
     await page.loadFile(path.join(__dirname, "panels-sample.html"), { hash: name });
     page.webContents.invalidate();
     await drawn; await sleep(700);
-    const again = new Promise((done) => page.webContents.once("paint", (_, __, image) => done(image)));
-    page.webContents.invalidate();
-    const shot = await again, { width: w, height: h } = shot.getSize();
+    // Окно больше экрана Windows не даёт, а экран сборки мал, поэтому размер игры берём через отладку самой страницы.
+    const cdp = page.webContents.debugger; if (!cdp.isAttached()) cdp.attach("1.3");
+    await cdp.sendCommand("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+    const png = await cdp.sendCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1920, height: 1080, scale: 1 } });
+    const shot = nativeImage.createFromBuffer(Buffer.from(png.data, "base64")), { width: w, height: h } = shot.getSize();
     if (process.env.SELF_TEST_LENS) fs.writeFileSync(process.env.SELF_TEST_LENS.replace(/png$/, `${name}.png`), shot.toPNG());
     const r = await lens.ask({ cmd: "read", tag: "ru-RU", image: { bgra: shot.toBitmap(), w, h } });
     const got = r.panel === "hero" ? panels.hero(r.passes, r.h) : r.panel === "skills" ? panels.skills(r.passes, ["Lightning Arrow", "Barrage", "Lightning Rod"].map((n) => [gem(n), n])) : null;
