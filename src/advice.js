@@ -91,6 +91,21 @@ function prices(view, e, up) {
   if (was.chaos - now.chaos >= 20 && now.chaos < 0) out.push(`хаос упадёт до −${Math.abs(now.chaos)}%`);
   return out;
 }
+// Почему вещь нельзя назвать покупкой, какой бы ни была прибавка. hard: мешает всегда, soft: мешает только размену.
+function bar(e) {
+  const none = { hard: "", soft: "" }, { was, now, later } = e || {};
+  if (!was || !now) return none;
+  if (now.spirit < was.spirit) return { hard: `потеряешь ${Math.round(was.spirit - now.spirit)} духа`, soft: "" };
+  const dry = now.mana?.seconds;
+  if (dry != null && dry < 30 && (was.mana?.seconds == null || dry < was.mana.seconds * 0.7)) return { hard: `мана кончится за ${dry} с стрельбы`, soft: "" };
+  // Сопротивление мерим до предела и на обоих этапах: запас сверх 75% терять можно.
+  let worst = null;
+  for (const x of [e, later]) if (x?.was && x.now) for (const [key, name] of Object.entries(ELEMENTS)) {
+    const at = (n) => Math.min(x.now.cap?.[key] ?? CAP, n.full?.[key] ?? n[key]), from = at(x.was), to = at(x.now);
+    if (from - to >= 10 && !(worst && worst.by >= from - to)) worst = { by: from - to, text: `${name} ${Math.round(from)} → ${Math.round(to)}%` };
+  }
+  return { ...none, soft: worst?.text || "" };
+}
 // Замена лучше по числам, но за неё просят то, что в них не видно. Возвращает причину или пустую строку.
 // openly: размен и так показан всеми числами, как у комплектов, поэтому цена большой прибавки его не отменяет.
 function contest(view, e, profile, openly = false) {
@@ -162,4 +177,4 @@ function seal([label, why], { view, old, sure, profile }) {
   const firm = debt && label === "Надень" ? "Надень с оговоркой" : label;
   return { advice: [trust.level === "high" ? firm : SOFT[label][trust.level]?.better || "Недостаточно данных", told], sure: trust };
 }
-module.exports = { own, drains, seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };
+module.exports = { bar, own, drains, seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };

@@ -10,7 +10,7 @@ const { nextSteps, aboutFind } = require("./next");
 const trade = require("./trade");
 const { isPage, pageItems } = require("./page");
 const { pickBest, hiddenLosses } = require("./pick");
-const { own: linesOf } = require("./advice");
+const { own: linesOf, bar } = require("./advice");
 const outfit = require("./outfit");
 const { openCalc } = require("./calc");
 const { remember: recall, clean, rank, sameBody, reforged, twins, merge, GO, LOSES } = require("./seen");
@@ -740,7 +740,7 @@ function clock(what) {
   timing[what] = Date.now() - timing.at;
   if (timing.shown != null && timing.ready != null) { const { at, ...ms } = timing; timing = null; journal({ card: ms }); }
 }
-const packed = () => ({ ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, haveKey: profile.haveKey, full: profile.full, plain: profile.plain, scale: profile.scale, opacity: profile.opacity });
+const packed = () => ({ ...last, bar: bar(last.compare?.exact), source: undefined, guide: guide(), viewKey: profile.viewKey, haveKey: profile.haveKey, full: profile.full, plain: profile.plain, scale: profile.scale, opacity: profile.opacity });
 function hide() {
   shownAt = null; timing = null; lastSent = "";
   if (overlay.isVisible()) overlay.hide();

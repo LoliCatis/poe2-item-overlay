@@ -67,3 +67,22 @@ test("ответ всегда «бери» или «не бери»", () => {
   assert.equal(say("", e(-7), fit(null)), "Не бери");
   assert.equal(say("", e(-7), fit(5)), "Бери");
 });
+
+test("размен с дырой, потеря духа и сухая мана не «бери»", () => {
+  const { bar } = require("../src/advice");
+  const side = (x = {}) => ({ spirit: 133, fire: 73, cold: 45, lightning: 75, full: { fire: 73, cold: 45, lightning: 91 }, cap: { fire: 75, cold: 75, lightning: 75 }, mana: { seconds: 46 }, ...x });
+  const full = (fire, cold = 45, lightning = 91) => ({ full: { fire, cold, lightning } });
+  const say = (label, damage, life, now, more = {}) => { const exact = { damage, life, was: side(), now: side(now) }; return box.decide({ slot: "ring", sure: { level: "high" }, advice: { label, why: "причина" }, bar: bar(exact), ...more }, { exact }); };
+  for (const [args, why] of [
+    [["Спорная замена", 14, 0, full(40)], "Огонь 73 → 40%"],
+    [["Спорная замена", 17, -8, full(73, 31)], "Холод 45 → 31%"],
+    [["Спорная замена", 10, -5, { ...full(54), spirit: 100 }], "Потеряешь 33 духа"],
+    [["Спорная замена", 48, 0, { mana: { seconds: 16 } }], "Мана кончится за 16 с стрельбы"],
+    [["Надень", 0, 28, { spirit: 100 }], "Потеряешь 33 духа"],
+  ]) { const r = say(...args); assert.equal(r.label, "Не бери"); assert.equal(r.why, why); }
+  // Запас сверх предела и малая просадка не мешают.
+  assert.equal(say("Спорная замена", 30, -5, full(73, 45, 76)).label, "Бери");
+  assert.equal(say("Спорная замена", 30, -5, full(68)).label, "Бери");
+  assert.equal(say("Надень", 30, 5, full(60)).label, "Бери");
+  assert.equal(say("Надень", 0, 28, { spirit: 100 }, { owned: true }).label, "Оставь свою");
+});
