@@ -135,3 +135,20 @@ test("строка поиска: каждый кусок находит толь
   const ok = hero({ hits: { physical: 9000, fire: 9000, cold: 9000, lightning: 9000, chaos: 9000 }, resists: { fire: 110, cold: 110, lightning: 110, chaos: 75 }, measured: { fire: 75, cold: 75, lightning: 75, chaos: 75 } });
   assert.equal(search(ok, 0).line, "");
 });
+test("проклятие «Уязвимость к стихиям»: 75% от него не спасают, спасает запас сверх предела", () => {
+  const all = (n) => ({ fire: n, cold: n, lightning: n, chaos: 75 }), big = (n, hit) => hero({ level: 95, resists: all(n), measured: all(75), hits: { physical: hit, fire: hit, cold: hit, lightning: hit, chaos: hit } });
+  const r = ask(map([CURSE], 15), big(75, 9000));
+  assert.equal(r.advice.label, "Осторожно"); assert.match(r.advice.why, /под проклятием огонь 75% станет примерно 45%/);
+  assert.equal(ask(map([CURSE], 15), big(110, 9000)).advice.label, "Можно идти");
+  const dead = ask(map([CURSE], 15), big(75, 3000));
+  assert.equal(dead.advice.label, "Отложи"); assert.match(dead.advice.why, /под проклятием переживёшь/);
+  assert.equal(ask(map([CURSE])).advice.label, "Осторожно", "и без чисел движка");
+});
+test("незнакомое свойство камня не пропускаем молча, а пояснения игры за свойства не принимаем", () => {
+  const safe = hero({ level: 95 }), label = (t) => ask(t, safe).advice.label;
+  for (const odd of ["-20% к сопротивлению хаосу игроков", "Вас преследует древнее зло", "Древнее зло: пробуждается"]) { assert.equal(label(map([odd])), "Не уверен", odd); assert.equal(label(map([LIFE, odd])), "Не уверен", odd); }
+  const help = "Осквернено\n--------\nОтнесите его в устройство и откройте путь к новым землям.\n--------\nПримечание: ~price 1 exalted\n--------\n";
+  assert.equal(label(map([LIFE], 1, help)), "Можно идти");
+  assert.equal(label("Класс предмета: Путевые камни\nРедкость: Обычный\nПутевой камень (Ур. 1)\n--------\nУровень путевого камня: 1\nДоступно возрождений: 6\n--------\nУровень предмета: 70\n--------\nОтнесите его в устройство и откройте путь к новым землям."), "Можно идти");
+  assert.equal(label(map(["{ Суффикс «Силы» }", `${LIFE} (augmented)`, "(Пояснение к свойству)"])), "Можно идти");
+});

@@ -13,11 +13,17 @@ const low = (r) => [...ELEMENTS].sort((a, b) => r[a] - r[b])[0];
 const say = (grade, text) => () => [grade, text];
 const against = (key, name) => (r) => (r[key] >= 75 ? ["good", `${name} у тебя ${r[key]}%, сопротивление на пределе`] : [r[key] < 50 ? "trash" : "mid", `${name} у тебя всего ${r[key]}%`]);
 const weakest = (what) => (r) => [r[low(r)] < 75 ? "trash" : "mid", `${what}, а ${NAME[low(r)]} у тебя ${r[low(r)]}%`];
+// Сколько снимает проклятие карты, в файлах игры не сказано. Берём наименьшее, что Path of Building ставит этому умению. Запас сверх предела спасает.
+const WEAK = 30;
+function cursed(r, caps) {
+  const room = (k) => r[k] - WEAK - (caps?.[k] ?? 75), k = [...ELEMENTS].sort((a, b) => Math.min(0, room(a)) - Math.min(0, room(b)) || r[a] - r[b])[0], was = Math.min(caps?.[k] ?? 75, r[k]);
+  return room(k) >= 0 ? ["good", "запаса сопротивлений хватит и под проклятием"] : ["trash", `под проклятием ${NAME[k]} ${Math.round(was)}% станет примерно ${Math.round(Math.min(was, r[k] - WEAK))}%`];
+}
 // trash: опасно, mid: учти, good: не страшно. Числа персонажа берём, где они есть, остальное правила самой игры.
 const RULES = {
   MonsterDamageAsFire: against("fire", "огонь"), MonsterDamageAsCold: against("cold", "холод"), MonsterDamageAsLightning: against("lightning", "молния"),
   MonsterDamageAsChaos: (r) => [r.chaos >= 60 ? "good" : r.chaos < 30 ? "trash" : "mid", `хаос у тебя ${r.chaos}%`],
-  MonstersElementalPenetration: weakest("сопротивления станут слабее"), PlayerMaximumResists: weakest("предел сопротивлений упадёт"), PlayerElementalWeakness: weakest("проклятие снизит сопротивления"),
+  MonstersElementalPenetration: weakest("сопротивления станут слабее"), PlayerMaximumResists: weakest("предел сопротивлений упадёт"), PlayerElementalWeakness: (r, me) => cursed(r, me.caps),
   MonsterDamageIncrease: say("mid", "бьют больнее любым уроном"), MonsterSpeedIncrease: say("mid", "от быстрых труднее уйти"), MonsterCritIncrease: say("mid", "бывают внезапные сильные удары"),
   PlayerRecoveryRate: say("mid", "здоровье восстанавливается медленнее"),
   PlayerFlaskChargeGain: (r, me) => (dry(me) ? [me.mana.seconds < DRY ? "trash" : "mid", `флаконы копятся медленнее, а маны у тебя на ${me.mana.seconds} с стрельбы`] : ["mid", "флаконы копятся медленнее"]),
@@ -38,10 +44,10 @@ const EXTRA = { MonsterDamageAsFire: "fire", MonsterDamageAsCold: "cold", Monste
 const COUNTED = new Set([...Object.keys(EXTRA), "MonsterDamageIncrease", "MonstersElementalPenetration", "PlayerMaximumResists"]);
 function blows(me, mods, boss = null) {
   const sum = (ref) => mods.filter((m) => m.ref === ref).reduce((a, m) => a + m.value, 0);
-  const pen = sum("MonstersElementalPenetration"), cap = sum("PlayerMaximumResists"), more = 1 + sum("MonsterDamageIncrease") / 100;
+  const weak = sum("Curse"), pen = sum("MonstersElementalPenetration"), cap = sum("PlayerMaximumResists"), more = 1 + sum("MonsterDamageIncrease") / 100;
   const was = {}, now = {}, hold = {};
   for (const k of Object.keys(BLOW)) {
-    const top = me.caps?.[k] ?? 75, ele = ELEMENTS.includes(k), had = k === "physical" ? 0 : Math.min(top, me.resists[k]), got = k === "physical" ? 0 : Math.min(top - cap, me.resists[k]);
+    const top = me.caps?.[k] ?? 75, ele = ELEMENTS.includes(k), had = k === "physical" ? 0 : Math.min(top, me.resists[k]), got = k === "physical" ? 0 : Math.min(top - cap, me.resists[k] - (ele ? weak : 0));
     was[k] = had; now[k] = ele && got > 0 ? Math.max(0, got - pen) : got;
     // Движок мерил с сопротивлениями нынешнего этапа, переводим на те, что будут на карте.
     hold[k] = me.hits[k] * (100 - (k === "physical" ? 0 : Math.min(top, me.measured[k]))) / (100 - had);
@@ -92,7 +98,17 @@ function rule(mod, me, boss) {
 }
 const first = (text) => Number((text.match(/\d+(?:[.,]\d+)?/) || ["0"])[0].replace(",", "."));
 // Строки, которые свойствами не бывают: пояснения, уровень, подсказка игры.
-const NOT_MOD = /^(?:[-{(]|$|(?:Item Level|Уровень предмета|Requires|Требуется)|Can be used|Travel to|Можно использовать|Используйте|Путь|Corrupted$|Осквернено$|Unidentified|Неопознано)|: /i;
+const NOT_MOD = /^(?:-+$|[{(]|$|(?:Item Level|Уровень предмета|Requires|Требуется|Note|Примечание)|Can be used|Travel to|Можно использовать|Используйте|Путь |Corrupted$|Осквернено$|Mirrored$|Отражено$|Unidentified|Неопознано)/i;
+const ILVL = /^(?:Item Level|Уровень предмета): /i, TALK = /\d|монстр|игрок|област|monster|player|area/i;
+// Какие строки камня могут быть свойствами. До уровня предмета идут только его характеристики, сразу после него сами свойства: там незнакомо всё, чего нет в файлах игры.
+// Ниже лежат пояснения игры. Их дословно не знаем, поэтому там настораживают только строки с числами или про монстров, игроков и область.
+function modLines(map) {
+  const parts = [[]];
+  for (const l of map.body) { if (/^-+$/.test(l)) parts.push([]); else parts.at(-1).push(l); }
+  const list = parts.filter((p) => p.length), at = list.findIndex((p) => p.some((l) => ILVL.test(l)));
+  return list.slice(at + 1).flatMap((p, i) => { const sure = (at >= 0 && !i && !map.plain) || p.some((l) => DATA.maps[norm(l)]);
+    return p.map((text) => ({ text, odd: !NOT_MOD.test(text) && (sure || (TALK.test(text) && (at >= 0 || !/: /.test(text)))) })); });
+}
 // me: { resists: после кампании, level, caps, hits и measured: удары, которые переживёшь, и сопротивления, с которыми их мерил движок, mana, evade }
 function judgeMap(map, me) {
   const { level } = me;
@@ -101,7 +117,7 @@ function judgeMap(map, me) {
   if (/^(Unidentified|Неопознано)/m.test(map.text)) return stop("Сначала опознай", "свойства скрыты, среди них могут быть опасные", "mid");
   const mods = [], stats = [], strange = [], boss = bossHit(map.tier);
   let reward = 0;
-  for (const raw of map.body) {
+  for (const { text: raw, odd } of modLines(map)) {
     const key = DATA.maps[norm(raw)];
     if (key === "Reward") { reward++; continue; }
     if (key && RULES[key]) {
@@ -109,13 +125,15 @@ function judgeMap(map, me) {
       const mod = { ref: key, value: first(plainNumbers(raw)) }, [grade, use] = rule(mod, me, boss);
       mods.push(mod);
       stats.push({ text: plainNumbers(raw), ref: key, grade, label: MARK[grade], use, weight: 1, range: "" });
-    } else if (!NOT_MOD.test(raw) && /\d|монстр|игрок|област|monster|player|area/i.test(raw)) strange.push(plainNumbers(raw));
+    } else if (odd) strange.push(plainNumbers(raw));
   }
   for (const text of strange) stats.push({ text, grade: "unknown", label: "Не распознал", weight: 0 });
   stats.sort((a, b) => ORDER.indexOf(a.grade) - ORDER.indexOf(b.grade));
   const sure = ready(me), b = sure ? blows(me, mods, boss) : null, together = pairs(mods.map((m) => m.ref), me, b);
   const bad = stats.filter((s) => s.grade === "trash"), some = stats.filter((s) => s.grade === "mid").length, hard = stats.filter((s) => HARD.includes(s.ref)).length, area = map.tier && 64 + map.tier, ahead = area && level && area - level;
   const thin = b && boss && b.left[b.weak] < boss, slim = thin && b.hold[b.before] < boss;
+  // Под проклятием удар босса может стать смертельным, хотя без него запас был.
+  const hex = b && boss && !thin && mods.some((m) => m.ref === "PlayerElementalWeakness") ? blows(me, [...mods, { ref: "Curse", value: WEAK }], boss) : null, doom = hex && hex.left[hex.weak] < boss * 0.85;
   const blow = thin && `сильный удар босса здесь около ${round(boss)}, а переживёшь ты ${round(b.left[b.weak])}`;
   const facts = [thin && !slim && `Без этих свойств переживёшь ${round(b.hold[b.before])}.`, b && boss && !thin && `Самый сильный удар, который переживёшь на этой карте: ${round(b.left[b.weak])}. Босс бьёт примерно на ${round(boss)}.`,
     together.length > 1 && `Ещё: ${together.slice(1).join("; ")}.`, ahead >= 3 && `Монстры ${area} уровня, это на ${ahead} выше твоего.`, !stats.length && !reward && "Свойств нет: идти безопаснее, но и добычи меньше.",
@@ -123,7 +141,7 @@ function judgeMap(map, me) {
   const heavy = !b || b.top >= HURT || thin; // пара свойств откладывает карту, только если и удары стали заметно больнее
   const no = (why) => ({ label: "Отложи", tone: "trash", why }), slow = (why) => ({ label: "Осторожно", tone: "mid", why });
   const rest = bad.filter((s) => !sure || !COUNTED.has(s.ref)); // посчитанные движком уже внутри общего числа
-  const advice = b?.top >= DEADLY ? no(hurt(b)) : thin && !slim && b.left[b.weak] < boss * 0.85 ? no(blow) : heavy && (together.length > 1 || (together.length && (bad.length || b?.top >= SORE))) ? no(together[0])
+  const advice = b?.top >= DEADLY ? no(hurt(b)) : thin && !slim && b.left[b.weak] < boss * 0.85 ? no(blow) : doom ? no(`под проклятием переживёшь ${round(hex.left[hex.weak])}, а сильный удар босса здесь около ${round(boss)}`) : heavy && (together.length > 1 || (together.length && (bad.length || b?.top >= SORE))) ? no(together[0])
     : rest.length > 1 ? no(`для тебя опасны ${plural(rest.length, "свойство", "свойства", "свойств")}`) : hard > 2 ? no(`${plural(hard, "тяжёлое свойство", "тяжёлых свойства", "тяжёлых свойств")} сразу, вместе они складываются`)
     : b?.top >= SORE ? slow(hurt(b)) : rest.length ? slow(rest[0].use) : together.length ? slow(together[0]) : thin ? slow(blow) : some > (sure ? 2 : 1) ? slow(`${plural(some, "неприятное свойство", "неприятных свойства", "неприятных свойств")} сразу, вместе они складываются`)
       : strange.length ? { label: "Не уверен", tone: "unknown", why: "понял не все свойства, прочитай их сам" } : ahead >= 3 ? slow("монстры заметно выше уровнем") : { label: "Можно идти", tone: "good", why: "опасного для тебя в свойствах нет" };
