@@ -375,7 +375,7 @@ function drawPlan(c) {
   const list = fromPool(c), ready = list.filter(puts), doubt = list.filter((s) => s.advice.label === "Спорная замена");
   const row = (s) => { const b = button(null, () => open(s.slot, s.id), `row-item ${s.advice.tone}`); b.append(el("span", "", s.name, el("small", "", `${PLACES[s.slot]}. ${upper(s.advice.why)}${s.compare?.exact?.now?.spirit < s.compare?.exact?.was?.spirit ? `. Дух ${Math.round(s.compare.exact.was.spirit)} → ${Math.round(s.compare.exact.now.spirit)}` : ""}`)), el("b", "", s.advice.label)); return b; };
   const finds = el("section", "plate", null, el("h2", "", "Из твоих находок"), ready.length || doubt.length ? el("div", "", null, ready.length ? el("div", "finds", null, ...ready.map(row)) : null, doubt.length ? folded("doubt", `Спорные замены: ${doubt.length}`, el("div", "finds", null, ...doubt.map(row))) : null) : el("p", "", c.own ? (c.own.length ? "Среди отмеченных вещей нет ничего лучше надетого." : NOTHING(c)) : "Среди просмотренных вещей нет ничего лучше надетого."),
-    el("p", "", button("Подобрать комплект", () => go("sets"), "link")));
+    el("p", "", null, button("Подобрать комплект", () => go("sets"), "link")));
 
   const low = ["fire", "cold", "lightning"].map((key) => ({ key, v: Math.round(c.now[key]) })).sort((a, b) => a.v - b.v)[0];
   const help = list.map((s) => ({ s, r: s.compare?.resists?.find((x) => x.key === low.key) })).filter((x) => x.r && x.r.to - x.r.from >= 5 && x.s.advice.label !== "Не надевай").sort((a, b) => b.r.to - a.r.to || a.s.order - b.s.order).slice(0, 3);

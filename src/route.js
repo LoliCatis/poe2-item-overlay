@@ -91,10 +91,16 @@ function order(map, list, gains, way) {
   }
   return out;
 }
-// Идём по готовому порядку. Узел, к которому ещё нет дороги, останавливает план: дальше советовать нечестно.
+// Идём по готовому порядку. Если до узла из гайда не хватает одного-двух мелких, берём и их: в файле персонажа их может не быть.
+const DETOUR = 2;
 function* follow(map, way) {
-  const list = [], at = (n) => map.roots.includes(n) || list.includes(n);
-  for (const id of ROUTES[way].order) { const n = map.all.get(id); if (n?.taken) continue; if (!n || !map.free(n) || !n.links.some(at)) break; list.push(n); }
+  const list = [];
+  for (const id of ROUTES[way].order) {
+    const n = map.all.get(id);
+    if (!n || n.taken || !map.free(n) || list.includes(n)) continue;
+    const r = reach(map, list, DETOUR + 1, () => 1);
+    if (r.list.some((x) => x.end === n)) list.push(...r.path(n));
+  }
   if (!list.length) return { way, steps: [] };
   const walk = yield { sets: list.map((_, i) => list.slice(0, i + 1).map((n) => n.id)) };
   return { way, steps: list.map((n, i) => ({ id: n.id, ...walk[i] })) };

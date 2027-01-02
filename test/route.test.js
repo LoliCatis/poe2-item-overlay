@@ -45,3 +45,11 @@ test("пока план пересчитывается, показан оста�
   assert.deepEqual([old.old, old.ready, old.steps.map((s) => s.id)], [true, true, [3, 4]]);
   assert.equal(Math.round(old.steps[0].add.damage), 20);
 });
+test("маршрут по гайду сам добирает мелкий узел по дороге и обходит недоступное", () => {
+  const { chart, search, ROUTES } = require("../src/route"), [a, b] = ROUTES.farmer.order;
+  const n = (id, links, more = {}) => ({ id, links, type: "Normal", text: [], ...more });
+  const map = chart([n(1, [2], { taken: true }), n(2, [1, a]), n(a, [2]), n(3, [4]), n(4, [3, b]), n(b, [4])]);
+  const go = search({ map, way: "farmer", gains: new Map() }), ask = go.next().value.sets;
+  assert.deepEqual(ask, [[2], [2, a]]);
+  assert.deepEqual(go.next([{ life: 1 }, { life: 2 }]).value.steps.map((x) => x.id), [2, a]);
+});
