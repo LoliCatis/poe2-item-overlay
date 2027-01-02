@@ -654,6 +654,17 @@ function commands.plan(q)
 	return { list = measure(sets) }
 end
 
+-- Примерка без полного расчёта. bossy: цель персонажа смотрит на урон по боссу, тогда считаем и его.
+local function quick(over, bossy)
+	enter(enemies.usual)
+	local o = pick(enemies.usual.calc(over))
+	if bossy then
+		enter(enemies.boss)
+		o.BossDPS = enemies.boss.calc(over, nil, nil, true).CombinedDPS
+		enter(enemies.usual)
+	end
+	return o
+end
 -- Целые комплекты: вещи надеваем по-настоящему, последнюю примеряем, как при одной замене.
 -- final: комплект покажем игроку, поэтому ему нужны ещё босс и обычный выстрел.
 local function wearing(set, f)
@@ -679,7 +690,7 @@ function commands.sets(q)
 	enter(enemies.usual)
 	for i, set in ipairs(q.sets) do
 		out[i] = wearing(set, function(over)
-			if not q.final then return pick(enemies.usual.calc(over)) end
+			if not q.final then return quick(over, q.boss) end
 			local o = measure({ over })[1]
 			return { BossDPS = o.BossDPS, HitDPS = o.HitDPS, HitBossDPS = o.HitBossDPS }
 		end)
@@ -773,7 +784,7 @@ function commands.runes(q)
 			if gem then was, shown, level = gem.gemData, gem.displayEffect, gem.level gem.gemData, gem.displayEffect, gem.level = build.data.gems[set.gem.id], nil, 1 end
 			local ok, r = pcall(function()
 				local o
-				if q.final then o = measure({ last })[1] else enter(enemies.usual) o = pick(enemies.usual.calc(last)) end
+				if q.final then o = measure({ last })[1] else o = quick(last, q.boss) end
 				if q.later then enter(enemies.later) o.later = pick(enemies.later.calc(last)) end
 				return o
 			end)

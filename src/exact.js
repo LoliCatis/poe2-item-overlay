@@ -149,6 +149,8 @@ function swapped(o, base) {
 }
 
 // Таланты из дерева: что даёт каждый вместе с путём до него и что потеряешь, если снять.
+// Цель смотрит на босса, а движок его не посчитал: это ошибка, обычным уроном её не подменяем.
+const NO_BOSS = "нет урона по боссу", lacksBoss = (o) => !o.bad && o.BossDPS == null;
 function talent(t, o, base) {
   return { ...t, damage: pct(o.CombinedDPS, base.CombinedDPS), boss: pct(o.BossDPS, base.BossDPS), hit: pct(o.HitDPS, base.HitDPS), hitBoss: pct(o.HitBossDPS, base.HitBossDPS), life: pct(o.TotalEHP, base.TotalEHP), broken: broken(o, base), speed: 0,
     other: ["ManaRegenRecovery", "Mana", "SpiritUnreserved", "EffectiveMovementSpeedMod", "ManaPerSecondCost"].some((k) => Math.abs((o[k] || 0) - (base[k] || 0)) > Math.abs(base[k] || 0) * 0.01) };
@@ -172,7 +174,7 @@ const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"]
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 // first: вещь и места, на которые сейчас смотрят, их считаем раньше остальных. saved: { get, put }, память между запусками.
-function createExact({ spawn, log, changed, first = () => ({}), saved = null }) {
+function createExact({ spawn, log, changed, boss = () => false, first = () => ({}), saved = null }) {
   let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, plant = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), outfits = {}, wanted = null, room = null, measured = new Map(), roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
   let full = null, fullKey = "";
   let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
@@ -192,7 +194,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     if (base !== from || job) return;
     if (r.error) { log({ engine: r.error }); upgrades.set(w.item, { key: w.key, none: true }); return done(); }
     w.got.push(...r.list);
-    const self = w.got[0], put = (x) => upgrades.set(w.item, x && { ...x, key: w.key }), against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP), speed: 0, broken: broken(o, b) });
+    const self = w.got[0], put = (x) => upgrades.set(w.item, x && { ...x, key: w.key }), against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), boss: pct(o.BossDPS, b.BossDPS), life: pct(o.TotalEHP, b.TotalEHP), speed: 0, broken: broken(o, b) });
     if (self.bad) { put({ none: true }); return done(); }
     const found = results.get(w.item);
     if (w.parts && !found?.parts && w.got.length > w.parts) {
@@ -241,19 +243,21 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
       w.ask = step.value;
       return;
     }
-    const { list, final } = w.ask, keyOf = (s) => (s.mark ||= s.items.map((x) => `${x.place}=${w.mark(x.id)}`).sort().join("|")), known = (s) => setsKnown.get(keyOf(s))?.[final ? "final" : "usual"];
+    const { list, final } = w.ask, keyOf = (s) => (s.mark ||= s.items.map((x) => `${x.place}=${w.mark(x.id)}`).sort().join("|")), bossy = !!boss() && !final, known = (s) => { const x = setsKnown.get(keyOf(s))?.[final ? "final" : "usual"]; return x && !(bossy && lacksBoss(x)) ? x : null; };
     const part = list.filter((s) => !known(s)).slice(0, CHUNK);
     if (!part.length) { w.answers = list.map((s) => swapped({ ...setsKnown.get(keyOf(s)).usual, ...known(s) }, base)); w.ask = null; return; }
     const items = {};
     for (const x of part.flatMap((s) => s.items)) items[x.id] ||= w.source(x.id);
-    const r = await c.ask({ cmd: "sets", final: !!final, items, sets: part.map((s) => s.items.map((x) => ({ slot: x.place, key: String(x.id) }))) }, 30000);
+    const r = await c.ask({ cmd: "sets", final: !!final, boss: bossy, items, sets: part.map((s) => s.items.map((x) => ({ slot: x.place, key: String(x.id) }))) }, 30000);
     if (base !== from || job) return;
+    if (bossy && !r.error && r.list.some(lacksBoss)) r.error = NO_BOSS;
     if (r.error) { log({ engine: "комплекты не посчитаны", error: r.error }); if (setsWanted === w) { sets = { key: w.key, error: r.error }; setsWanted = null; changed(); } return; }
     part.forEach((s, i) => setsKnown.set(keyOf(s), { ...setsKnown.get(keyOf(s)), [final ? "final" : "usual"]: r.list[i] }));
   }
   // Руны и замены поверх них: генератор из runes.js просит наборы, одинаковые второй раз не считаем.
   const PART = 8, PART_FINAL = 3; // последний расчёт впятеро дольше, а F4 не должен ждать порцию
-  const against = (o, b) => ({ ...swapped(o, b), ...(o.later && b.later ? { later: swapped({ ...o.later, HitDPS: o.later.CombinedDPS }, { ...b.later, HitDPS: b.later.CombinedDPS }) } : {}) });
+  // Штраф кампании урон по боссу не меняет, поэтому там он тот же.
+  const then = (o) => ({ ...o.later, HitDPS: o.later.CombinedDPS, BossDPS: o.BossDPS }), against = (o, b) => ({ ...swapped(o, b), ...(o.later && b.later ? { later: swapped(then(o), then(b)) } : {}) });
   async function nextQuest(w) {
     const from = base, end = (value) => { quests = quests.filter((x) => x !== w); w.done(value); changed(w.item, true); };
     if (!w.ask) {
@@ -264,13 +268,14 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     }
     // Вещь узнаём по содержимому: под одним номером разные вопросы могли иметь в виду разные вещи.
     const mark = (id) => { w.marks ||= new Map(); if (!w.marks.has(id)) w.marks.set(id, hash(JSON.stringify(w.source(id)))); return w.marks.get(id); };
-    const { list, final, had = [] } = w.ask, twice = (s) => had.filter((n) => Object.values(s.runes).flat().includes(n)), keyOf = (s) => JSON.stringify([!!final, ...twice(s), s.items.map((i) => [i.place, mark(i.id)]), Object.entries(s.runes).sort(), ...(s.strip || s.gem || s.nodes ? [s.strip || [], s.gem || null, s.nodes || []] : [])]);
+    const { list, final, had = [] } = w.ask, bossy = !!boss() && !final, twice = (s) => had.filter((n) => Object.values(s.runes).flat().includes(n)), keyOf = (s) => JSON.stringify([!!final, bossy, ...twice(s), s.items.map((i) => [i.place, mark(i.id)]), Object.entries(s.runes).sort(), ...(s.strip || s.gem || s.nodes ? [s.strip || [], s.gem || null, s.nodes || []] : [])]);
     const part = list.filter((s) => !tried.has(keyOf(s))).slice(0, final ? PART_FINAL : PART);
     if (!part.length) { w.answers = list.map((s) => tried.get(keyOf(s))); w.ask = null; return; }
     const items = {};
     for (const x of part.flatMap((s) => s.items)) items[mark(x.id)] ||= w.source(x.id);
-    const r = await c.ask({ cmd: "runes", had, final: !!final, later: w.later, items, sets: part.map((s) => ({ items: s.items.map((x) => ({ slot: x.place, key: mark(x.id) })), runes: s.runes, strip: s.strip, gem: s.gem, nodes: s.nodes })) }, 30000);
+    const r = await c.ask({ cmd: "runes", had, final: !!final, boss: bossy, later: w.later, items, sets: part.map((s) => ({ items: s.items.map((x) => ({ slot: x.place, key: mark(x.id) })), runes: s.runes, strip: s.strip, gem: s.gem, nodes: s.nodes })) }, 30000);
     if (base !== from || job || !quests.includes(w)) return;
+    if (bossy && !r.error && r.list.some(lacksBoss)) r.error = NO_BOSS;
     if (r.error) { log({ engine: "руны не посчитаны", error: r.error }); return end({ error: r.error }); }
     part.forEach((s, i) => tried.set(keyOf(s), r.list[i]));
   }
