@@ -101,19 +101,20 @@ function runesBlock(r) {
     f.worn.length ? el("small", "", `В надетой тоже есть пустые гнёзда, сравниваю её с рунами: ${say(f.worn)}`) : null,
     f.runes.length ? el("small", "", "Вынуть руну нельзя. Новая на её месте уничтожит старую") : null);
 }
-// Рынок отдельно от совета «для тебя»: вещь может не подойти тебе и стоить дорого. Коротко это слово, цена и предупреждение, остальное по F7.
+// Рынок отдельно от совета «для тебя»: вещь может не подойти тебе и стоить дорого. Коротко это слово, цена, предупреждение и кому нужна, остальное по F7.
 function marketBlock(r, full) {
   const m = r.market;
   if (!m) return null;
   const list = (items) => items.filter(Boolean).map((t) => el("small", "", upper(t)));
   const top = el("div", "sum", null, el("span", "", "Для рынка"), el("b", "", m.label));
   const price = m.price ? el("div", "price", null, el("strong", "", upper(m.price.text)), ...(full ? list([m.price.sub]) : [])) : null;
-  const good = m.good.slice(0, full ? 6 : 3).map((g) => el("li", "", null, icon("other"), el("span", "", g.text), g.mark ? el("small", "", g.mark) : null));
-  const show = m.keep || full;
+  const good = m.good.slice(0, 6).map((g) => el("li", "", null, icon("other"), el("span", "", g.text), g.mark ? el("small", "", g.mark) : null));
+  // Без цены и без предупреждения нужна хоть одна причина, иначе слово повисает в воздухе.
+  const show = full || (!m.price && !m.warn);
   return el("div", `block market ${m.tone}`, null, top, price, m.warn ? el("div", "alarm", null, icon("lock"), el("b", "", m.warn)) : null,
-    ...list([show || !m.price ? m.why : ""]), show && good.length ? el("ul", "", null, ...good) : null,
-    show && m.builds.length ? el("small", "", null, "Ищут: ", el("b", "", m.builds.join(", "))) : null,
-    ...list([m.note, full && m.craft, full && m.more, full && m.source && `Источник: ${m.source}, лига ${m.league}`]));
+    ...list([show && m.why]), full && good.length ? el("ul", "", null, ...good) : null,
+    (full || m.keep) && m.builds.length ? el("small", "", null, "Ищут: ", el("b", "", m.builds.slice(0, full ? 3 : 1).join(", "))) : null,
+    ...list([(full || m.price) && m.note, full && m.craft, full && m.more, full && m.source && `Источник: ${m.source}, лига ${m.league}`]));
 }
 const nextBlock = (x) => el("div", "block hope", null, el("b", "good", "Следующее улучшение"), el("span", "", x.next.text));
 // У путевого камня в коротком виде остаётся то, чего стоит бояться.

@@ -221,26 +221,27 @@ async function shopItem() {
 const list_ = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} и ${a.at(-1)}` : a[0]);
 function shopBlock(r) {
   if (!r?.shop) return null;
-  const { must, lends } = r.shop;
-  return el("div", "block", null, el("h3", "", "Замена на торговле"), el("span", "", `Поиск откроется в браузере. В нём только вещи, у которых сумма полезных тебе свойств выше, чем у надетой.${must.length ? ` Сначала требую ${list_(must)}, иначе потеряешь то, что держит эта вещь.` : ""}${lends.length ? ` Надетое даёт ${list_(lends)}: то, без чего не надеть остальное, поиск требует сам.` : ""}`),
-    el("div", "buttons", null, button(tries.get(r.place) ? shopWord(r.place) : "Найти замену", () => shop(r.place))));
+  const { must, lends } = r.shop, why = [must.length && `Сначала требую ${list_(must)}, иначе потеряешь то, что держит эта вещь.`, lends.length && `Надетое даёт ${list_(lends)}: без этого не надеть остальное, поэтому поиск требует сам.`].filter(Boolean).join(" ");
+  return el("div", "block", null, el("h3", "", "Замена на торговле"),
+    el("div", "buttons", null, button(tries.get(r.place) ? shopWord(r.place) : "Найти замену", () => shop(r.place))), why ? folded("shopwhy", "Что ищу", el("p", "", why)) : null);
 }
 // Поле живёт между перерисовками, иначе цифры пропадали бы прямо под пальцами.
 const purse = el("input");
 Object.assign(purse, { type: "number", min: 0, step: "any", placeholder: "без предела", id: "budget" });
 purse.addEventListener("change", () => { tries.clear(); save({ budget: purse.value === "" ? 0 : Number(purse.value) }); });
-function shopBar(c, help) {
+function shopBar(c) {
   if (document.activeElement !== purse) purse.value = c.profile.budget || "";
   const money = el("select");
   money.append(new Option("экзальтов", "exalted"), new Option("дивайнов", "div"));
   money.value = c.profile.money;
   money.setAttribute("aria-label", "Валюта");
   money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
-  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Найти лучшую на странице", shopItem), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Там нажми Ctrl+A и Ctrl+C, вернись и нажми «Найти лучшую на странице»: я примерю на тебя все вещи сразу и назову лучшую."));
+  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Найти лучшую на странице", shopItem), el("p", "", "На сайте нажми Ctrl+A, Ctrl+C и вернись сюда."));
 }
 
 // Вещи с сайта рядом: сколько каждая даёт тебе и во что это обходится.
 let fresh = [], order = "gain";
+const TOP = 5; // дальше пятой вещи список читать незачем, остальное под складкой
 const MONEY_NAMES = { exalted: ["экзальт", "экзальта", "экзальтов"], divine: ["дивайн", "дивайна", "дивайнов"], chaos: ["сфера хаоса", "сферы хаоса", "сфер хаоса"] };
 const short = (n) => String(Math.round(n * (n < 10 ? 10 : 1)) / (n < 10 ? 10 : 1)).replace(".", ",");
 const asked = (a) => { const w = MONEY_NAMES[a.currency]; return !w ? `${short(a.amount)} ${a.currency}` : Number.isInteger(a.amount) ? MANY(a.amount, ...w) : `${short(a.amount)} ${w[1]}`; };
@@ -260,17 +261,19 @@ function pageBest(c) {
   const box = (title, tone, ...kids) => { const s = el("section", `plate winner ${tone}`, null, el("h2", "", title), ...kids); s.setAttribute("aria-live", "polite"); return s; };
   if (!r.done && !r.waiting && !c.exact.on && !c.exact.busy) return box("Сравнить пока не могу", "unknown", el("p", "", "Нужен Path of Building рядом с программой и импортированный персонаж."));
   if (r.waiting || (!r.done && r.fits && c.exact.busy)) return box("Примеряю вещи на тебя", "unknown", el("p", "", `Осталось ${r.waiting || r.fits} из ${r.all}.`));
-  const rest = [r.fits > r.done && `Не смог примерить: ${r.fits - r.done}.`, r.dear && `Дороже твоего предела: ${r.dear}.`, r.unpriced && `Не знаю цену в экзальтах, поэтому не предлагаю: ${r.unpriced}.`].filter(Boolean).join(" ");
-  if (!best && r.beyond) return box(r.beyond.cost == null ? "Лучше твоей есть только вещь, цену которой я не знаю" : "Лучше твоей есть, но дороже предела", "mid", el("p", "", `${r.beyond.name}: ${say(r.beyond.compare.exact)}${r.beyond.cost == null ? "" : `, около ${MANY(Math.round(r.beyond.cost), "экзальта", "экзальтов", "экзальтов")}`}. В пределах твоего бюджета брать с этой страницы нечего. ${rest}`));
-  if (!best) return box(`Ни одна из ${n} не лучше твоей`, "trash", el("p", "", `Ничего с этой страницы не покупай.${rest ? ` ${rest}` : ""}`));
+  const rest = [r.fits > r.done && `Не смог примерить: ${r.fits - r.done}.`, r.dear && `Дороже твоего предела: ${r.dear}.`, r.unpriced && `Без понятной цены: ${r.unpriced}.`].filter(Boolean).map((t) => el("p", "", t)), more = (...kids) => { const list = kids.flat().filter(Boolean); return list.length ? folded("best", "Подробности", el("div", "", null, ...list)) : null; };
+  if (!best && r.beyond) return box("Не покупай: лучшее не по бюджету", "mid", el("p", "", `${r.beyond.name}: ${r.beyond.cost == null ? "цена непонятна" : `около ${MANY(Math.round(r.beyond.cost), "экзальта", "экзальтов", "экзальтов")}`}. ${upper(say(r.beyond.compare.exact))}.`), more(rest));
+  if (!best) return box("Ничего не покупай", "trash", el("p", "", `Твоя лучше всех ${n} с этой страницы.`), more(rest));
   const drops = dropsOf(best), { ask } = best, part = r.sure && best.advice.label !== "Надень"; // «с оговоркой»: лучше, но не даром
-  return box(r.sure ? `Лучшая из ${n}${part ? ", но не без потерь" : ""}: ${best.name}` : `Уверенно лучшей нет. Ближе всех: ${best.name}`, r.sure && !part ? "good" : "mid",
+  return box(r.sure ? `${part ? "Можно купить" : "Купи"}: ${best.name}` : `Не спеши: ${best.name}`, r.sure && !part ? "good" : "mid",
     el("p", "sum", null, el("strong", "", ask ? asked(ask) : "цены нет"), ` ${upper(say(best.compare.exact))}`),
-    el("p", "", `${placeName(best.slot, best.compare.place)} вместо «${best.compare.name || "пустого места"}». ${drops.length ? `Потеряешь: ${drops.join(", ")}.` : "Ничего заметного не теряешь."}`),
-    !r.sure || part ? el("p", "warn", upper(best.advice.why.replace(/^урон [^а-я]+живучесть [^а-я]+но /i, ""))) : null,
-    el("p", "", `${ask?.seller ? `Продавец ${ask.seller}. Найди его на странице сайта через Ctrl+F и нажми там Travel to Hideout.` : "Найди её на сайте по названию."} Вещь могли уже купить.${rest ? ` ${rest}` : ""}`),
-    c.next.some((x) => x.kind === "runes") ? el("p", "", "Сначала вставь ", button("руны", () => go("runes"), "link"), ": они дешёвые, и с ними ответ может стать другим.") : null,
-    el("div", "buttons", null, button("Подробнее", () => open(best.slot, best.id))));
+    drops.length ? el("p", "warn", `Потеряешь: ${drops.join(", ")}`) : null,
+    ask?.seller ? el("p", "", `Продавец: ${ask.seller}`) : null,
+    more(!r.sure || part ? el("p", "", upper(best.advice.why.replace(/^урон [^а-я]+живучесть [^а-я]+но /i, ""))) : null,
+      el("p", "", `${placeName(best.slot, best.compare.place)} вместо «${best.compare.name || "пустого места"}». Лучшая из ${n}.`),
+      el("p", "", `На странице сайта найди ${ask?.seller ? "продавца" : "вещь"} через Ctrl+F и нажми Travel to Hideout.`), rest,
+      c.next.some((x) => x.kind === "runes") ? el("p", "", "Сначала вставь ", button("руны", () => go("runes"), "link"), ": с ними ответ может стать другим.") : null,
+      el("div", "buttons", null, button("Открыть вещь", () => open(best.slot, best.id)))));
 }
 // Несколько мест сразу: что купить вместе, чтобы хватило денег. Движок примеряет набор целиком, проценты не складываем.
 function buysPlate(c) {
@@ -279,14 +282,15 @@ function buysPlate(c) {
   const box = (...kids) => el("section", "plate buys", null, el("h2", "", "Что купить вместе"), ...kids), sum = (n) => `${short(n)} экз.`;
   if (c.exact.on) window.api.buys();
   if (r.error) return box(el("p", "", "Посчитать не вышло. Причина записана в log.txt рядом с программой."));
-  if (r.waiting) return box(el("p", "", "Подбираю набор на весь бюджет, это несколько секунд…"));
-  if (!r.list.length) return box(el("p", "", "Вместе эти вещи не дают заметно больше, чем твои. Покупать набор незачем."));
-  return box(el("p", "", "Вещи со всех прочитанных страниц, у которых известна цена. Посчитано, как они работают вместе на тебе."), ...r.list.slice(0, 3).map((s) => el("div", "block", null,
+  if (r.waiting) return box(el("p", "", "Подбираю, пара секунд…"));
+  if (!r.list.length) return box(el("p", "", "Ничего: твои вещи не хуже."));
+  const deal = (s) => el("div", "block", null,
     el("h3", "", `${s.modes[0]}: ${sum(s.cost)} из ${sum(r.budget)}`), el("p", "sum", upper(say(s.e))),
-    el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", `${placeName(i.slot, i.place)}, вместо «${i.old || "пустого места"}». ${i.mine ? "Уже есть у тебя" : `${i.ask ? asked(i.ask) : ""}${i.ask?.seller ? `, продавец ${i.ask.seller}` : ""}`}`))); return el("li", "", null, b); })),
+    el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", i.mine ? "уже есть у тебя" : `${i.ask ? asked(i.ask) : ""}${i.ask?.seller ? `, продавец ${i.ask.seller}` : ""}`))); return el("li", "", null, b); })),
     s.price?.length ? el("p", "price", `Чем платишь: ${s.price.join(", ")}`) : null,
-    ...(s.resists.length ? [el("p", "", `Сопротивления: ${s.resists.map((x) => `${DROPS[x.key]} ${Math.round(x.from)} → ${Math.round(x.to)}%`).join(", ")}.`)] : []))),
-    el("p", "", "Покупай весь набор: по одной эти вещи могут сделать хуже. Сначала проверь, что все ещё продаются."));
+    s.resists.length ? folded(`deal${s.modes[0]}`, "Сопротивления", el("p", "", `${s.resists.map((x) => `${DROPS[x.key]} ${Math.round(x.from)} → ${Math.round(x.to)}%`).join(", ")}.`)) : null);
+  const [first, ...others] = r.list.slice(0, 3);
+  return box(deal(first), el("p", "", "Бери всё сразу: по одной могут сделать хуже."), others.length ? folded("deals", `Другие варианты: ${others.length}`, el("div", "", null, ...others.map(deal))) : null);
 }
 function drawMarket(c) {
   const rows = c.shop.map((s) => ({ ...s, x: c.seen.find((v) => v.id === s.id) })).filter((r) => r.x).map((r) => {
@@ -298,13 +302,13 @@ function drawMarket(c) {
   rows.sort((a, b) => !!a.over - !!b.over || by(a, b));
   const sort = el("div", "choice", null, ...[["gain", "Больше пользы"], ["rate", "Выгоднее за цену"], ["cost", "Дешевле"]].map(([id, t]) => { const b = button(t, () => { order = id; draw(last); }); b.setAttribute("aria-pressed", String(order === id)); return b; }));
   const line = (r) => el("div", `log goods ${r.x.advice.tone}${fresh.includes(r.id) ? " fresh" : ""}`, null, icon(r.x.slot),
-    el("div", "", null, button(r.x.name, () => open(r.x.slot, r.id), "open"), el("small", "", `${placeName(r.x.slot, r.x.compare?.place)}, скопирована ${when(r.ask?.at || r.x.time)}${r.ask?.seller ? `, продавец ${r.ask.seller}` : ""}`)),
+    el("div", "", null, button(r.x.name, () => open(r.x.slot, r.id), "open"), el("small", "", [placeName(r.x.slot, r.x.compare?.place), r.ask?.seller && `продавец ${r.ask.seller}`, when(r.ask?.at || r.x.time)].filter(Boolean).join(", "))),
     el("div", "", null, el("b", "", r.x.advice.label), el("small", "", r.e ? say(r.e) : upper(r.x.advice.why))),
     el("div", "cost", null, el("strong", "", r.ask ? asked(r.ask) : "цены нет"), el("small", "", r.over ? "дороже твоего предела" : r.rate ? `${short(r.rate)} экз. за 1% пользы` : !r.ask ? "продавец её не указал" : r.ask.firm ? "" : "можно торговаться")),
     el("div", "buttons", null, button("Купил", () => window.api.have([r.id], "yes")), button("Убрать", () => window.api.forget(r.id))));
   const typing = document.activeElement === purse;
-  $("page-market").replaceChildren(...(c.pick ? [pageBest(c)] : []), ...[buysPlate(c)].filter(Boolean), el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Пролистай страницу поиска вниз, нажми на ней Ctrl+A и Ctrl+C, потом здесь «Найти лучшую на странице». Сам я сайт открыть не могу: правила игры запрещают программам читать его."), rows.length > 1 ? sort : null),
-    el("div", "plate", null, ...(rows.length ? rows.map(line) : [el("div", "block", null, "Пока пусто. ", button("Открой поиск", () => go("plan"), "link"), ", на странице сайта нажми Ctrl+A и Ctrl+C и вернись сюда.")])));
+  $("page-market").replaceChildren(...(c.pick ? [pageBest(c)] : []), ...[buysPlate(c)].filter(Boolean), el("section", "plate", null, el("h2", "", "Вещи с сайта"), shopBar(c), rows.length > 1 ? sort : null),
+    el("div", "plate", null, ...(rows.length ? rows.slice(0, TOP).map(line) : [el("div", "block", null, "Пока пусто. ", button("Открыть поиск", () => go("plan"), "link"))]), rows.length > TOP ? folded("goods", `Остальные: ${rows.length - TOP}`, el("div", "", null, ...rows.slice(TOP).map(line))) : null));
   if (typing) purse.focus();
 }
 
