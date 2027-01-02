@@ -68,7 +68,7 @@ function gives(r) {
   if (got) x.title = `Само свойство, если его ${plain(g.at, r.unit)}`;
   return x;
 }
-// Три вида одного места: что надето, чего просит гайд и что дал бы наш пример под цель. Строки у всех одни, меняется только столбец.
+// Три вида одного места: надетое рядом с тем, что ищем, образец гайда и лучшая возможная. Строки у всех одни, меняется только последний столбец.
 const VIEWS = [["mine", "Моя вещь"], ["guide", "По гайду"], ["ideal", "Идеальная"]];
 let view = null;
 function pickTable(c, s, rows) {
@@ -80,40 +80,43 @@ function pickTable(c, s, rows) {
     b.append(icon("pin")); b.disabled = full && !r.pinned; b.title = r.pinned ? "Открепить" : full ? "Закрепить можно четыре свойства" : "Закрепить: искать только с этим свойством";
     b.setAttribute("aria-label", `${b.title}: ${r.name}`); b.setAttribute("aria-pressed", String(!!r.pinned)); x.append(b); return x;
   };
-  const one = (r) => el("tr", r.kind, null, el("th", "", upper(r.name)), gives(r), el("td", `now ${r.ok ? "ok" : ""}`, r.kind === "keep" && r.now == null ? "" : plain(r.now, r.unit)), el("td", "aimed", r.kind === "keep" || r.goal === undefined ? "" : r.goal == null ? "—" : `${plain(r.goal, r.unit)}${r.exact ? "" : "+"}`), pin(r));
+  const one = (r) => { const h = el("th", "", upper(r.name)), g = gives(r); if (!g.textContent) h.colSpan = 2; return el("tr", r.kind, null, ...(g.textContent ? [h, g] : [h]), el("td", `now ${r.ok ? "ok" : ""}`, r.kind === "keep" && r.now == null ? "" : plain(r.now, r.unit)), el("td", "aimed", r.kind === "keep" || r.goal === undefined ? "" : r.goal == null ? "—" : `${plain(r.goal, r.unit)}${r.exact ? "" : "+"}`), pin(r)); };
   return rows.map(one);
 }
 function pickRows(c, s) {
   const q = s.req, kinds = [["must", "Обязательно"], ["keep", "Не потерять"], ["want", "Желательно"]], by = new Map(kinds.flatMap(([k]) => (q?.[k] || []).map((r) => [r.id, r])));
-  const has = VIEWS.filter(([id]) => s.views?.[id]), now = has.find(([id]) => id === view)?.[0] || (s.views?.guide ? "guide" : has.at(-1)?.[0]);
+  const has = VIEWS.filter(([id]) => s.views?.[id]), now = has.find(([id]) => id === view)?.[0] || has[0]?.[0];
   const bar = has.length > 1 ? el("div", "views", null, ...has.map(([id, name]) => { const b = button(name, () => { view = id; draw(last); }); b.setAttribute("aria-pressed", String(id === now)); return b; })) : null;
   bar?.setAttribute("role", "group"); bar?.setAttribute("aria-label", "С чем сравнить");
   const mine = new Map((s.views?.mine?.rows || []).map((r) => [r.id, r.v]));
   // Без видов показываем условия поиска: сколько сейчас и сколько ищем.
-  const goals = now ? s.views[now].rows.map((r) => ({ ...by.get(r.id), id: r.id, name: r.name, unit: r.unit, gives: r.gives ?? by.get(r.id)?.gives, kind: r.must ? "must" : "want", now: mine.get(r.id) ?? null, goal: now === "mine" ? undefined : r.v, exact: now === "ideal", ok: r.state === "ok" && now === "mine" || (by.get(r.id)?.ok ?? false) })) : [...(q?.must || []).map((r) => ({ ...r, kind: "must" })), ...(q?.want || []).map((r) => ({ ...r, kind: "want" }))];
-  const keep = (q?.keep || []).map((r) => ({ ...r, kind: "keep" })), must = goals.filter((r) => r.kind === "must"), want = goals.filter((r) => r.kind === "want"), shown = Math.max(3, 6 - must.length - keep.length);
-  const target = { mine: "", guide: "Гайд", ideal: "Идеал" }[now] ?? "Ищем";
+  const goals = now ? s.views[now].rows.map((r) => ({ ...by.get(r.id), id: r.id, name: r.name, unit: r.unit, gives: r.gives ?? by.get(r.id)?.gives, kind: r.must ? "must" : "want", now: mine.get(r.id) ?? null, goal: now === "mine" ? by.get(r.id)?.goal : r.v, exact: now !== "mine", ok: by.get(r.id)?.ok ?? false })) : [...(q?.must || []).map((r) => ({ ...r, kind: "must" })), ...(q?.want || []).map((r) => ({ ...r, kind: "want" }))];
+  const keep = (q?.keep || []).map((r) => ({ ...r, kind: "keep" })), must = goals.filter((r) => r.kind === "must"), want = goals.filter((r) => r.kind === "want"), fit = Math.max(3, 6 - must.length - keep.length), shown = want.length === fit + 1 ? fit + 1 : fit;
+  const target = { guide: "Гайд", ideal: "Идеал" }[now] ?? "Ищем";
   // Слова над числами пишем один раз, в первой же строке с названием.
   const group = (title, rows, kind) => (rows.length ? [[title, kind], ...pickTable(c, s, rows)] : []);
   const table = (...rows) => el("table", "req", null, ...rows.map((r, i) => { if (!Array.isArray(r)) return r; const h = el("th", "", r[0]); h.colSpan = 2; return el("tr", `cap ${r[1]}`, null, h, el("td", "", i ? "" : "Сейчас"), el("td", "", i ? "" : target), el("td")); }));
   if (!goals.length && !keep.length) return [];
-  return [bar, s.views?.[now]?.note ? el("p", "", s.views[now].note) : null, table(...group(c.goalNow ? `Обязательно, ${c.goalNow.name}` : "Обязательно", must, "must"), ...group("Не потерять", keep, "keep"), ...group("Желательно", want.slice(0, shown), "want")),
-    want.length > shown ? more(`Ещё ${want.length - shown} желательных`, table(...pickTable(c, s, want.slice(shown)))) : null].filter(Boolean);
+  return [bar, now === "ideal" ? el("p", "note", "Это расчёт, а не товар: есть ли такая на рынке, не знаем.") : null, table(...group(c.goalNow ? `Обязательно, ${c.goalNow.name}` : "Обязательно", must, "must"), ...group("Не потерять", keep, "keep"), ...group("Желательно", want.slice(0, shown), "want")),
+    want.length > shown ? more(`Ещё желательные: ${want.length - shown}`, table(...pickTable(c, s, want.slice(shown)))) : null].filter(Boolean);
 }
 // Из чего сложилось число в столбце и какие цели набора уже закрыты.
-function pickWhy(s) {
-  const named = (list) => upper(list.join(", ")), parts = s.parts?.length ? el("p", "", `Даст набору: ${s.parts.map((x) => `${x.name} ${bonus(x.v)}`).join(", ")}. Это прогноз по примеру хорошей находки, а не по настоящей вещи.`) : null;
-  return [parts, s.closed?.done.length ? el("p", "", `Закрыто: ${named(s.closed.done)}.`) : null, s.closed?.left.length ? el("p", "", `Осталось: ${named(s.closed.left)}.`) : null].filter(Boolean);
+function pickWhy(c, s) {
+  const list = (names) => names.join(", "), way = c.cols?.some((k) => k.id === "done"), all = (s.parts || []).filter((x) => x.v);
+  const parts = !all.length ? null : way ? `До гайда не хватает: ${list(all.map((x) => `${x.name} ${two(x.v)}%`))}.` : `Польза ${s.cells?.score?.text || ""} сложилась так: ${list(all.map((x) => `${x.name} ${x.v > 0 ? "+" : "−"}${two(Math.abs(x.v))}`))}. Это прогноз по примеру хорошей находки, а не по настоящей вещи.`;
+  const { done = [], left = [] } = s.closed || {};
+  return [done.length ? `Закрыто: ${list(done)}.` : null, left.length ? `Осталось: ${list(left)}.` : null, parts].filter(Boolean).map((t) => el("p", "", t));
 }
 function pickDetail(c, s) {
   const name = placeName(s.slot, s.place), done = isDone(s), q = s.req, find = s.shop ? button(tries.get(s.place) ? shopWord(s.place) : "Найти на сайте", () => shop(s.place), "btn main") : null;
-  const worn = s.worn && button("Что надето", () => { picked = cellAt(c, s.place); pickedId = null; go("hero"); }), why = pickWhy(s);
-  const beat = done && s.beat?.length ? `Чтобы обойти твою, нужно: ${s.beat.map((x) => `${x.name} ${plain(x.goal, x.unit)}+`).join(", ")}.` : null;
-  const notes = [...s.why, s.shop?.must?.length && `Поиск требует: ${list_(s.shop.must)}.`, s.shop?.lends?.length && `Надетое даёт ${list_(s.shop.lends)}, без этого не надеть остальное.`].filter(Boolean);
+  const worn = s.worn && button("Что надето", () => { picked = cellAt(c, s.place); pickedId = null; go("hero"); }), why = pickWhy(c, s);
+  const beat = done && s.beat?.length ? `Твоя крепкая. Обойдёт её вещь, которая не хуже по этим свойствам и лучше хоть по одному: ${s.beat.map((x) => `${x.name} ${plain(x.goal, x.unit)}`).join(", ")}.` : null;
+  const notes = [...s.why.filter((t) => !q || !/^(Ищи:|столько дала бы)/.test(t)).map(upper), s.views?.ideal?.note && `Идеальная: ${s.views.ideal.note}`, s.shop?.must?.length && `Поиск требует: ${list_(s.shop.must)}.`, s.shop?.lends?.length && `Надетое даёт ${list_(s.shop.lends)}, без этого не надеть остальное.`].filter(Boolean);
   const say = done ? beat || "Наш пример слабее твоей вещи. На рынке бывает и лучше." : s.main?.text ? (s.state === "set" ? `Закрыто ${s.main.text}` : s.main.text) : s.waiting ? "Считаю, что даст хорошая вещь…" : "";
   return el("section", "plate detail", null, el("div", "top", null, icon(s.slot), el("div", "", null, el("h2", "", name), el("p", "", s.worn ? s.worn.name : "Место свободно"))),
     say ? (why.length && !done ? folded(`why${s.place}`, say, el("div", "inner", null, ...why)) : el("p", "say", say)) : null,
     s.best ? el("p", "say", null, "Уже найдена: ", button(s.best.name, () => open(s.slot, s.best.id), "link")) : null,
+    s.reach && s.reach.id !== s.best?.id ? el("p", "say", null, "Видели у торговца: ", button(s.reach.name, () => open(s.slot, s.reach.id), "link"), `, ${two(s.reach.cost)} экз.`) : null,
     el("div", "buttons", null, ...[find, worn].filter(Boolean)), ...pickRows(c, s),
     !q && s.why.length ? el("ul", "wants", null, ...s.why.map((t) => el("li", "", t))) : null,
     notes.length ? more("Откуда это", ...notes.map((t) => el("p", "", t))) : null);
@@ -136,7 +139,7 @@ function drawPick(c) {
     b.setAttribute("aria-pressed", String(s === at));
     const seek = el("span", "seek", names || (s.waiting ? "считаю…" : "")); seek.title = names;
     b.append(el("span", "n", s.n), icon(s.slot), el("strong", "", placeName(s.slot, s.place)), seek,
-      ...(done ? [el("span", "seek done", "наш пример слабее твоей")] : cols.map((k) => { const x = cellOfSlot(s, k.id), e = el("span", `num ${x ? x.tone || "even" : "even"} ${x?.blind ? "blind" : ""}`, x?.text || "—"); return e; })),
+      ...(done ? [el("span", "seek done", "наш пример слабее твоей")] : cols.map((k) => { const x = cellOfSlot(s, k.id), e = el("span", `num ${x ? x.tone || "even" : "even"} ${x?.blind ? "blind" : ""}`, x?.text || "—"); if (["score", "done"].includes(k.id)) e.title = pickWhy(c, s).map((p) => p.textContent).join("\n"); return e; })),
       ...(levels && !done ? [el("span", `level ${s.level || ""}`, LEVELS[s.level] || "")] : []));
     return b;
   };
