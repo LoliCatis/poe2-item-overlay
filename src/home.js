@@ -32,7 +32,7 @@ function nextCard(c) {
   // Этап называем всегда: одна и та же руна бывает нужна только сейчас или только на картах.
   const soon = Math.abs(n.e?.life || 0) >= 0.5 || Math.abs(n.e?.damage || 0) >= 0.5, then = n.e?.later && Math.abs(n.e.later.life || 0) >= 0.5;
   const stage = c.profile.stage !== "leveling" ? "После кампании" : !n.e?.later ? "Сейчас, в кампании" : soon && then ? "И сейчас, и после кампании" : then ? "Пригодится после кампании" : "Только пока идёт кампания";
-  const why = (s ? s.more || [] : n.why).filter(Boolean).map(upper);
+  const why = [...new Set([...(s?.more || []), ...(n.why || []).filter((t) => !s || !/^(Руны: |В «)/.test(t))].filter(Boolean).map(upper))];
   return box(el("p", "deedname", title), n.e ? el("div", "gains", null, ...[["Урон", n.e.damage], ["Живучесть", n.e.life]].filter((x) => tone(x[1]) !== "even").map((x) => shift(...x)), then && !soon ? shift("Живучесть", n.e.later.life) : null) : null, el("p", "stage", stage), el("div", "buttons", null, look, all), why.length ? more("Почему", ...why.map((t) => el("p", "", t))) : null);
 }
 const grew = el("input");
