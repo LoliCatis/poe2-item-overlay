@@ -104,10 +104,11 @@ function cleanProfile(raw) {
   // Сколько игрок готов отдать за вещь. Ноль: без предела.
   out.budget = Number.isFinite(raw?.budget) ? Math.max(0, Math.min(1e6, Math.round(raw.budget * 10) / 10)) : 0;
   out.money = trade.MONEY[raw?.money] ? raw.money : "exalted";
-  // Покупает весь набор заново или по одной вещи, и насколько выше своего уровня готов брать.
+  // Покупает весь набор заново или по одной вещи, и до какого уровня вещи готов брать.
   out.refit = raw?.refit === "" ? "" : GUIDES[raw?.refit]?.set ? raw.refit : "farmer";
   out.refitAt = Number.isFinite(raw?.refitAt) ? raw.refitAt : Date.now();
-  out.reach = trade.REACH.includes(raw?.reach) ? raw.reach : 5;
+  // Предел уровня вещи. Из импорта не берём: он отстаёт от игры. 78 это старший предмет варианта Early, ноль значит любой.
+  out.upto = Number.isFinite(raw?.upto) ? Math.max(0, Math.min(100, Math.round(raw.upto))) : 78;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
   out.numbersAt = Number.isFinite(raw?.numbersAt) ? raw.numbersAt : untouched ? DEFAULT_PROFILE.numbersAt : 0;
@@ -465,7 +466,7 @@ const later = () => (profile.stage === "leveling" ? STAGES.leveling.penalty - ST
 // Цели полного набора берём из гайда и только для его умения: другому персонажу они чужие.
 const refitSet = () => { const g = GUIDES[profile.refit]; return g?.set && exact.state().skill === g.skill ? g.set : null; };
 const refitGoals = (p) => { const set = refitSet(); return set && trade.fullGoals(set, worn().map((w) => ({ ...w, markedAt: marks[w.place]?.time || 0 })), p, { drop: later(), since: profile.refitAt }); };
-const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { reach: profile.reach, full: refitGoals(p), now: p, focus: profile.focus, keep: profile.keep, drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
+const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { upto: profile.upto, full: refitGoals(p), now: p, focus: profile.focus, keep: profile.keep, drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
   askMore();
@@ -477,7 +478,7 @@ function character() {
     // hidden: чего движок не считает на надетом. Без этого прибавка к нему выглядит больше, чем есть.
     const more = { ...r, gain: gain(r, profile.focus), seen: here.length, better: here.some((s) => s.advice.go), hidden: w && missed.length ? linesOf(seen.find((s) => sameItem(s.item, w))?.item || w, missed) : [] };
     const shop = tradeFor(r, p);
-    return { ...more, about: aboutFind(more), shop: shop && { must: shop.must, lends: shop.lends, full: shop.full } };
+    return { ...more, about: aboutFind(more), shop: shop && { must: shop.must, lends: shop.lends, full: shop.fresh } };
   }).sort((a, b) => b.gain - a.gain);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
@@ -1056,7 +1057,7 @@ const priceLimit = (rates) => (profile.budget ? trade.inExalted({ amount: profil
 function pagePick(p, on, rates) {
   const goods = seen.filter((s) => s.have === "shop"), now = goods.filter((s) => page.includes(s.id)), list = (now.length ? now : goods).map((s) => ({ s, cost: trade.inExalted(s.ask, rates, market.priceOf) }));
   // До нужного уровня игрок дорастёт: судим так, будто дорос, а сам уровень покажем.
-  const grown = { ...p, level: Math.max(p.level, profile.reach < 0 ? 100 : p.level + profile.reach) }, asked = new Map();
+  const grown = { ...p, level: Math.max(p.level, profile.upto || 100) }, asked = new Map();
   // Новый набор выбираем по тем же целям, по каким искали: сравнение с нынешними вещами хвалило бы одну стихию.
   const search = (place) => { if (!asked.has(place)) { const row = (exact.room() || []).find((x) => x.place === place); asked.set(place, row ? tradeFor(row, p) : null); } return asked.get(place); };
   const forSet = (x) => { const f = x.compare?.place && search(x.compare.place), item = goods.find((g) => g.id === x.id)?.item, w = on.find((v) => v.place === x.compare?.place); return f?.full && item && w ? f.sum(item) - f.sum(w) : null; };
@@ -1069,7 +1070,9 @@ ipcMain.handle("shopItem", async () => {
   const text = (await clipboard.readText()) || "", whole = text.slice(0, SHOP_TEXT), all = isPage(whole) ? pageItems(whole) : trade.itemsIn(whole).map((t) => ({ text: t, sum: null, seller: "" })), got = [], on = worn();
   if (!all.length) return { error: "В буфере нет вещей с сайта. Открой страницу поиска в браузере, нажми Ctrl+A, потом Ctrl+C и вернись сюда" };
   // Сумма на странице это та же польза, что в поиске: если взять можно не всё, берём лучшие.
-  const list = [...all].sort((a, b) => (b.sum ?? -1) - (a.sum ?? -1)).slice(0, stock.SHOP);
+  // Сначала те, что по карману: дорогие не должны занимать места доступных.
+  const rates = market.rates(), limit = priceLimit(rates), dear = (x) => { const cost = limit ? trade.inExalted(trade.askOf(x.text), rates, market.priceOf) : null; return cost != null && cost > limit ? 1 : 0; };
+  const list = all.map((x) => ({ ...x, dear: dear(x) })).sort((a, b) => a.dear - b.dear || (b.sum ?? -1) - (a.sum ?? -1)).slice(0, stock.SHOP);
   let mine = 0;
   let next = seen;
   for (const { text: one, seller } of list) {

@@ -15,8 +15,19 @@ const NOISE = /^(Travel to|Ignore Player|Whisper|listed\b|Fee:|Asking Price|Acc:
 
 const isPage = (text) => !/^\s*(Item Class|Класс предмета):/m.test(text) && /^\s*Item Level:\s*\d/im.test(text) && /(~|-)\s?(b\/o|price)\b|^\s*Showing \d+ results|Asking Price/im.test(text);
 
+// Требования бывают в одну строку без двоеточия или столбиком под словом «Requirements:». Пишем их так, как игра.
+function asks(lines) {
+  for (let i = 0; i < lines.length; i++) {
+    if (/^Requires?:?\s+(Level\s+)?\d/i.test(lines[i])) { lines[i] = `Requires: ${lines[i].replace(/^Requires?:?\s+/i, "")}`; continue; }
+    if (!/^(Requirements|Requires):?$/i.test(lines[i])) continue;
+    const got = [];
+    for (let m; (m = /^(Level|Str|Dex|Int)[a-z]*:?\s*(\d+)|^(\d+)\s*(Str|Dex|Int)/i.exec(lines[i + 1] || "")); lines.splice(i + 1, 1)) got.push(/^Level/i.test(m[0]) ? `Level ${m[2]}` : `${m[2] || m[3]} ${m[1] || m[4]}`);
+    lines[i] = `Requires: ${got.join(", ")}`;
+  }
+}
 function pageItems(text) {
   const lines = String(text || "").replace(/\r/g, "").replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").split("\n").flatMap((l) => l.split("\t")).map((l) => l.trim()).filter(Boolean);
+  asks(lines);
   // Опора это уровень предмета: он есть у каждой вещи. От него вверх до слова с видом вещи.
   const starts = [];
   lines.forEach((l, i) => {
