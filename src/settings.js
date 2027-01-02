@@ -35,7 +35,7 @@ const wornIn = (c, cell) => c.worn.find((w) => w.slot === CELLS[cell][0] && (!CE
 const cellOf = (c, slot) => Object.keys(CELLS).find((k) => CELLS[k][0] === slot && wornIn(c, k)) || Object.keys(CELLS).find((k) => CELLS[k][0] === slot);
 const cellAt = (c, place) => Object.keys(CELLS).find((k) => wornIn(c, k)?.place === place);
 const placeName = (slot, place) => (slot === "ring" ? `Кольцо ${place === "Ring 2" ? "справа" : "слева"}` : PLACES[slot]);
-function go(to) { tab = to; $("state").textContent = ""; draw(last); scrollTo(0, 0); }
+function go(to) { tab = to; $("state").textContent = ""; draw(last); steady.reset(); }
 // В слоте сразу открываем то, что стоит надеть, а если такого нет, надетое.
 function choose(cell, id) {
   picked = cell;
@@ -70,7 +70,7 @@ function drawDoll(c) {
   $("doll").replaceChildren(...cells);
   $("legend")?.remove();
   if (order.length) $("doll").after(Object.assign(el("p", "legend", "Ромбы показывают, насколько хороши статы вещи, цифры: что менять в первую очередь."), { id: "legend" }));
-  if (focused) $("doll").querySelector(`[data-place=${focused}]`)?.focus();
+  if (focused) $("doll").querySelector(`[data-place=${focused}]`)?.focus({ preventScroll: true });
 }
 // Что входит в урон: число из окна умения в игре, потолок со всеми эффектами и отдельная часть, которую с ним не складываем.
 const PART = { Beam: "Луч" };
@@ -289,7 +289,7 @@ function drawMarket(c) {
   const typing = document.activeElement === purse;
   $("page-market").replaceChildren(...(c.pick ? [pageBest(c)] : []), el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Пролистай страницу поиска вниз, нажми на ней Ctrl+A и Ctrl+C, потом здесь «Найти лучшую на странице». Сам я сайт открыть не могу: правила игры запрещают программам читать его."), rows.length > 1 ? sort : null),
     el("div", "plate", null, ...(rows.length ? rows.map(line) : [el("div", "block", null, "Пока пусто. ", button("Открой поиск", () => go("plan"), "link"), ", на странице сайта нажми Ctrl+A и Ctrl+C и вернись сюда.")])));
-  if (typing) purse.focus();
+  if (typing) purse.focus({ preventScroll: true });
 }
 
 // --- Что менять ---
@@ -373,7 +373,7 @@ function drawPlan(c) {
     }))] : [wait]));
   const typing = document.activeElement === purse;
   $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), nextPlate(c), weak, finds), el("div", "stack", null, slots)));
-  if (typing) purse.focus();
+  if (typing) purse.focus({ preventScroll: true });
 }
 
 // --- Комплект ---
@@ -410,7 +410,7 @@ function drawSets(c) {
     group("Эти вещи не менять", ...ticks(places, c.profile.pins, (pins) => save({ pins }))));
   $("page-sets").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), ...found), el("div", "stack", null, rules,
     el("section", "plate", null, el("h2", "", "Как читать"), el("p", "", "Меняй всё из комплекта сразу: по одной эти вещи могут сделать хуже. Надел, нажми на каждой " + c.profile.wearKey + "."), ...note.map((n) => el("p", "", n))))));
-  if (had) $("page-sets").querySelector(`[data-tick="${had}"]`)?.focus();
+  if (had) $("page-sets").querySelector(`[data-tick="${had}"]`)?.focus({ preventScroll: true });
 }
 
 
@@ -451,7 +451,7 @@ function drawHistory(c) {
   $("page-history").replaceChildren(...[el("div", "filters", null, pick("slot", "Слот", [["", "Все слоты"], ...Object.entries(PLACES)]), pick("kind", "Совет", Object.entries(KINDS)), pick("have", "Наличие", [["", "Любое"], ["none", "Не отмечено"], ["own", "Всё, что есть"], ...Object.entries(c.have)]), el("p", "", `Показано ${list.length} из ${all.length}`)), mass, back,
     el("div", "plate", null, ...(list.length ? list.map((s) => el("div", `log ${s.advice.tone}`, null, icon(s.slot), el("div", "", null, name(s), el("small", "", `${PLACES[s.slot]}${s.time ? `, ${when(s.time)}` : ""}`)),
       el("div", "why", null, el("b", "", s.advice.label), el("small", "", upper(s.advice.why))), haveBox(c, s), button("Убрать", () => window.api.forget(s.id)), twin(s))) : [el("div", "block", all.length ? "Под такие условия ничего не подходит." : `Здесь появятся вещи, которые ты оценишь клавишей ${c.profile.hotkey}.`)]))].filter(Boolean));
-  if (held) $("page-history").querySelector(`[data-have="${held}"]`)?.focus();
+  if (held) $("page-history").querySelector(`[data-have="${held}"]`)?.focus({ preventScroll: true });
 }
 
 // --- Дерево: слева то, что даёт больше всего на одно очко, справа взятое без заметной пользы ---
@@ -648,7 +648,7 @@ function drawRunes(c) {
       plate(r.chain.length ? "Что менять дальше" : "Что менять после рун", el("p", "", r.partial ? `Сначала считаю сами вещи: осталось ${c.choice.left} из ${c.choice.all}.` : r.next.length ? "Прибавка поверх того, что уже выбрано, а не к нынешнему персонажу." : r.tried ? "Поверх выбранного ни одна из просмотренных вещей заметно не помогает." : "Подходящих просмотренных вещей нет."),
         r.next.length ? el("ul", "talents rewards", null, ...r.next.map((x) => swap(x, button("Добавить в план", () => act({ add: { id: x.id, place: x.place } })), button("Открыть вещь", () => open_(x))))) : null)];
   page.replaceChildren(el("div", "plan", null, el("div", `stack${r?.busy ? " stale" : ""}`, null, ...main), el("div", "stack", null, holes, goals)), ...(set ? [el("div", `under${r.busy ? " stale" : ""}`, null, set.table)] : []), el("div", "plan under", null, el("div", `stack${r?.busy ? " stale" : ""}`, null, ...then), el("div", "stack", null, rules)));
-  if (focused) $(focused)?.focus();
+  if (focused) $(focused)?.focus({ preventScroll: true });
 }
 const said = (v) => { const n = {}; for (const r of v.places.flatMap((p) => p.runes)) n[r.name] = (n[r.name] || 0) + r.n; return Object.entries(n).map(([name, k]) => (k > 1 ? `${k} × ${name}` : name)).join(", "); };
 // Выбранный набор, польза каждого гнезда, таблица остальных наборов и то, что хотели бы вставить вместо последней руны.
@@ -877,7 +877,7 @@ function drawSettings(c) {
   drawSpot(c);
   const had = document.activeElement?.dataset?.tick;
   $("keep").replaceChildren($("keep").querySelector("legend"), ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep })));
-  if (had) $("keep").querySelector(`[data-tick="${had}"]`)?.focus();
+  if (had) $("keep").querySelector(`[data-tick="${had}"]`)?.focus({ preventScroll: true });
   $("focus").replaceChildren(...c.focuses.map((f) => new Option(f.name, f.id)));
   $("focus").value = c.profile.focus;
   // Выбранное умение оставляем в списке, даже если в этом билде его нет.
@@ -889,7 +889,9 @@ function drawSettings(c) {
   drawSample(c);
 }
 
-function draw(c) {
+// Любая перерисовка идёт через steady: он возвращает прокрутку, раскрытое, набранное и фокус.
+const draw = (c) => steady.keep(() => render(c), () => `${tab === "hero" ? `${picked}|${pickedId}` : ""}`);
+function render(c) {
   const fresh = c.latest && last && c.latest !== last.latest && c.seen.find((s) => s.id === c.latest);
   const first = !last;
   last = c;
@@ -936,7 +938,7 @@ function draw(c) {
     t.setAttribute("aria-selected", String(tab === id));
     return t;
   }));
-  if (focus) $("tabs").querySelector(`[data-tab=${focus}]`)?.focus();
+  if (focus) $("tabs").querySelector(`[data-tab=${focus}]`)?.focus({ preventScroll: true });
   for (const [id] of TABS) $(`page-${id}`).hidden = tab !== id;
   if (tab === "hero") { drawDoll(c); drawItem(c); drawNumbers(c); }
   if (tab === "plan") drawPlan(c);
@@ -984,8 +986,10 @@ $("form").addEventListener("submit", (e) => {
   save({ ...Object.fromEntries(Object.keys(FIELDS).map((id) => [id, $(`f-${id}`).valueAsNumber])), manual: !!last?.build });
 });
 window.api.onCharacter((c) => {
-  // Персонаж только что подключился: сразу показываем вещи.
-  if (last && !last.worn.length && c.worn.length && tab === "settings") tab = "hero";
-  draw(c);
+  steady.arrive(() => {
+    // Персонаж только что подключился: сразу показываем вещи.
+    if (last && !last.worn.length && c.worn.length && tab === "settings") tab = "hero";
+    draw(c);
+  });
 });
-window.api.character().then((c) => { draw(c); scrollTo(0, 0); });
+window.api.character().then((c) => { draw(c); steady.reset(); });
