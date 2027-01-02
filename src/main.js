@@ -1141,6 +1141,34 @@ ipcMain.handle("folder", async () => {
   pushCharacter();
 });
 
+// Окно персонажа: на каждой вкладке прокрутка, раскрытые подробности и набранный текст переживают новые данные.
+async function steadyTest() {
+  openSettings();
+  const page = settings.webContents, run = (code) => page.executeJavaScript(`(async () => { ${code} })()`);
+  await new Promise((r) => (page.isLoading() ? page.once("did-finish-load", r) : r()));
+  settings.setMinimumSize(300, 200);
+  settings.setContentSize(760, 260);
+  await sleep(1000);
+  const data = () => page.send("character", character());
+  const bad = [], seenTabs = await run(`return [...document.querySelectorAll("#tabs [data-tab]")].map((t) => t.dataset.tab)`);
+  for (const id of seenTabs) {
+    // Вкладку нажимает игрок, поэтому фокус остаётся на ней: именно он и тянул страницу наверх.
+    const was = await run(`const t = document.querySelector('[data-tab="${id}"]'); t.focus(); t.click(); await new Promise((r) => setTimeout(r, 300));
+      const d = document.querySelector("main:not([hidden]) details"); if (d) d.open = true;
+      scrollTo(0, 1e6); await new Promise((r) => setTimeout(r, 60)); scrollBy(0, -20); await new Promise((r) => setTimeout(r, 60)); return { y: scrollY, open: !!d };`);
+    for (let i = 0; i < 4; i++) { data(); await sleep(60); }
+    const now = await run(`return { y: scrollY, open: !!document.querySelector("main:not([hidden]) details[open]") }`);
+    if (!(was.y > 0) || Math.abs(now.y - was.y) > 1 || now.open !== was.open) bad.push([id, was, now]);
+  }
+  await run(`document.querySelector('[data-tab="market"]').click(); await new Promise((r) => setTimeout(r, 200)); const i = document.getElementById("budget"); i.focus(); i.value = "123";`);
+  for (let i = 0; i < 3; i++) { data(); await sleep(60); }
+  const typed = await run(`const i = document.getElementById("budget"); return i.value === "123" && document.activeElement === i;`);
+  // Данные стали короче и снова длиннее: возвращаемся туда, где читали.
+  const back = await run(`document.querySelector('[data-tab="history"]').click(); scrollTo(0, 1e6); scrollBy(0, -20); const y = scrollY, c = last; draw({ ...c, seen: [], own: null }); draw(c); return [y, scrollY];`);
+  console.log("STEADY", JSON.stringify({ tabs: seenTabs.length, bad, typed, back }));
+  if (bad.length || !typed || Math.abs(back[0] - back[1]) > 1) throw new Error("Перерисовка сбивает прокрутку, подробности или набранный текст");
+  settings.destroy();
+}
 async function selfTest() {
   const { chestRu, bowEn } = require("./sample");
   // С настоящим файлом PoB проверяем весь путь: поиск, чтение, сравнение.
@@ -1178,6 +1206,7 @@ async function selfTest() {
     console.log("COPY", JSON.stringify({ reason: r.reason, ...r.log }));
     if (r.reason !== "item") throw new Error("Чтение буфера не сработало");
   }
+  await steadyTest();
   await new Promise((r) => (overlay.webContents.isLoading() ? overlay.webContents.once("did-finish-load", r) : r()));
   show(result);
   await sleep(1500);
