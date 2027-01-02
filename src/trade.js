@@ -14,8 +14,9 @@ const LEAGUE = "Conquerors of Wraeclast"; // пока не загрузили ц
 const CATEGORY = { ring: "accessory.ring", amulet: "accessory.amulet", belt: "accessory.belt", body_armour: "armour.chest", helmet: "armour.helmet", gloves: "armour.gloves", boots: "armour.boots", quiver: "armour.quiver", bow: "weapon.bow" };
 // Сайт отказывает слишком тяжёлым запросам: пользы от пятнадцатого свойства всё равно нет.
 const MOST = 14, CAP = 75;
-// strict: вещь должна закрыть хотя бы такую долю пути от надетой до находки. Мало вариантов: ищем шире.
-const SHARE = { usual: 0.4, wide: 0.1 };
+// Программа не видит, сколько нашёл сайт, поэтому условия ослабляет игрок, по одной ступени за нажатие.
+// share: какую долю пути от надетой до находки вещь должна закрыть. res: держать ли стихию у предела. any: не только мгновенный выкуп.
+const STEPS = [{ share: 0.4, res: true }, { share: 0.1, res: false }, { share: 0, res: false, any: true }];
 const MONEY = { exalted: "экзальты", div: "дивайны" };
 
 const idOf = (ref, slot) => { const s = STATS[ref]; return Array.isArray(s) ? s[s[2].includes(slot) ? 0 : 1] : s || null; };
@@ -30,7 +31,7 @@ function has(item, ref) {
 const round = (n, k) => Math.round(n * k) / k;
 
 // place: строка из exact.room() с пользой каждого свойства. item: что сейчас на этом месте. now: персонаж. drop: сколько стихий снимет игра после кампании.
-function searchFor({ slot, worth = {} }, item, { now, focus, drop = 0, budget = 0, money = "exalted", rates = null, wide = false }) {
+function searchFor({ slot, worth = {} }, item, { now, focus, drop = 0, budget = 0, money = "exalted", rates = null, step = 0 }) {
   if (!CATEGORY[slot] || !item) return null;
   const table = TIERS.slots[slotKey(item)] || {};
   const good = Object.entries(worth).map(([ref, e]) => ({ ref, id: idOf(ref, slot), g: gain(e, focus), at: e.at, type: table[ref]?.type }))
@@ -41,24 +42,25 @@ function searchFor({ slot, worth = {} }, item, { now, focus, drop = 0, budget = 
   if (!(find > 0)) return null;
   const k = 100 / find, weights = good.map((x) => ({ id: x.id, value: { weight: round(k * x.g / x.at, 1000) } })).filter((x) => x.value.weight > 0);
   const worn = good.reduce((n, x) => n + k * x.g * has(item, x.ref) / x.at, 0);
-  const min = Math.round(worn + Math.max(5, (100 - worn) * SHARE[wide ? "wide" : "usual"]));
+  const how = STEPS[step] || STEPS[0], min = Math.round(worn + Math.max(how.share ? 5 : 1, (100 - worn) * how.share));
 
   const must = [], notes = [], need = (ref, v) => must.push({ id: idOf(ref, slot), value: { min: Math.floor(v) } });
   // Дух держит включённые умения: вещь беднее духом выключит одно из них.
   const spirit = has(item, "# to Spirit");
   if (spirit > 0) { need("# to Spirit", spirit); notes.push(`дух не меньше ${spirit}`); }
   // Сверх предела стихия пользы не даёт, и вес у неё ноль. Но снимешь вещь, и окажешься ниже предела: столько новая должна вернуть.
-  if (!wide) for (const [el, ref] of Object.entries(ELEMENTS)) {
+  if (how.res) for (const [el, ref] of Object.entries(ELEMENTS)) {
     const own = has(item, ref), spare = now[el] - drop - CAP;
     if (now[el] >= CAP && own > 0 && own - Math.max(0, spare) >= 1) { const v = Math.floor(own - Math.max(0, spare)); need(ref, v); notes.push(`${{ fire: "огонь", cold: "холод", lightning: "молния" }[el]} не меньше ${v}%`); }
   }
   const lends = Object.entries(ATTRS).map(([a, ref]) => [a, has(item, ref)]).filter(([, v]) => v > 0);
-  const req = Object.fromEntries([["lvl", now.level], ...Object.keys(ATTRS).map((a) => [a, now[a] - (lends.find(([x]) => x === a)?.[1] || 0)])].filter(([, v]) => v > 0 && Number.isFinite(v)).map(([n, v]) => [n, { max: Math.floor(v) }]));
-  const filters = { type_filters: { filters: { category: { option: CATEGORY[slot] }, rarity: { option: "nonunique" } } }, req_filters: { filters: req } };
+  // Силу, ловкость и интеллект не ограничиваем: на кольце таких требований нет вовсе, и условие «не больше» может отсечь все вещи. Их видно на самой вещи.
+  const req = now.level > 0 && now.level < 80 ? { lvl: { max: Math.floor(now.level) } } : null;
+  const filters = { type_filters: { filters: { category: { option: CATEGORY[slot] }, rarity: { option: "nonunique" } } }, ...(req ? { req_filters: { filters: req } } : {}) };
   // Без валюты сайт сам сравнивает любые цены, считая их в экзальтах.
   const inEx = money === "div" ? (rates?.exalted ? budget * rates.exalted : null) : budget;
   if (budget > 0) filters.trade_filters = { filters: { price: inEx ? { max: round(inEx, 10) } : { max: budget, option: "divine" } } };
-  const query = { status: { option: "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : [])], filters };
+  const query = { status: { option: how.any ? "any" : "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : [])], filters };
   return { query, min, worn: Math.round(worn), must: notes, lends: lends.map(([a, v]) => `${{ str: "силы", dex: "ловкости", int: "интеллекта" }[a]} ${v}`) };
 }
 
@@ -68,4 +70,4 @@ function encode(query) {
   return z.toString("base64url");
 }
 const linkOf = (query, league) => `${SITE}${encodeURIComponent(league || LEAGUE)}/${encode(query)}`;
-module.exports = { searchFor, linkOf, MONEY, SITE, CATEGORY };
+module.exports = { searchFor, linkOf, MONEY, SITE, CATEGORY, STEPS };

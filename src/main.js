@@ -454,7 +454,7 @@ function trustOf(prizes) {
 }
 // Поиск замены на сайте торговли для места. Собираем только адрес, открывает его игрок.
 const later = () => (profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0);
-const tradeFor = (r, p, wide = false) => trade.searchFor(r, worn().find((w) => w.place === r.place), { now: p, focus: profile.focus, drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), wide });
+const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { now: p, focus: profile.focus, drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
   askMore();
@@ -1029,8 +1029,8 @@ ipcMain.handle("checkGame", (_, raw) => {
 });
 ipcMain.handle("moveCard", (_, step, sample) => { if (step === "start") startMoving(sample); else stopMoving(step === "done"); });
 // Адрес собираем здесь сами: окно называет только место, чужую ссылку через него не открыть.
-ipcMain.handle("shop", async (_, place, wide) => {
-  const r = (exact.room() || []).find((x) => x.place === place), found = r && tradeFor(r, current(), wide === true);
+ipcMain.handle("shop", async (_, place, step) => {
+  const r = (exact.room() || []).find((x) => x.place === place), found = r && tradeFor(r, current(), trade.STEPS[step] ? step : 0);
   if (!found) return { error: "Для этого места поиск собрать не из чего: польза свойств ещё не посчитана" };
   await shell.openExternal(trade.linkOf(found.query, market.state().league));
   return { ok: true };

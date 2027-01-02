@@ -201,10 +201,15 @@ function drawItem(c) {
 
 // --- Торговля ---
 // Программа сайт не читает: открывает готовый поиск в твоём браузере и разбирает вещь, которую ты скопировал сам.
-async function shop(place, wide = false) {
-  const r = await window.api.shop(place, wide);
-  $("state").textContent = r.error || "Поиск открыт в браузере";
+// Нашлось ли что-нибудь, окно не узнает. Поэтому после первого поиска кнопка предлагает следующую ступень, мягче прежней.
+const tries = new Map(), SOFTER = ["Найти", "Пусто? Мягче", "Пусто? Любые лучше надетого", "Найти заново"];
+async function shop(place) {
+  const step = (tries.get(place) || 0) % 3, r = await window.api.shop(place, step);
+  if (!r.error) tries.set(place, step + 1);
+  $("state").textContent = r.error || ["Поиск открыт в браузере. Если там пусто, нажми ещё раз, условия станут мягче", "Открыл поиск мягче: прибавка меньше, сопротивления надетой вещи не требую", "Открыл самый мягкий поиск: всё, что хоть немного лучше, и не только мгновенный выкуп"][step];
+  draw(last);
 }
+const shopWord = (place) => SOFTER[tries.get(place) || 0];
 async function shopItem() {
   const r = await window.api.shopItem();
   if (r.error) { $("state").textContent = r.error; return; }
@@ -214,20 +219,20 @@ const list_ = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} и ${a.at(-1)
 function shopBlock(r) {
   if (!r?.shop) return null;
   const { must, lends } = r.shop;
-  return el("div", "block", null, el("h3", "", "Замена на торговле"), el("span", "", `Поиск откроется в браузере. В нём только вещи, у которых сумма полезных тебе свойств выше, чем у надетой.${must.length ? ` Обязательно: ${list_(must)}, иначе потеряешь то, что держит эта вещь.` : ""}${lends.length ? ` Надетое даёт ${list_(lends)}: проверь, хватит ли без него на остальные вещи и камни.` : ""}`),
-    el("div", "buttons", null, button("Найти замену", () => shop(r.place)), button("Мало вариантов, искать шире", () => shop(r.place, true))));
+  return el("div", "block", null, el("h3", "", "Замена на торговле"), el("span", "", `Поиск откроется в браузере. В нём только вещи, у которых сумма полезных тебе свойств выше, чем у надетой.${must.length ? ` Сначала требую ${list_(must)}, иначе потеряешь то, что держит эта вещь.` : ""}${lends.length ? ` Надетое даёт ${list_(lends)}: проверь, хватит ли без него на остальные вещи и камни.` : ""}`),
+    el("div", "buttons", null, button(tries.get(r.place) ? shopWord(r.place) : "Найти замену", () => shop(r.place))));
 }
 // Поле живёт между перерисовками, иначе цифры пропадали бы прямо под пальцами.
 const purse = el("input");
 Object.assign(purse, { type: "number", min: 0, step: "any", placeholder: "без предела", id: "budget" });
-purse.addEventListener("change", () => save({ budget: purse.value === "" ? 0 : Number(purse.value) }));
+purse.addEventListener("change", () => { tries.clear(); save({ budget: purse.value === "" ? 0 : Number(purse.value) }); });
 function shopBar(c) {
   if (document.activeElement !== purse) purse.value = c.profile.budget || "";
   const money = el("select");
   money.append(new Option("экзальтов", "exalted"), new Option("дивайнов", "div"));
   money.value = c.profile.money;
   money.setAttribute("aria-label", "Валюта");
-  money.addEventListener("change", () => save({ money: money.value }));
+  money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
   return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Оценить вещь с сайта", shopItem), el("p", "", "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Понравилась вещь: скопируй её на сайте и нажми «Оценить вещь с сайта», я примерю её на тебя."));
 }
 
@@ -275,7 +280,7 @@ function drawPlan(c) {
       const w = c.worn.find((x) => x.place === r.place), b = button(null, () => { picked = cellAt(c, r.place); pickedId = null; go("hero"); }, "slot");
       b.append(el("span", "n", i + 1), icon(r.slot), el("span", "", placeName(r.slot, r.place), el("small", "", w?.name || "")),
         el("span", "num", null, ...[["урон", r.damage], ["живучесть", r.life]].filter((p) => Math.round(p[1])).map(([n, v]) => el("span", "", `${n} `, el("b", "", percent(v)))), r.spirit?.now < r.spirit?.was ? el("span", "low", `дух −${Math.round(r.spirit.was - r.spirit.now)}`) : "", r.charms?.now < r.charms?.was ? el("span", "low", `оберегов ${r.charms.now} вместо ${r.charms.was}`) : ""));
-      const find = r.shop && r.gain >= 2 ? button("Найти", () => shop(r.place)) : null;
+      const find = r.shop && r.gain >= 2 ? button(shopWord(r.place), () => shop(r.place)) : null;
       find?.setAttribute("aria-label", `Найти на торговле: ${placeName(r.slot, r.place)}`);
       return el("div", "seek", null, b, find);
     }))] : [wait]));
