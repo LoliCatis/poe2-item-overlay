@@ -76,7 +76,7 @@ function option(t, g, held, raw) {
   // Чужая метка, которая без электризации не сработает, тоже уходит: вычитаем всё, что она даёт главному умению.
   const sure = Math.min(ratio(1 + all / 100, away), ratio(1 + hit / 100, away), ...(risk ? [ratio(1 + Math.min(all, hit) / 100, away * (1 + risk / 100))] : []));
   const limited = LIMITED.find(([re]) => re.test(t.text || ""))?.[1] || "", when = !!t.odd || SOMETIMES.test(t.text || "");
-  return { name: name(t.name), family: t.family || t.name, tier: t.tier, instead: old.name, all, hit, gain: Math.min(all, hit), sure, costs, when, unseen, risk, limited, best: old.best, lack,
+  return { at: t.at, id: t.id, name: name(t.name), family: t.family || t.name, tier: t.tier, instead: old.name, all, hit, gain: Math.min(all, hit), sure, costs, when, unseen, risk, limited, best: old.best, lack,
     clean: !costs.length && !when && !unseen.length && sure >= WORTH, broken: broken.map((h) => ({ name: h.name, best: h.best })), text: text(t) };
 }
 // «Не хочу терять» из настроек: размен, который это отнимает, не показываем вовсе.
@@ -100,7 +100,7 @@ function adviseGems(raw, keep = []) {
     for (const o of all) if (!o.unseen.length && !o.limited && options.length < SHOW && !options.some((x) => x.family === o.family)) options.push(o);
     // Пользы заменяемой поддержки расчёт не видит или новой не даёт стрелять подряд: сравнить нечего, поэтому это не совет, а справка. По одной на место.
     for (const o of all) if (!!o.unseen.length !== !!o.limited && !o.broken.length && !o.risk && !blind.some((x) => x.instead === o.instead || x.family === o.family) && !options.some((x) => x.family === o.family)) blind.push(o);
-    return { name: name(g.name), main: !!g.main, level: g.level, shown: g.shown, judged: !!g.judged, held, options, blind, verdict: verdict(g, options, blind) };
+    return { group: g.group, name: name(g.name), main: !!g.main, level: g.level, shown: g.shown, judged: !!g.judged, held, options, blind, verdict: verdict(g, options, blind) };
   });
   return { groups: groups.sort((a, b) => b.main - a.main || b.judged - a.judged) };
 }

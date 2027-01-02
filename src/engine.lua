@@ -671,11 +671,15 @@ function commands.sets(q)
 end
 
 -- Копия вещи с рунами в пустых гнёздах. Саму вещь и её прежние руны не трогаем.
-local function withRunes(key, item, names)
-	local id = key .. "|" .. table.concat(names, "|")
+local function withRunes(key, item, names, strip)
+	local id = key .. (strip and "|without|" or "|") .. table.concat(names, "|")
 	if inserted[id] ~= nil then return inserted[id] end
 	local broad, narrow = item:GetSocketedAugmentTypes()
+	-- strip: прежние руны пропадают, на их месте новые. Саму надетую вещь возвращаем как была.
+	local runes, mods = item.runes, item.runeModLines
+	if strip then item.runes, item.runeModLines = {}, {} end
 	local lines = { item:BuildRaw() }
+	item.runes, item.runeModLines = runes, mods
 	inserted[id] = false
 	for _, name in ipairs(names) do
 		local rune, found = data.itemMods.Runes[name], false
@@ -709,12 +713,13 @@ function commands.runes(q)
 	end
 	local slots, out = build.itemsTab.slots, {}
 	for i, set in ipairs(q.sets) do
-		local put, bad, times = {}, false, {}
+		local put, bad, times, strip = {}, false, {}, {}
+		for _, place in ipairs(set.strip or {}) do strip[spot(place)] = true end
 		for _, x in ipairs(set.items) do put[spot(x.slot)] = { key = "item" .. x.key, item = kept[x.key] } end
 		for place, names in pairs(set.runes) do
 			local slot = spot(place)
 			local p = put[slot] or { key = "worn:" .. slot, item = build.itemsTab.items[slots[slot].selItemId] }
-			local copy = p.item and withRunes(p.key, p.item, names)
+			local copy = p.item and withRunes(p.key, p.item, names, strip[slot])
 			if copy then put[slot] = { key = p.key, item = copy } else bad = true end
 			for _, name in ipairs(names) do times[name] = (times[name] or 0) + 1 end
 		end
@@ -725,24 +730,33 @@ function commands.runes(q)
 			if limit then
 				for slotName, slot in pairs(slots) do
 					local item = put[slotName] and put[slotName].item or build.itemsTab.items[slot.selItemId]
-					for _, had in ipairs(item and item.runes or {}) do if had == name then n = n + 1 end end
+					for _, had in ipairs(item and not strip[slotName] and item.runes or {}) do if had == name then n = n + 1 end end
 				end
 				for _, had in ipairs(q.had or {}) do if had == name then n = n + 1 end end
 				if n > limit then bad = true end
 			end
 		end
 		if bad then out[i] = { bad = true } else
-			local old, last = {}, nil
-			for slot, p in pairs(put) do
-				if last then old[slots[slot]] = slots[slot].selItemId slots[slot].selItemId = p.item.id else last = { repSlotName = slot, repItem = p.item } end
+			local old, last, order = {}, {}, {}
+			for slot in pairs(put) do order[#order + 1] = slot end
+			-- Самоцвет примеряем последним: иначе движок не узнал бы о нём из дерева.
+			table.sort(order, function(a, b) local x, y = a:match("^Jewel") ~= nil, b:match("^Jewel") ~= nil if x ~= y then return x end return a < b end)
+			if set.nodes then last.addNodes = {} for _, id in ipairs(set.nodes) do local node = build.spec.nodes[id] if node then last.addNodes[node] = true end end end
+			for _, slot in ipairs(order) do
+				local p = put[slot]
+				if last.repSlotName then old[slots[slot]] = slots[slot].selItemId slots[slot].selItemId = p.item.id else last.repSlotName, last.repItem = slot, p.item end
 			end
+			local gem = set.gem and build.skillsTab.socketGroupList[set.gem.group].gemList[set.gem.at]
+			local was, shown, level
+			if gem then was, shown, level = gem.gemData, gem.displayEffect, gem.level gem.gemData, gem.displayEffect, gem.level = build.data.gems[set.gem.id], nil, 1 end
 			local ok, r = pcall(function()
 				local o
-				if q.final then o = measure({ last or {} })[1] else enter(enemies.usual) o = pick(enemies.usual.calc(last or {})) end
-				if q.later then enter(enemies.later) o.later = pick(enemies.later.calc(last or {})) end
+				if q.final then o = measure({ last })[1] else enter(enemies.usual) o = pick(enemies.usual.calc(last)) end
+				if q.later then enter(enemies.later) o.later = pick(enemies.later.calc(last)) end
 				return o
 			end)
 			for slot, id in pairs(old) do slot.selItemId = id end
+			if gem then gem.gemData, gem.displayEffect, gem.level = was, shown, level end
 			enter(enemies.usual)
 			if not ok then error(r, 0) end
 			out[i] = r
