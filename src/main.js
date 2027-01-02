@@ -944,7 +944,7 @@ function hide() {
 function place(width, height) {
   if (moving) return overlay.setBounds({ ...overlay.getBounds(), width, height });
   if (!shownAt) return;
-  const next = spotOf(profile, shownAt, screen.getDisplayNearestPoint(shownAt).workArea, width, height), now = overlay.getBounds();
+  const next = spotOf(profile, shownAt, screen.getDisplayNearestPoint(shownAt).workArea, width, height, !!last?.wide), now = overlay.getBounds();
   // Двигать и показывать прозрачное окно поверх игры дорого: без нужды не трогаем.
   if (["x", "y", "width", "height"].some((k) => now[k] !== next[k])) overlay.setBounds(next);
   if (!overlay.isVisible()) overlay.showInactive();

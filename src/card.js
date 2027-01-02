@@ -206,6 +206,8 @@ function drawCard(card, r) {
   // У валюты и карт пояснение предупреждает: сфера дорогая, свойство случайное, монстры сильнее тебя. Его не прячем.
   if (r.facts?.length && (full || r.loot)) add(a, factList(r));
   if (r.strip) add(b, statStrip(r.stats));
+  // Камень читают на бегу: одно свойство, одна строка. Почему оно опасно, открывает F7.
+  else if (r.wide && !full) add(b, ...statLines(danger(r.stats)));
   else if ((full && !r.meters) || r.loot) add(b, ...statList(r.loot && !full ? danger(r.stats) : r.stats, !r.mine));
   // В коротком виде статы видны там, где сравнивать не с чем: у надетой, у флакона и без точного расчёта.
   else if (!r.worn && !c?.exact) add(b, ...statLines(r.stats));

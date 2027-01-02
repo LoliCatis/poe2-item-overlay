@@ -61,7 +61,7 @@ function blows(me, mods, boss = null) {
   const worst = first(pain, -1, Object.keys(BLOW).filter((k) => left[k] < hold[before] * NEAR && (!boss || left[k] < boss * SPARE)));
   return { was, now, hold, left, pain, worst, top: pain[worst] ?? 1, weak: first(left, 1), before };
 }
-const HURT = 1.12, SORE = 1.3, DEADLY = 1.6, NEAR = 1.5, HIDE = 1.2, SPARE = 2.5; // во сколько раз больнее: учти, осторожно, отложи. Пороги наши, в игре не мерили
+const HURT = 1.12, SORE = 1.3, DEADLY = 1.6, NEAR = 1.5, HIDE = 1.2, SPARE = 2.5, TIGHT = 1.25; // во сколько раз больнее: учти, осторожно, отложи. Пороги наши, в игре не мерили
 const ready = (me) => !!(me.hits && me.measured && Object.keys(BLOW).every((k) => me.hits[k] > 0));
 const more = (x) => `${Math.round((x - 1) * 100)}%`;
 function hurt(b) {
@@ -109,6 +109,21 @@ function modLines(map) {
   return list.slice(at + 1).flatMap((p, i) => { const sure = (at >= 0 && !i && !map.plain) || p.some((l) => DATA.maps[norm(l)]);
     return p.map((text) => ({ text, odd: !NOT_MOD.test(text) && (sure || (TALK.test(text) && (at >= 0 || !/: /.test(text)))) })); });
 }
+// --- Ради чего идти ---
+// Верхние строки камня: игра складывает их из наград самих свойств. Нет строк в тексте, складываем сами.
+const TOP = { rare: /^(?:Monster Rarity|Редкость монстров): \+?(\d+)%/im, stones: /^(?:Waystone Drop Chance|Шанс выпадения путевого камня): \+?(\d+)%/im, rarity: /^(?:Item Rarity|Редкость предметов): \+?(\d+)%/im,
+  pack: /^(?:(?:Monster )?Pack Size|Размер групп монстров): \+?(\d+)%/im, power: /^(?:Monster Effectiveness|Эффективность монстров): \+?(\d+)%/im };
+const LIVES = /^(?:Revives Available|Доступно возрождений): (\d+)/im;
+function paid(text, mods) {
+  const own = Object.fromEntries(Object.entries(TOP).map(([k, re]) => [k, text.match(re)]).filter(([, m]) => m).map(([k, m]) => [k, +m[1]]));
+  if (Object.keys(own).length) return own;
+  const sum = {};
+  for (const m of mods) for (const [k, n] of Object.entries(DATA.pays[m.ref] || {})) sum[k] = (sum[k] || 0) + n;
+  return sum;
+}
+// Третье число: сколько в среднем даёт одно свойство. Без него камни с их большими процентами всегда были бы первыми.
+const PAY = [["rare", "редких монстров", 21], ["rarity", "редкость вещей", 13], ["pack", "монстров в группах", 8], ["stones", "путевых камней", 15]];
+const payLine = (p, from, to, word) => { const l = PAY.filter(([k]) => p[k]).sort(([a, , x], [b, , y]) => p[b] / y - p[a] / x).slice(from, to).map(([k, name]) => `${name} +${p[k]}%`); return l.length ? `${word}: ${l.join(", ")}` : ""; };
 // me: { resists: после кампании, level, caps, hits и measured: удары, которые переживёшь, и сопротивления, с которыми их мерил движок, mana, evade }
 function judgeMap(map, me) {
   const { level } = me;
@@ -134,18 +149,24 @@ function judgeMap(map, me) {
   const thin = b && boss && b.left[b.weak] < boss, slim = thin && b.hold[b.before] < boss;
   // Под проклятием удар босса может стать смертельным, хотя без него запас был.
   const hex = b && boss && !thin && mods.some((m) => m.ref === "PlayerElementalWeakness") ? blows(me, [...mods, { ref: "Curse", value: WEAK }], boss) : null, doom = hex && hex.left[hex.weak] < boss * 0.85;
-  const blow = thin && `сильный удар босса здесь около ${round(boss)}, а переживёшь ты ${round(b.left[b.weak])}`;
-  const facts = [thin && !slim && `Без этих свойств переживёшь ${round(b.hold[b.before])}.`, b && boss && !thin && `Самый сильный удар, который переживёшь на этой карте: ${round(b.left[b.weak])}. Босс бьёт примерно на ${round(boss)}.`,
-    together.length > 1 && `Ещё: ${together.slice(1).join("; ")}.`, ahead >= 3 && `Монстры ${area} уровня, это на ${ahead} выше твоего.`, !stats.length && !reward && "Свойств нет: идти безопаснее, но и добычи меньше.",
-    stats.length && `Сужу по ${sure ? "защите и мане" : "сопротивлениям"} после кампании. Хватит ли урона и насколько трудна сама карта, не считаю.`].filter(Boolean);
+  const blow = "сильный удар босса можешь не пережить";
+  // На карточке только то, что решает: сколько попыток, ради чего идти, держишь ли босса. Числа и оговорки открывает F7.
+  const pay = paid(map.text, mods), lives = map.text.match(LIVES), tries = lives && +lives[1] + 1, tight = b && boss && !thin && b.left[b.weak] < boss * TIGHT;
+  const need = tries === 1 ? "Одна попытка: умрёшь, и карта закроется" : "";
+  const facts = [payLine(pay, 0, 2, "Добыча"), tight && "Сильный удар босса держишь впритык.", ahead >= 3 && `Монстры ${area} уровня, это на ${ahead} выше твоего.`, !stats.length && !reward && "Свойств нет: идти безопаснее, но и добычи меньше."].filter(Boolean);
+  const notes = [tries === 1 ? "После смерти в карту не вернуться: всё, что осталось на земле, пропадёт, а для новой попытки нужен другой камень." : tries && `Попыток на карту: ${tries}.`,
+    payLine(pay, 2, 9, "Ещё добыча"), pay.power && `Эффективность монстров +${pay.power}%: они крепче, зато опыта и вещей с них больше.`,
+    b && boss && `По расчёту переживёшь удар до ${round(b.left[b.weak])}${thin && !slim ? `, а без этих свойств до ${round(b.hold[b.before])}` : ""}. Сильный удар босса около ${round(boss)}: это прикидка Path of Building, а не число из игры.`,
+    hex && doom && `Под проклятием переживёшь до ${round(hex.left[hex.weak])}.`, together.length > 1 && `Ещё: ${together.slice(1).join("; ")}.`,
+    stats.length && `Сужу по ${sure ? "защите и мане" : "сопротивлениям"} после кампании. Хватит ли урона, не считаю.`].filter(Boolean);
   const heavy = !b || b.top >= HURT || thin; // пара свойств откладывает карту, только если и удары стали заметно больнее
   const no = (why) => ({ label: "Отложи", tone: "trash", why }), slow = (why) => ({ label: "Осторожно", tone: "mid", why });
   const rest = bad.filter((s) => !sure || !COUNTED.has(s.ref)); // посчитанные движком уже внутри общего числа
-  const advice = b?.top >= DEADLY ? no(hurt(b)) : thin && !slim && b.left[b.weak] < boss * 0.85 ? no(blow) : doom ? no(`под проклятием переживёшь ${round(hex.left[hex.weak])}, а сильный удар босса здесь около ${round(boss)}`) : heavy && (together.length > 1 || (together.length && (bad.length || b?.top >= SORE))) ? no(together[0])
+  const advice = b?.top >= DEADLY ? no(hurt(b)) : thin && !slim && b.left[b.weak] < boss * 0.85 ? no(blow) : doom ? no("под проклятием сильный удар босса можешь не пережить") : heavy && (together.length > 1 || (together.length && (bad.length || b?.top >= SORE))) ? no(together[0])
     : rest.length > 1 ? no(`для тебя опасны ${plural(rest.length, "свойство", "свойства", "свойств")}`) : hard > 2 ? no(`${plural(hard, "тяжёлое свойство", "тяжёлых свойства", "тяжёлых свойств")} сразу, вместе они складываются`)
     : b?.top >= SORE ? slow(hurt(b)) : rest.length ? slow(rest[0].use) : together.length ? slow(together[0]) : thin ? slow(blow) : some > (sure ? 2 : 1) ? slow(`${plural(some, "неприятное свойство", "неприятных свойства", "неприятных свойств")} сразу, вместе они складываются`)
       : strange.length ? { label: "Не уверен", tone: "unknown", why: "понял не все свойства, прочитай их сам" } : ahead >= 3 ? slow("монстры заметно выше уровнем") : { label: "Можно идти", tone: "good", why: "опасного для тебя в свойствах нет" };
-  return { ...base, advice, stats, facts };
+  return { ...base, wide: true, advice, stats, facts, notes, need };
 }
 
 // --- Строка поиска для тайника ---
