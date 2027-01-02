@@ -73,4 +73,4 @@ function guideShare(slot, { must, want }) {
   const rows = slot === "bow" ? [] : [...must, ...want].filter((x) => x.from === "guide" && x.goal > 0);
   return rows.length ? rows.reduce((n, x) => n + Math.max(0, Math.min(1, (x.now || 0) / x.goal)), 0) / rows.length : null;
 }
-module.exports = { guideShare, brief, wantsOf, locksOf, cleanLocks };
+module.exports = { nowOf, unitOf, guideShare, brief, wantsOf, locksOf, cleanLocks };

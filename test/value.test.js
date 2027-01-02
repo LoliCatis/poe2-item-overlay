@@ -96,3 +96,11 @@ test("самоцвет: единственная ступень не делае�
   const w = worth({ slot: "jewel", rarity: "rare", base: base[0], name: "X", props: { ilvl: 60 }, unknown: [], mods: dull.map(([ref, m]) => ({ ref, value: m.tiers[0][1][0], text: ref })) });
   assert.equal(w.level, "plain");
 });
+test("броня против стихий: вещь придержи, даже если самому она не нужна", () => {
+  const item = (n, ...more) => parseItem(["Класс предмета: Шлемы", "Редкость: Редкий", "Пробный шлем", "Большой шлем воина", "--------", "Уровень предмета: 75", "--------", `+${n}% брони также применяется к получаемому урону от стихий`, ...more].join("\n"));
+  const one = worth(item(40));
+  assert.equal(one.keep, true); assert.equal(one.level, "hope"); assert.deepEqual(one.builds, ["билды на броне"]); assert.equal(warn(one), "Не продавай торговцу");
+  assert.equal(worth(item(22)).keep, false, "слабая ступень не повод беречь");
+  const two = worth(item(40, "+150 к максимуму здоровья"));
+  assert.equal(two.level, "combo"); assert.match(two.why, /броня против стихий/);
+});

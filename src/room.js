@@ -11,7 +11,8 @@ const { has } = require("./trade");
 
 // Хорошая находка: не лучший, а следующий за ним тир, открытый уровню персонажа, со средним значением.
 // set: цели нового набора. Тогда нагрудник берём на основе чистого уклонения, как и поиск, а бег и дух не слабее, чем просит гайд.
-const VESTS = [[45, "Patchwork Vest"], [48, "Hunting Coat"], [51, "Riding Coat"], [54, "Layered Vest"], [59, "Runner Vest"], [62, "Lizardscale Coat"], [70, "Slipstrike Vest"]];
+// Третье число: уклонение самой основы, из данных Path of Building.
+const VESTS = [[45, "Patchwork Vest", 320], [48, "Hunting Coat", 339], [51, "Riding Coat", 359], [54, "Layered Vest", 379], [59, "Runner Vest", 412], [62, "Lizardscale Coat", 432], [70, "Slipstrike Vest", 519]];
 const ASKED = { boots: ["#% increased Movement Speed", "run"], amulet: ["# to Spirit", "spirit"] };
 function roomPlan(worn, profile, set = null) {
   return worn.filter((w) => w.slot !== "jewel" && !isFlask(w.slot) && !w.place.endsWith("3")).map((w) => {
@@ -57,4 +58,4 @@ function worthOf(room) {
   }
   return out;
 }
-module.exports = { roomPlan, bestFind, worthOf };
+module.exports = { VESTS, roomPlan, bestFind, worthOf };
