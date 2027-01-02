@@ -35,5 +35,5 @@ const count = (seen) => ({ all: seen.length, have: seen.filter((s) => s.have ===
 // Цена словами: коротко, для строк совета.
 const askText = (a) => coins(a.amount, a.currency);
 // Где лежит чужая вещь и сколько за неё просят.
-const where = (x) => `${x.stall ? "у торговца" : "на торговле"}${x.ask ? ` за ${askText(x.ask)}` : ""}`;
+const where = (x) => `${x.stall ? "у торговца" : "на торговле"}${x.ask ? ` за ${askText(x.ask).replace("сфера", "сферу")}` : ""}`;
 module.exports = { askText, where, HAVE, SAY, LIMIT, SHOP, GOODS, STALLS, owned, lost, put, release, trim, clean, count };

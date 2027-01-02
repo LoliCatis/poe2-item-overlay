@@ -28,6 +28,7 @@ const { roomPlan, bestFind, worthOf } = require("./room");
 const builder = require("./builds");
 const { adviseGems } = require("./gems");
 const { readLoot, judgeLoot } = require("./loot");
+const waystone = require("./waystone");
 const { SPOTS, spotOf, cleanPin } = require("./spot");
 const { wornView } = require("./worn");
 const { goalOf } = require("./goals");
@@ -1151,12 +1152,25 @@ function toggleView() {
   pushCharacter();
   send();
 }
+// Персонаж, каким он выйдет на карты: сопротивления со штрафом после кампании, а удары и мана из последнего расчёта движка.
+let mapGroup = 0; // группа уровней последнего прочитанного путевого камня
+function onMaps() {
+  const p = current(), e = exact.state().base, drop = profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, n = e && !profile.manual && exact.numbers(e);
+  return { resists: { fire: p.fire - drop, cold: p.cold - drop, lightning: p.lightning - drop, chaos: p.chaos }, level: p.level, caps: p.caps,
+    hits: n?.hits || null, measured: n ? { fire: n.fire, cold: n.cold, lightning: n.lightning, chaos: n.chaos } : null, mana: n?.mana || null, evade: n ? n.evade : null };
+}
+// Строка поиска для тайника: пишем в буфер только по кнопке.
+ipcMain.handle("mapSearch", (_, group, copy) => {
+  const r = waystone.search(onMaps(), [0, 1, 2, 3].includes(group) ? group : mapGroup);
+  if (copy && r.line) clipboard.writeText(r.line);
+  return r;
+});
 // Валюта, руны, камни умений и путевые камни: показываем подсказку и нигде не запоминаем.
 function hintLoot(thing, at) {
   again = () => hintLoot(thing, shownAt);
-  const p = current(), drop = profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0;
-  const resists = { fire: p.fire - drop, cold: p.cold - drop, lightning: p.lightning - drop, chaos: p.chaos };
-  show({ ...judgeLoot(thing, { resists, level: p.level, worn: named(worn()), profile: p, gems: adviseGems(exact.gems(), profile.keep) }), market: appraiseLoot(thing, market) }, at);
+  const p = current(), me = onMaps();
+  if (thing.kind === "map" && thing.tier) mapGroup = waystone.groupOf(thing.tier);
+  show({ ...judgeLoot(thing, { ...me, worn: named(worn()), profile: p, gems: adviseGems(exact.gems(), profile.keep) }), market: appraiseLoot(thing, market) }, at);
 }
 async function wearItem(item) {
   const result = judge(item, current(), named(worn()));

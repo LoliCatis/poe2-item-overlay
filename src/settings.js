@@ -91,6 +91,21 @@ function drawNumbers(c) {
   const nums = [["Сила", c.now.str], ["Ловкость", c.now.dex], ["Интеллект", c.now.int]];
   if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit], ["Уклонение", c.evade == null ? null : `${Math.round(c.evade)}%`]);
   $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", typeof v === "number" ? number(v) : v))), c.exact.damage ? damageNote(c.exact) : "");
+  drawMaps();
+}
+// Строка поиска для тайника: прячет путевые камни со свойствами, которые опасны этому персонажу.
+let mapGroup = null, mapSeen = "";
+async function drawMaps(copied) {
+  const r = await window.api.mapSearch(mapGroup), now = JSON.stringify([r, copied]);
+  if (now === mapSeen || (!copied && $("maps").contains(document.activeElement) && document.activeElement.tagName === "SELECT")) return;
+  mapSeen = now;
+  const open = $("maps").querySelector("details")?.open, pick = el("select", "", null, ...r.groups.map((name, i) => Object.assign(el("option", "", name), { value: i, selected: i === r.group }))), copy = button(copied ? "Скопировано" : "Скопировать строку", async () => { await window.api.mapSearch(r.group, true); drawMaps(true); });
+  pick.addEventListener("change", () => { mapGroup = Number(pick.value); pick.blur(); drawMaps(); });
+  $("maps").replaceChildren(el("h2", "", "Путевые камни"), el("label", "", "Уровень камней", pick),
+    ...(r.line ? [el("div", "buttons", null, copy), el("p", "", "Вставь в поиск тайника: камни с опасными для тебя свойствами погаснут. В русской игре ещё не проверено."),
+      el("details", "", null, el("summary", "", `Что спрячет: ${r.list.length}`), el("ul", "", null, ...r.list.map((x) => el("li", "", x.text, el("small", "", upper(x.use))))))]
+      : [el("p", "", "Ни одно свойство само по себе для тебя не опасно. Каждый камень проверяй в игре, вместе они складываются.")]));
+  if (open && r.line) $("maps").querySelector("details").open = true;
 }
 // Подробно о том, как улучшить выбранную вещь. Ответ приходит отдельно и перерисовывает окно.
 function hope(x) {
@@ -133,7 +148,7 @@ function sideBySide(now, next) {
     el("tbody", "", null, ...all.map((k) => el("tr", "", null, cell(now.stats, k), cell(next.stats, k)))));
 }
 // Чья вещь и за сколько: чтобы в списке просмотренных было видно, что ещё надо купить.
-const seller = (s) => (s.have === "shop" ? `${s.stall ? "У торговца" : "На сайте"}${s.price ? ` за ${asked(s.price)}` : ""}` : s.price ? `Твоя цена ${asked(s.price)}` : "");
+const seller = (s) => (s.have === "shop" ? `${s.stall ? "У торговца" : "На сайте"}${s.price ? ` за ${asked(s.price).replace("сфера", "сферу")}` : ""}` : s.price ? `Твоя цена ${asked(s.price)}` : "");
 function drawItem(c) {
   if (boxOpen) return;
   if (!picked) return $("item").replaceChildren(el("div", "block", last?.worn.length ? "Нажми на вещь слева или оцени любую в игре." : `Здесь пока пусто. Наведи в игре курсор на надетую вещь и нажми ${c.profile.wearKey}, или загрузи персонажа из Path of Building на вкладке «Настройки».`));
@@ -257,7 +272,7 @@ function pageBest(c) {
   s.setAttribute("aria-live", "polite");
   return s;
 }
-const goodsList = (s) => el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", i.mine ? "уже есть у тебя" : `${i.ask ? asked(i.ask) : ""}${i.stall ? ", у торговца в игре" : i.ask?.seller ? `, продавец ${i.ask.seller}` : ""}`), i.level ? el("small", "", `наденешь с ${i.level} уровня`) : "")); return el("li", "", null, b); }));
+const goodsList = (s) => el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", i.mine ? "уже есть у тебя" : `${i.ask ? asked(i.ask) : ""}${i.stall ? `, у торговца в игре${i.ask?.at ? `, видел ${when(i.ask.at)}` : ""}` : i.ask?.seller ? `, продавец ${i.ask.seller}` : ""}`), i.level ? el("small", "", `наденешь с ${i.level} уровня`) : "")); return el("li", "", null, b); }));
 // Несколько мест сразу: что купить вместе, чтобы хватило денег. Движок примеряет набор целиком, проценты не складываем.
 function buysPlate(c) {
   const r = c.buys;

@@ -6,6 +6,7 @@ const { options, potential } = require("./potential");
 const { judge } = require("./judge");
 const { plural } = require("./words");
 const { knows } = require("./market");
+const { judgeMap, plainNumbers, NAME } = require("./waystone");
 
 const BY_NAME = new Map();
 for (const [en, [ru, kind, text, runes]] of Object.entries(DATA.things)) for (const n of [en, ru]) if (!BY_NAME.has(n.toLowerCase())) BY_NAME.set(n.toLowerCase(), { en, ru, kind, text, runes });
@@ -14,8 +15,6 @@ const GEM_CLASS = /^(Skill Gems|Support Gems|Meta Gems|Камни умений|�
 const MAP = /^(Waystones|Путевые камни)$/i, MAP_NAME = /(?:Waystone \(Tier |Путевой камень \(Ур\. )(\d+)\)/i;
 
 const lines = (text) => text.replace(/\u200b/g, "").trim().split(/\r?\n/).map((l) => l.trim());
-const plainNumbers = (l) => l.replace(/\s*\((implicit|augmented|enchant|усилено)\)/gi, "").replace(/(\d)\(-?[\d.,]+-+[\d.,]+\)/g, "$1").replace(/\s+/g, " ").trim();
-const norm = (l) => plainNumbers(l).replace(/\d+(?:[.,]\d+)?/g, "#").replace(/[+−-]#/g, "#").toLowerCase();
 
 // Сколько штук в стопке: «Размер стопки: 5/20».
 const stackOf = (text) => parseInt(((text.match(/^(?:Stack Size|Размер стопки): ([\d\s\u00a0.,]+)\//m) || [])[1] || "1").replace(/\D/g, ""), 10) || 1;
@@ -33,59 +32,6 @@ function readLoot(text) {
   // У неогранённого камня уровень бывает отдельной строкой, а цена у каждого уровня своя.
   const level = (text.match(/^(?:Level|Уровень): (\d+)/m) || [])[1], exact = other && level && [`${other} (Level ${level})`, `${other} (уровень ${level})`].find(knows);
   return other ? { kind: "other", name: exact || other, en: exact || other, text: "", stack: stackOf(text) } : null;
-}
-
-// --- Путевой камень ---
-const NAME = { fire: "огонь", cold: "холод", lightning: "молния" };
-const low = (r) => Object.keys(NAME).sort((a, b) => r[a] - r[b])[0];
-const against = (key, name) => (r) => (r[key] >= 75 ? ["good", `${name} у тебя ${r[key]}%, сопротивление на пределе`] : [r[key] < 50 ? "trash" : "mid", `${name} у тебя всего ${r[key]}%`]);
-const weakest = (what) => (r) => [r[low(r)] < 75 ? "trash" : "mid", `${what}, а ${NAME[low(r)]} у тебя ${r[low(r)]}%`];
-const say = (grade, text) => () => [grade, text];
-// trash: опасно, mid: учти, good: не страшно. Числа персонажа берём, где они есть, остальное правила самой игры.
-const RULES = {
-  MonsterDamageAsFire: against("fire", "огонь"), MonsterDamageAsCold: against("cold", "холод"), MonsterDamageAsLightning: against("lightning", "молния"),
-  MonsterDamageAsChaos: (r) => [r.chaos >= 60 ? "good" : r.chaos < 30 ? "trash" : "mid", `хаос у тебя ${r.chaos}%`],
-  MonstersElementalPenetration: weakest("сопротивления станут слабее"), PlayerMaximumResists: weakest("предел сопротивлений упадёт"), PlayerElementalWeakness: weakest("проклятие снизит сопротивления"),
-  MonsterDamageIncrease: say("mid", "бьют больнее любым уроном"), MonsterSpeedIncrease: say("mid", "от быстрых труднее уйти"), MonsterCritIncrease: say("mid", "бывают внезапные сильные удары"),
-  PlayerRecoveryRate: say("mid", "здоровье восстанавливается медленнее"), PlayerFlaskChargeGain: say("mid", "флаконы копятся медленнее"),
-  PlayerCooldownRecovery: say("mid", "умения с перезарядкой готовы реже"), PlayerTemporalChains: say("mid", "ты действуешь медленнее"), PlayerEnfeeble: say("mid", "ты наносишь меньше урона"),
-  MonsterBleeding: say("mid", "поможет оберег от кровотечения"), MonsterPoisoning: say("mid", "поможет оберег от отравления"), MonsterElementAilmentChance: say("mid", "чаще лёд, шок и поджог"),
-  MonsterStunBuildup: say("mid", "чаще оглушают"), SpreadBurningGround: say("mid", "не стой на горящей земле"), SpreadChilledGround: say("mid", "на льду ты медленнее"), SpreadShockedGround: say("mid", "на ней ты получаешь больше урона"),
-  MonsterLifeIncrease: say("good", "дольше убивать"), MonsterElementalResistances: say("good", "дольше убивать стихиями"), MonsterArmoured: say("good", "защищает их от физического урона"), MonsterEvasive: say("good", "чаще промахи"),
-  MonsterEnergyShield: say("good", "дольше убивать"), MonsterStunAilmentThreshold: say("good", "труднее оглушить и заморозить"), MonsterArmourBreak: say("good", "важно только с бронёй"), MonsterAccuracy: say("mid", "уклонение спасает реже"),
-  MonstersBaseSelfCriticalMultiplier: say("good", "криты слабее"), MonstersCurseEffectOnSelf: say("good", "проклятия слабее"), Effectiveness: say("mid", "монстры сильнее, но и награда больше"),
-};
-const HARD = ["MonsterDamageIncrease", "MonsterSpeedIncrease", "MonsterCritIncrease", "PlayerRecoveryRate", "Effectiveness"];
-const MARK = { trash: "Опасно", mid: "Учти", good: "Не страшно" }, ORDER = ["trash", "mid", "good", "unknown"];
-// Строки, которые свойствами не бывают: пояснения, уровень, подсказка игры.
-const NOT_MOD = /^(?:[-{(]|$|(?:Item Level|Уровень предмета|Requires|Требуется)|Can be used|Travel to|Можно использовать|Используйте|Путь|Corrupted$|Осквернено$|Unidentified|Неопознано)|: /i;
-function judgeMap(map, { resists, level }) {
-  const base = { name: map.name, base: map.tier ? `Путевой камень, уровень ${map.tier}` : "Путевой камень", icon: "move", rarity: "other", stats: [], facts: [] };
-  const stop = (label, why, tone) => ({ ...base, advice: { label, why, tone } });
-  if (/^(Unidentified|Неопознано)/m.test(map.text)) return stop("Сначала опознай", "свойства скрыты, среди них могут быть опасные", "mid");
-  const seen = new Set(), stats = [], strange = [];
-  let reward = 0;
-  for (const raw of map.body) {
-    const key = DATA.maps[norm(raw)];
-    if (key === "Reward") { reward++; continue; }
-    if (key && RULES[key]) {
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const [grade, use] = RULES[key](resists);
-      stats.push({ text: plainNumbers(raw), ref: key, grade, label: MARK[grade], use, weight: 1, range: "" });
-    } else if (!NOT_MOD.test(raw) && /\d|монстр|игрок|област|monster|player|area/i.test(raw)) strange.push(plainNumbers(raw));
-  }
-  for (const text of strange) stats.push({ text, grade: "unknown", label: "Не распознал", weight: 0 });
-  stats.sort((a, b) => ORDER.indexOf(a.grade) - ORDER.indexOf(b.grade));
-  // По одному эти свойства терпимы, а вместе складываются.
-  const bad = stats.filter((s) => s.grade === "trash"), some = stats.filter((s) => s.grade === "mid").length, hard = stats.filter((s) => HARD.includes(s.ref)).length, area = map.tier && 64 + map.tier, ahead = area && level && area - level;
-  const facts = [ahead >= 3 && `Монстры ${area} уровня, это на ${ahead} выше твоего.`, !stats.length && !reward && "Свойств нет: идти безопаснее, но и добычи меньше.",
-    stats.length && "Сужу по сопротивлениям после кампании. Хватит ли урона и насколько трудна сама карта, не считаю."].filter(Boolean);
-  const advice = bad.length > 1 ? { label: "Опасно", tone: "trash", why: `для тебя опасны ${plural(bad.length, "свойство", "свойства", "свойств")}` }
-    : hard > 2 ? { label: "Опасно", tone: "trash", why: `${plural(hard, "тяжёлое свойство", "тяжёлых свойства", "тяжёлых свойств")} сразу, вместе они складываются` }
-    : bad.length ? { label: "Осторожно", tone: "mid", why: bad[0].use } : some > 1 ? { label: "Осторожно", tone: "mid", why: `${plural(some, "неприятное свойство", "неприятных свойства", "неприятных свойств")} сразу, вместе они складываются` } : strange.length ? { label: "Не уверен", tone: "unknown", why: "понял не все свойства, прочитай их сам" }
-      : ahead >= 3 ? { label: "Осторожно", tone: "mid", why: "монстры заметно выше уровнем" } : { label: "Можно идти", tone: "good", why: "опасного для тебя в свойствах нет" };
-  return { ...base, advice, stats, facts };
 }
 
 // --- Валюта ---
@@ -176,4 +122,4 @@ function judgeGem(t, { gems }) {
 // now: { resists: после кампании, level, worn, profile, gems }
 const judgeOther = (t) => ({ name: t.name, base: "Продаётся на обмене", icon: "rarity", rarity: "other", stats: [], facts: [], advice: { label: "Для справки", tone: "unknown", why: "пользу для твоего билда не считаю" } });
 const judgeLoot = (t, now) => ({ ...{ map: judgeMap, rune: judgeRune, gem: judgeGem, other: judgeOther }[t.kind]?.(t, now) || judgeCurrency(t, now), loot: true, slot: "", grade: "unknown" });
-module.exports = { readLoot, judgeLoot, RULES };
+module.exports = { readLoot, judgeLoot };

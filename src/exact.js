@@ -543,6 +543,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     askGems() { if (base && !job && !gems && !gemsWanted) { gemsWanted = true; run(); } },
     gems: () => (!job && gems && !gemsWanted ? gems : null),
     get: (item) => (!job && results.get(item)) || null,
+    numbers,
     state: () => ({ ready: !!base && !job, base: job ? null : base, detail: job ? null : detail, used: job || !base ? null : used, marked: job || !base ? null : marked, wornMissed: job ? {} : wornMissed, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
     stop: () => c?.stop(),
   };
