@@ -302,19 +302,43 @@ function poolBar(c) {
 }
 const NOTHING = (c) => `Здесь только то, что ты отметил. Нажми ${c.profile.haveKey} на своей вещи в игре или разбери список в «Истории».`;
 // Короткий список дел. Каждое ведёт туда, где о нём сказано подробно.
+// Один план: сначала общий итог, потом шаги. Подробности шага по нажатию, раскрытые помним: окно перерисовывается.
+const unfolded = new Set();
+const runeWords = (x) => [...(x.put?.length ? [`в пустые гнёзда: ${x.put.map((r) => `${r.n > 1 ? `${r.n} × ` : ""}«${r.name}»`).join(", ")}`] : []), ...(x.over || []).map((o) => `«${o.to}» поверх «${o.from}», прежняя пропадёт`)];
+function planStep(c, x) {
+  const where = placeName(x.slot, x.place), low = where.toLowerCase(), words = runeWords(x), price = x.cost != null ? `Руны стоят около ${fine(x.cost).replace(/^[+−]|%$/g, "")} сферы возвышения` : "";
+  const t = x.kind === "wear" ? { title: `Надень «${x.name}»`, short: [x.old ? `вместо «${x.old}»` : `${low}: место свободно`, words.length && `потом руны ${words.join("; ")}`], more: [x.have === "shop" ? `Она на торговле, её ещё надо купить${x.ask ? ` за ${x.ask.amount} ${x.ask.currency}` : ""}` : !["yes", "stash", "later"].includes(x.have) && "Ты её смотрел, но есть ли она у тебя, не отмечено", x.lost && upper(x.lost), price], act: ["Открыть вещь", () => open(x.slot, x.id)] }
+    : x.kind === "runes" ? { title: `Руны: ${x.name ? `«${x.name}»` : low}`, short: words, more: [price, "Вынуть руну нельзя, только заменить другой"], act: ["Открыть «Руны»", () => go("runes")] }
+    : { title: `Поддержка «${x.name}»`, short: [`вместо «${x.old}»`], more: ["Проверь, что камень у тебя есть"], act: ["Открыть «Умения»", () => go("gems")] };
+  return { key: `${x.kind}${x.place || ""}`, e: x.e, ...t };
+}
+const gainsOf = (e, whole) => e && el("span", "gains", null, ...[["урон", e.damage], ["живучесть", e.life], ...(e.later && (whole || Math.abs(e.life) < 1) ? [["после кампании живучесть", e.later.life]] : [])].filter((x) => Math.round((x[1] || 0) * 10)).map(([n, v]) => el("span", tone(v), null, `${n} `, el("b", "", fine(v)))));
+function fold({ key, title, e, short, more, act }) {
+  const d = el("details", "deed"), s = el("summary", "", null, el("b", "", title), gainsOf(e) || "", el("small", "", upper(short.filter(Boolean).join("; "))));
+  d.open = unfolded.has(key);
+  d.addEventListener("toggle", () => (d.open ? unfolded.add(key) : unfolded.delete(key)));
+  const now = e?.now, was = e?.was, res = now && was ? [["огонь", "fire"], ["холод", "cold"], ["молния", "lightning"], ["хаос", "chaos"]].filter(([, k]) => Math.round(was[k]) !== Math.round(now[k])).map(([n, k]) => `${n} ${Math.round(was[k])} → ${Math.round(now[k])}%`) : [];
+  if (now && Math.round(was.life) !== Math.round(now.life)) res.unshift(`здоровье ${Math.round(was.life)} → ${Math.round(now.life)}`);
+  d.append(s, el("div", "inside", null, ...[res.length && upper(res.join(", ")), e?.later && `После кампании этот шаг даст живучести ${fine(e.later.life)}`, ...more].filter(Boolean).map((t) => el("p", "", t)), act ? button(act[0], act[1], "btn") : ""));
+  return el("li", "", null, d);
+}
 function nextPlate(c) {
-  if (c.exact.on) window.api.runes();
-  // План прокачки считаем, когда история уже посчитана.
-  if (c.exact.on && c.settled) { if (c.room && (!c.way?.ready || c.way.old)) window.api.way(); }
-  const busy = c.exact.on ? !c.settled || !c.room || !c.runes.result || (c.way && !c.way.ready && !c.way.error) : c.exact.busy;
-  const gains = (e, about = "") => e && el("span", "gains", null, ...[["урон", e.damage], ["живучесть", e.life]].filter((x) => Math.round((x[1] || 0) * 10)).map(([n, v]) => el("span", tone(v), null, `${n} ${about}`, el("b", "", fine(v)))));
-  const list = c.next.map((x) => {
-    const b = button(null, () => (x.id ? open(x.slot, x.id) : x.kind === "find" ? (picked = cellAt(c, x.place), pickedId = null, go("hero")) : x.tab && x.tab !== "plan" ? go(x.tab) : null), "deed");
-    b.append(el("b", "", x.kind === "find" ? `Ищи замену: ${placeName(x.slot, x.place).toLowerCase()}` : x.title), gains(x.e, x.kind === "find" ? "около " : "") || "", el("small", "", x.why.map(upper).join(". ")));
-    return el("li", "", null, b);
-  });
-  return el("section", "plate next", null, el("h2", "", "Твои следующие улучшения"), list.length ? el("ol", "deeds", null, ...list) : el("p", "", busy ? "Считаю, что важнее…" : "Срочного нет: ни вещи, ни руны, ни таланты рядом заметно не помогут."),
-    list.length ? el("p", "", `Сначала то, что можно сделать сразу, потом ближайший уровень, потом поиск. Прибавки посчитаны по одной.${busy ? " Ещё считаю остальное…" : ""}`) : null);
+  if (c.exact.on) { window.api.runes(); if (c.settled) { if (c.room && (!c.way?.ready || c.way.old)) window.api.way(); window.api.gems(); window.api.full(); } }
+  const r = c.full, glass = c.profile.aim === "glass", s = r?.sum, busy = c.exact.on ? !r : c.exact.busy;
+  const modes = el("div", "ways", null, ...c.aims.map((a) => { const b = button(a.name, () => save({ aim: a.id }), `btn ${a.id === c.profile.aim ? "on" : ""}`); b.setAttribute("aria-pressed", a.id === c.profile.aim); return b; }));
+  const steps = (r?.steps || []).map((x) => planStep(c, x));
+  const total = s && el("div", "total", null, el("small", "", steps.length > 1 ? "Всё вместе" : "Итог"), gainsOf(s, true));
+  // Цена режима: сколько живучести ты не получишь или потеряешь по сравнению с обычным планом.
+  const price = glass && r?.price, lost = !glass ? null : price && Math.round(price.life) < 0 ? el("p", "warn", `Живучесть будет на ${Math.abs(Math.round(price.life))}% ниже, чем с планом «Урон и живучесть»${price.later < -1 ? `, после кампании на ${Math.abs(Math.round(price.later))}%` : ""}. Урон ${Math.round(price.damage) > 0 ? `выше на ${Math.round(price.damage)}%` : "почти тот же"}. Это на любителя: умирать будешь чаще.`) : el("p", "", "Здесь важен урон, живучестью можно платить. Это на любителя.");
+  // Ближайшие таланты меряем поверх всего плана. Флаконы и обереги движок в урон и живучесть не переводит.
+  const talents = (r?.later || []).filter((t) => t.name).map((t, i) => fold({ key: `talent${t.id}`, title: `${i ? "Потом" : "Следующее очко"}: «${t.name}»`, e: t.e, short: [t.stats.join("; ")], more: [t.goal && `Через него путь к «${t.goal}»`], act: ["Открыть «Дерево»", () => go("tree")] }));
+  const flasks = fromPool(c).filter((x) => /_flask$|^charm$/.test(x.slot) && puts(x)).slice(0, 2).map((x) => fold({ key: `flask${x.id}`, title: `${x.advice.label} «${x.name}»`, e: null, short: [x.advice.why], more: [], act: ["Открыть", () => open(x.slot, x.id)] }));
+  const rest = c.next.filter((x) => !["wear", "runes", "talent"].includes(x.kind)).map((x) => fold({ key: x.kind, title: x.kind === "find" ? `Ищи замену: ${placeName(x.slot, x.place).toLowerCase()}` : x.title, e: null, short: [x.why[0]], more: [x.kind === "find" && x.e && `Дала бы около: урон ${fine(x.e.damage)}, живучесть ${fine(x.e.life)}`, ...x.why.slice(1).map(upper)], act: x.kind === "find" ? ["Открыть место", () => { picked = cellAt(c, x.place); pickedId = null; go("hero"); }] : x.tab && x.tab !== "plan" ? ["Открыть", () => go(x.tab)] : null }));
+  const part = (name, list) => (list.length ? [el("h3", "", name), el("ol", "deeds", null, ...list)] : []);
+  return el("section", "plate next", null, el("h2", "", "План улучшений"), modes, lost,
+    r?.error ? el("p", "", "План посчитать не вышло, подробности в журнале.") : busy ? el("p", "", "Примеряю вещи вместе с рунами, обычно до минуты…") : !c.exact.on ? el("p", "", "Нужен расчёт Path of Building.") : steps.length ? null : el("p", "", "Сейчас менять нечего: из того, что есть, лучше не станет."),
+    total, steps.length ? el("ol", "deeds", null, ...steps.map(fold)) : null, steps.length > 1 ? el("p", "", "Делай по порядку: каждый шаг посчитан поверх предыдущих. Нажми на шаг, чтобы увидеть подробности.") : null,
+    ...part("Со следующим уровнем", talents), ...part("Флаконы и обереги", flasks), ...part("Потом", rest));
 }
 function drawPlan(c) {
   const wait = el("p", "", c.exact.on ? "Считаю…" : c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");

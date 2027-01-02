@@ -315,4 +315,4 @@ function* mount({ holes, place, tier, focus, goals = GOALS, pick = "" }, compare
 const names = (list) => list.map((r) => (r.n > 1 ? `${r.n} × ${r.name}` : r.name)).join(", ");
 const kindOf = (f, { focus, min }) => weighBoth(f.e, focus, min).kind;
 
-module.exports = { SOCKETED, TIERS, AXES, GOALS, MOST, cleanGoals, facts, specials, rareIn, lateOf, hitsGain, empty, countIn, reserve, assign, fill, plan, fit, mount, names, kindOf, ruName };
+module.exports = { choices, mix, worthOf, MODES, COMMON, linesOf, SOCKETED, TIERS, AXES, GOALS, MOST, cleanGoals, facts, specials, rareIn, lateOf, hitsGain, empty, countIn, reserve, assign, fill, plan, fit, mount, names, kindOf, ruName };

@@ -174,6 +174,7 @@ const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"]
 // first: вещь и места, на которые сейчас смотрят, их считаем раньше остальных. saved: { get, put }, память между запусками.
 function createExact({ spawn, log, changed, first = () => ({}), saved = null }) {
   let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
+  let full = null, fullKey = "";
   let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
   // Сколько ушло на каждый этап вещи: по журналу видно, что именно было долгим.
   const timed = async (item, what, f) => { const from = Date.now(), r = await f(); if (item) { const c = cost.get(item) || {}; cost.set(item, { ...c, [what]: (c[what] || 0) + Date.now() - from }); } return r; };
@@ -182,7 +183,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
   const store = () => { if (saved && memory && base && !job && kept !== known()) { kept = known(); saved.put(memory, { proof: proof(base), ...(roomDone() ? { room: { key: roomKey, list: room } } : {}), items: Object.fromEntries([...results].filter(([, r]) => !r.error).map(([i, r]) => [idOf(i), r])), fits: Object.fromEntries([...fits].filter(([, f]) => "value" in f && !f.value?.error).map(([i, f]) => [idOf(i), f])) }); } };
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
-    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map(); ways = null; wayWanted = null;
+    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
   }
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
@@ -261,12 +262,12 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     }
     // Вещь узнаём по содержимому: под одним номером разные вопросы могли иметь в виду разные вещи.
     const mark = (id) => { w.marks ||= new Map(); if (!w.marks.has(id)) w.marks.set(id, hash(JSON.stringify(w.source(id)))); return w.marks.get(id); };
-    const { list, final, had = [] } = w.ask, twice = (s) => had.filter((n) => Object.values(s.runes).flat().includes(n)), keyOf = (s) => JSON.stringify([!!final, ...twice(s), s.items.map((i) => [i.place, mark(i.id)]), Object.entries(s.runes).sort()]);
+    const { list, final, had = [] } = w.ask, twice = (s) => had.filter((n) => Object.values(s.runes).flat().includes(n)), keyOf = (s) => JSON.stringify([!!final, ...twice(s), s.items.map((i) => [i.place, mark(i.id)]), Object.entries(s.runes).sort(), ...(s.strip || s.gem || s.nodes ? [s.strip || [], s.gem || null, s.nodes || []] : [])]);
     const part = list.filter((s) => !tried.has(keyOf(s))).slice(0, final ? PART_FINAL : PART);
     if (!part.length) { w.answers = list.map((s) => tried.get(keyOf(s))); w.ask = null; return; }
     const items = {};
     for (const x of part.flatMap((s) => s.items)) items[mark(x.id)] ||= w.source(x.id);
-    const r = await c.ask({ cmd: "runes", had, final: !!final, later: w.later, items, sets: part.map((s) => ({ items: s.items.map((x) => ({ slot: x.place, key: mark(x.id) })), runes: s.runes })) }, 30000);
+    const r = await c.ask({ cmd: "runes", had, final: !!final, later: w.later, items, sets: part.map((s) => ({ items: s.items.map((x) => ({ slot: x.place, key: mark(x.id) })), runes: s.runes, strip: s.strip, gem: s.gem, nodes: s.nodes })) }, 30000);
     if (base !== from || job || !quests.includes(w)) return;
     if (r.error) { log({ engine: "руны не посчитаны", error: r.error }); return end({ error: r.error }); }
     part.forEach((s, i) => tried.set(keyOf(s), r.list[i]));
@@ -362,7 +363,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
       const r = await ask(part, false);
       if (base !== from || job) return;
       if (r.error) return fail(r);
-      r.list.forEach((o, i) => { if (o.all > 0) w.g.tries.push({ at: part[i].at, ...o }); });
+      r.list.forEach((o, i) => { if (o.all > 0) w.g.tries.push({ at: part[i].at, id: part[i].id, ...o }); });
     }
     if (!w.full.length) gems.work.shift();
   }
@@ -373,7 +374,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
       while (job || (base && (items.some((s) => !results.has(s)) || wanted || quests.length || setsWanted || roomWanted || treeWanted || gemsWanted || wayWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map(); ways = null; wayWanted = null;
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -482,9 +483,18 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     askRunes(k, later, start, itemOf) {
       if (!base || job || runesKey === k) return;
       runesKey = k;
-      quests = [...quests.filter((x) => x.item), { later, search: start(against), source: (id) => sourceOf(itemOf(id)), ask: null, done: (value) => { runes = { key: k, ...value }; } }];
+      quests = [...quests.filter((x) => x.item || x.plan), { later, search: start(against), source: (id) => sourceOf(itemOf(id)), ask: null, done: (value) => { runes = { key: k, ...value }; } }];
       run();
     },
+    // Полный план улучшений. Идёт после рун: он начинается с них, и большая часть ответов уже есть.
+    askFull(k, later, start, sourceOf_) {
+      if (!base || job || fullKey === k) return;
+      fullKey = k;
+      quests = [...quests.filter((x) => !x.plan), { plan: true, later, search: start(against), source: sourceOf_, ask: null, done: (value) => { full = { key: k, ...value }; } }];
+      run();
+    },
+    full: () => (job || !full ? null : { ...full, busy: full.key !== fullKey }),
+    source: (item) => sourceOf(item),
     // Старый ответ держим на экране, пока считается новый: окно об этом знает по busy.
     runes: () => (job || !runes ? null : { ...runes, busy: runes.key !== runesKey }),
     // plan: что примерить на каждое место; find собирает находку из полезных свойств.

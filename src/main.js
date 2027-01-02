@@ -31,6 +31,7 @@ const { goalOf } = require("./goals");
 const sync = require("./sync");
 const { REWARDS, rewards, cleanTold, forEngine, resistOf } = require("./rewards");
 const runes = require("./runes");
+const fullplan = require("./upgrade");
 const pricing = require("./market");
 const { appraise, appraiseLoot } = require("./appraise");
 const { candidates, search, HOLD } = require("./optimizer");
@@ -96,6 +97,8 @@ function cleanProfile(raw) {
   out.runeTier = runes.TIERS[raw?.runeTier] && (raw.runeTier !== "usual" || raw.runeGoals) ? raw.runeTier : "greater";
   out.runeGoals = runes.cleanGoals(raw?.runeGoals);
   out.runeRare = raw?.runeRare !== false;
+  // Как растить персонажа: и урон, и живучесть, или «Стеклянная пушка». Её включает только сам игрок.
+  out.aim = fullplan.AIMS[raw?.aim] ? raw.aim : "even";
   // Вещи, которые игрок скоро сменит: руны в них не тратим. Имя нужно, чтобы на новую вещь отметка не перешла.
   out.runeSkip = Object.fromEntries(Object.entries(raw?.runeSkip || {}).filter(([k, v]) => Object.values(runes.SOCKETED).includes(k) && typeof v === "string").map(([k, v]) => [k, v.slice(0, 120)]));
   out.saveUnknown = raw?.saveUnknown === true;
@@ -383,6 +386,41 @@ function askRunes() {
   if (c) planned.chain = chain.map(({ id, place }) => ({ id, place }));
   exact.askRunes(runesKey(c), laterPenalty(), (compare) => runes.plan({ holes, tier, focus, goals, rare, had, min, risk, keep, pick: planned.pick, chain, rivals: list }, compare), (id) => c.items.get(id));
 }
+// --- Полный план улучшений ---
+// Поддержка главного умения, которую можно сменить без потерь, и ближайшие таланты: готовые ответы своих вкладок.
+function helpers() {
+  const g = adviseGems(exact.gems(), profile.keep)?.groups?.find((x) => x.main), best = g?.options.filter((o) => o.clean).sort((a, b) => b.sure - a.sure)[0], way = planShown();
+  return { gem: best ? { name: best.name, instead: best.instead, ask: { group: g.group, at: best.at, id: best.id } } : null,
+    nodes: way?.ready && !way.old ? way.steps.slice(0, 3).map(({ id, name, stats, goal }) => ({ id, name, stats: stats || [], goal: goal || "" })) : [] };
+}
+// Самоцветы в общий подбор комплектов не входят, для плана берём те, что уже признаны лучше надетых.
+const stones = () => judged(pool()).filter((r) => r.slot === "jewel" && r.advice.go && r.compare?.exact).map((r) => ({ id: r.id, name: r.name, slot: r.slot, place: r.compare.place, old: r.compare.name, comfort: r.compare.comfort || [], special: r.compare.special || [], again: 0, e: r.compare.exact }));
+function fullPlan(c = choice()) {
+  if (!c || !exact.state().ready) return null;
+  const holes = holesNow(), list = [...c.list, ...stones()].map((x) => ({ ...x, empty: runes.empty(seen.find((s) => s.id === x.id).item) || 0 })), { gem: swap, nodes } = helpers(), read = new Set(active(marks, build?.worn || []).map(([p]) => p));
+  const on = worn().map((w) => {
+    const h = holes.list.find((x) => x.place === w.place), rune = h && !h.skip && !h.unread ? fullplan.held(w) : null;
+    return { place: w.place, slot: w.slot, name: h?.name || "", empty: (!h?.skip && holes.holes[w.place]) || 0, runes: rune || [], ...(read.has(w.place) && rune?.length ? { bare: `bare:${w.place}` } : {}) };
+  });
+  const { runeTier: tier, focus, min, keep, aim } = profile, goals = runeAims(), had = runes.rareIn(worn().map(looked));
+  return { c, swap, nodes, key: JSON.stringify([owner, c.stamp, list.map((x) => [x.id, x.place, x.empty]), on, tier, focus, min, keep, aim, goals, had, laterPenalty()]) + "\n" + JSON.stringify([swap?.ask, nodes.map((n) => n.id)]),
+    start: (compare) => fullplan.plans({ worn: on, list, gem: swap, nodes: nodes.map((n) => n.id), tier, focus, goals, aim, keep, min, had }, compare) };
+}
+function askFull() {
+  const f = fullPlan();
+  if (!f) return;
+  const items = new Map(seen.map((s) => [s.id, s.item])), bare = new Map(worn().map((w) => [`bare:${w.place}`, { ...w, mods: (w.mods || []).filter((m) => !m.rune) }]));
+  exact.askFull(f.key, laterPenalty(), f.start, (id) => exact.source(items.get(id) || bare.get(id)));
+}
+// Ответ для других вещей или настроек не показываем: в нём может быть проданное. Пока считается новый, окно пишет об этом.
+function fullShown(c) {
+  const f = fullPlan(c), r = f && exact.full();
+  // Таланты и поддержки досчитались позже: прежний план верен, он только дополнится.
+  if (!r || r.key.split("\n")[0] !== f.key.split("\n")[0]) return null;
+  if (r.error) return { error: r.error };
+  const unit = priceOf("Exalted Orb")?.div, all = (s) => [...(s.put || []), ...(s.over || []).map((o) => ({ en: o.en, n: 1 }))], cost = (s) => { const got = all(s).map((x) => ({ n: x.n, p: priceOf(x.en) })); return unit && got.length && got.every((x) => x.p) ? got.reduce((n, x) => n + (x.n * x.p.div) / unit, 0) : null; };
+  return { ...r, busy: r.key !== f.key, steps: r.steps.map((s) => ({ ...s, cost: cost(s), ...(s.id ? { have: seen.find((x) => x.id === s.id)?.have || "", ask: seen.find((x) => x.id === s.id)?.ask || null } : {}) })), later: r.later.map((t) => ({ ...t, ...f.nodes.find((n) => n.id === t.id) })) };
+}
 // Цены рун. Источник цен лежит в отдельном файле, без него честно пишем, что цена неизвестна.
 const priceOf = (en) => { const p = pricing.priceOf(en); return p?.div > 0 ? p : null; };
 function priced(r) {
@@ -484,6 +522,8 @@ function character() {
   };
   out.next = nextSteps({ list: own || found, runes: out.runes.result?.busy ? null : out.runes.result, holes: out.runes.count, way: out.way, room: out.room, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0,
     check: (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length });
+  out.full = fullShown(c);
+  out.aims = Object.entries(fullplan.AIMS).map(([id, name]) => ({ id, name }));
   out.settled = exact.settled();
   return out;
 }
@@ -1066,6 +1106,7 @@ ipcMain.handle("shopItem", async () => {
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());
 ipcMain.handle("runes", () => askRunes());
+ipcMain.handle("full", () => askFull());
 // Какой набор рун выбран и какие замены идут поверх него. Ничего не надевает и не вставляет.
 ipcMain.handle("runePlan", (_, { pick, add, drop } = {}) => {
   if (typeof pick === "string") planned = { ...planned, pick };
