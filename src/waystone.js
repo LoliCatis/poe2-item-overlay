@@ -1,0 +1,160 @@
+"use strict";
+// Путевой камень: насколько его свойства опасны именно этому персонажу. Числа персонажа считает движок, свойства и их пределы из файлов игры.
+// Не зная чисел движка, судим по сопротивлениям. Трудность самой карты и хватит ли урона, не считаем и говорим об этом.
+const DATA = require("./data/loot.json");
+const { plural } = require("./words");
+
+const plainNumbers = (l) => l.replace(/\s*\((implicit|augmented|enchant|усилено)\)/gi, "").replace(/(\d)\(-?[\d.,]+-+[\d.,]+\)/g, "$1").replace(/\s+/g, " ").trim();
+const norm = (l) => plainNumbers(l).replace(/\d+(?:[.,]\d+)?/g, "#").replace(/[+−-]#/g, "#").toLowerCase();
+
+const NAME = { fire: "огонь", cold: "холод", lightning: "молния" }, ELEMENTS = Object.keys(NAME);
+const BLOW = { physical: "физические удары", fire: "удары огнём", cold: "удары холодом", lightning: "удары молнией", chaos: "удары хаосом" };
+const low = (r) => [...ELEMENTS].sort((a, b) => r[a] - r[b])[0];
+const say = (grade, text) => () => [grade, text];
+const against = (key, name) => (r) => (r[key] >= 75 ? ["good", `${name} у тебя ${r[key]}%, сопротивление на пределе`] : [r[key] < 50 ? "trash" : "mid", `${name} у тебя всего ${r[key]}%`]);
+const weakest = (what) => (r) => [r[low(r)] < 75 ? "trash" : "mid", `${what}, а ${NAME[low(r)]} у тебя ${r[low(r)]}%`];
+// trash: опасно, mid: учти, good: не страшно. Числа персонажа берём, где они есть, остальное правила самой игры.
+const RULES = {
+  MonsterDamageAsFire: against("fire", "огонь"), MonsterDamageAsCold: against("cold", "холод"), MonsterDamageAsLightning: against("lightning", "молния"),
+  MonsterDamageAsChaos: (r) => [r.chaos >= 60 ? "good" : r.chaos < 30 ? "trash" : "mid", `хаос у тебя ${r.chaos}%`],
+  MonstersElementalPenetration: weakest("сопротивления станут слабее"), PlayerMaximumResists: weakest("предел сопротивлений упадёт"), PlayerElementalWeakness: weakest("проклятие снизит сопротивления"),
+  MonsterDamageIncrease: say("mid", "бьют больнее любым уроном"), MonsterSpeedIncrease: say("mid", "от быстрых труднее уйти"), MonsterCritIncrease: say("mid", "бывают внезапные сильные удары"),
+  PlayerRecoveryRate: say("mid", "здоровье восстанавливается медленнее"),
+  PlayerFlaskChargeGain: (r, me) => (dry(me) ? [me.mana.seconds < DRY ? "trash" : "mid", `флаконы копятся медленнее, а маны у тебя на ${me.mana.seconds} с стрельбы`] : ["mid", "флаконы копятся медленнее"]),
+  PlayerCooldownRecovery: say("mid", "умения с перезарядкой готовы реже"), PlayerTemporalChains: say("mid", "ты действуешь медленнее"), PlayerEnfeeble: say("mid", "ты наносишь меньше урона"),
+  MonsterBleeding: say("mid", "поможет оберег от кровотечения"), MonsterPoisoning: say("mid", "поможет оберег от отравления"), MonsterElementAilmentChance: say("mid", "чаще лёд, шок и поджог"),
+  MonsterStunBuildup: say("mid", "чаще оглушают"), SpreadBurningGround: say("mid", "не стой на горящей земле"), SpreadChilledGround: say("mid", "на льду ты медленнее"), SpreadShockedGround: say("mid", "на ней ты получаешь больше урона"),
+  MonsterLifeIncrease: say("good", "дольше убивать"), MonsterElementalResistances: say("good", "дольше убивать стихиями"), MonsterArmoured: say("good", "защищает их от физического урона"), MonsterEvasive: say("good", "чаще промахи"),
+  MonsterEnergyShield: say("good", "дольше убивать"), MonsterStunAilmentThreshold: say("good", "труднее оглушить и заморозить"), MonsterArmourBreak: say("good", "важно только с бронёй"),
+  MonsterAccuracy: (r, me) => (me.evade != null && me.evade < DODGE ? ["good", "на уклонение ты не опираешься"] : ["mid", "уклонение спасает реже"]),
+  MonstersBaseSelfCriticalMultiplier: say("good", "криты слабее"), MonstersCurseEffectOnSelf: say("good", "проклятия слабее"), Effectiveness: say("mid", "монстры сильнее, но и награда больше"),
+};
+const DRY = 30, SHORT = 60, DODGE = 30; // секунд стрельбы без флакона; процент уклонения, на который уже рассчитывают
+const dry = (me) => me.mana?.seconds != null && me.mana.seconds < SHORT;
+
+// --- Насколько больнее станет ---
+// Доля полученного урона меняется вместе с сопротивлением, добавочный урон ложится поверх основного. Вернёт для каждого типа, во сколько раз удар больнее, и какой удар ещё переживёшь.
+const EXTRA = { MonsterDamageAsFire: "fire", MonsterDamageAsCold: "cold", MonsterDamageAsLightning: "lightning", MonsterDamageAsChaos: "chaos" };
+const COUNTED = new Set([...Object.keys(EXTRA), "MonsterDamageIncrease", "MonstersElementalPenetration", "PlayerMaximumResists"]);
+function blows(me, mods, boss = null) {
+  const sum = (ref) => mods.filter((m) => m.ref === ref).reduce((a, m) => a + m.value, 0);
+  const pen = sum("MonstersElementalPenetration"), cap = sum("PlayerMaximumResists"), more = 1 + sum("MonsterDamageIncrease") / 100;
+  const was = {}, now = {}, hold = {};
+  for (const k of Object.keys(BLOW)) {
+    const top = me.caps?.[k] ?? 75, ele = ELEMENTS.includes(k), had = k === "physical" ? 0 : Math.min(top, me.resists[k]), got = k === "physical" ? 0 : Math.min(top - cap, me.resists[k]);
+    was[k] = had; now[k] = ele && got > 0 ? Math.max(0, got - pen) : got;
+    // Движок мерил с сопротивлениями нынешнего этапа, переводим на те, что будут на карте.
+    hold[k] = me.hits[k] * (100 - (k === "physical" ? 0 : Math.min(top, me.measured[k]))) / (100 - had);
+  }
+  const taken = (k, r) => (100 - was[k]) / (100 - r[k]) * hold[k];
+  const extra = mods.filter((m) => EXTRA[m.ref]).reduce((a, m) => a + m.value / 100 / taken(EXTRA[m.ref], now), 0);
+  const left = Object.fromEntries(Object.keys(BLOW).map((k) => [k, 1 / (more * (1 / taken(k, now) + extra))]));
+  const pain = Object.fromEntries(Object.keys(BLOW).map((k) => [k, hold[k] / left[k]]));
+  const first = (o, sign, of = Object.keys(o)) => [...of].sort((a, b) => sign * (o[a] - o[b]))[0], before = first(hold, 1);
+  // Крепкое место пусть слабеет: считаем только те удары, что становятся почти так же опасны, как самый слабый, и если запаса против босса немного.
+  const worst = first(pain, -1, Object.keys(BLOW).filter((k) => left[k] < hold[before] * NEAR && (!boss || left[k] < boss * SPARE)));
+  return { was, now, hold, left, pain, worst, top: pain[worst] ?? 1, weak: first(left, 1), before };
+}
+const HURT = 1.12, SORE = 1.3, DEADLY = 1.6, NEAR = 1.5, HIDE = 1.2, SPARE = 2.5; // во сколько раз больнее: учти, осторожно, отложи. Пороги наши, в игре не мерили
+const ready = (me) => !!(me.hits && me.measured && Object.keys(BLOW).every((k) => me.hits[k] > 0));
+const more = (x) => `${Math.round((x - 1) * 100)}%`;
+function hurt(b) {
+  const k = b.worst, r = k !== "physical" && Math.round(b.was[k]) !== Math.round(b.now[k]) ? `: сопротивление ${Math.round(b.was[k])}% станет ${Math.round(b.now[k])}%` : "";
+  return `${BLOW[k]} больнее на ${more(b.top)}${r}`;
+}
+// Сильный удар босса карты. Так его оценивает Path of Building: урон монстра этого уровня, полтора за размах и вчетверо за босса. Это ориентир, не точное число из игры.
+const MONSTER = [212, 219, 226, 233, 240, 248, 256, 263, 271, 280, 288, 297, 306, 315, 324, 334, 344, 354];
+const bossHit = (tier) => (tier > 0 && MONSTER[tier - 1] ? MONSTER[tier - 1] * 1.5 * 4 : null);
+const round = (n) => (Math.round(n / 50) * 50).toLocaleString("ru");
+
+// --- Сочетания: по одному терпимо, вместе усиливают друг друга ---
+const ANY_HIT = [...Object.keys(EXTRA), "MonsterDamageIncrease", "MonstersElementalPenetration"], TOUGH = ["MonsterLifeIncrease", "MonsterElementalResistances", "MonsterEnergyShield", "PlayerEnfeeble"];
+const PAIRS = [
+  { a: ["PlayerFlaskChargeGain"], b: TOUGH, when: dry, say: (me) => `маны на ${me.mana.seconds} с стрельбы, монстры живут дольше, а флаконы копятся медленнее` },
+  { a: TOUGH, b: TOUGH, when: (me) => me.mana?.seconds < DRY, say: (me) => `монстры живут дольше, а маны у тебя на ${me.mana.seconds} с стрельбы` },
+  { a: ["PlayerRecoveryRate"], b: ["MonsterBleeding", "MonsterPoisoning", "SpreadBurningGround"], say: () => "здоровье уходит постоянно, а возвращается медленнее" },
+  { a: ["PlayerRecoveryRate"], b: ["PlayerFlaskChargeGain"], say: () => "и здоровье, и флаконы восстанавливаются медленнее" },
+  { a: ["MonsterSpeedIncrease"], b: ["SpreadChilledGround", "PlayerTemporalChains"], say: () => "монстры быстрее, а ты медленнее: не уйти" },
+  { a: ["MonsterAccuracy"], b: ["MonsterSpeedIncrease", "MonsterCritIncrease"], when: (me) => me.evade >= DODGE, say: () => "уклонение спасает реже, а бьют чаще и сильнее" },
+  { a: ["MonsterCritIncrease"], b: ANY_HIT, when: (me, b) => !b || b.top >= HURT, say: () => "криты складываются с добавочным уроном" },
+  { a: ["PlayerElementalWeakness"], b: ["MonstersElementalPenetration", "PlayerMaximumResists", ...Object.keys(EXTRA).slice(0, 3)], say: () => "проклятие и другое свойство вместе бьют по сопротивлениям" },
+  { a: ["SpreadShockedGround"], b: ANY_HIT, when: (me, b) => !b || b.top >= HURT, say: () => "на заряженной земле удары ещё больнее" },
+];
+const pairs = (refs, me, b) => PAIRS.filter((p) => (!p.when || p.when(me, b)) && p.a.some((x) => refs.includes(x) && p.b.some((y) => y !== x && refs.includes(y)))).map((p) => p.say(me));
+
+const HARD = ["MonsterDamageIncrease", "MonsterSpeedIncrease", "MonsterCritIncrease", "PlayerRecoveryRate", "Effectiveness"];
+const MARK = { trash: "Опасно", mid: "Учти", good: "Не страшно" }, ORDER = ["trash", "mid", "good", "unknown"];
+// Одно свойство: насколько опасно само по себе.
+function rule(mod, me, boss) {
+  if (!ready(me) || !COUNTED.has(mod.ref)) return RULES[mod.ref](me.resists, me);
+  const b = blows(me, [mod], boss);
+  return b.top < 1.01 ? ["good", "слабых мест не задевает"] : [b.top >= SORE ? "trash" : b.top >= HURT ? "mid" : "good", hurt(b)];
+}
+const first = (text) => Number((text.match(/\d+(?:[.,]\d+)?/) || ["0"])[0].replace(",", "."));
+// Строки, которые свойствами не бывают: пояснения, уровень, подсказка игры.
+const NOT_MOD = /^(?:[-{(]|$|(?:Item Level|Уровень предмета|Requires|Требуется)|Can be used|Travel to|Можно использовать|Используйте|Путь|Corrupted$|Осквернено$|Unidentified|Неопознано)|: /i;
+// me: { resists: после кампании, level, caps, hits и measured: удары, которые переживёшь, и сопротивления, с которыми их мерил движок, mana, evade }
+function judgeMap(map, me) {
+  const { level } = me;
+  const base = { name: map.name, base: map.tier ? `Путевой камень, уровень ${map.tier}` : "Путевой камень", icon: "move", rarity: "other", stats: [], facts: [] };
+  const stop = (label, why, tone) => ({ ...base, advice: { label, why, tone } });
+  if (/^(Unidentified|Неопознано)/m.test(map.text)) return stop("Сначала опознай", "свойства скрыты, среди них могут быть опасные", "mid");
+  const mods = [], stats = [], strange = [], boss = bossHit(map.tier);
+  let reward = 0;
+  for (const raw of map.body) {
+    const key = DATA.maps[norm(raw)];
+    if (key === "Reward") { reward++; continue; }
+    if (key && RULES[key]) {
+      if (mods.some((m) => m.ref === key)) continue;
+      const mod = { ref: key, value: first(plainNumbers(raw)) }, [grade, use] = rule(mod, me, boss);
+      mods.push(mod);
+      stats.push({ text: plainNumbers(raw), ref: key, grade, label: MARK[grade], use, weight: 1, range: "" });
+    } else if (!NOT_MOD.test(raw) && /\d|монстр|игрок|област|monster|player|area/i.test(raw)) strange.push(plainNumbers(raw));
+  }
+  for (const text of strange) stats.push({ text, grade: "unknown", label: "Не распознал", weight: 0 });
+  stats.sort((a, b) => ORDER.indexOf(a.grade) - ORDER.indexOf(b.grade));
+  const sure = ready(me), b = sure ? blows(me, mods, boss) : null, together = pairs(mods.map((m) => m.ref), me, b);
+  const bad = stats.filter((s) => s.grade === "trash"), some = stats.filter((s) => s.grade === "mid").length, hard = stats.filter((s) => HARD.includes(s.ref)).length, area = map.tier && 64 + map.tier, ahead = area && level && area - level;
+  const thin = b && boss && b.left[b.weak] < boss, slim = thin && b.hold[b.before] < boss;
+  const blow = thin && `сильный удар босса здесь около ${round(boss)}, а переживёшь ты ${round(b.left[b.weak])}`;
+  const facts = [thin && !slim && `Без этих свойств переживёшь ${round(b.hold[b.before])}.`, b && boss && !thin && `Самый сильный удар, который переживёшь на этой карте: ${round(b.left[b.weak])}. Босс бьёт примерно на ${round(boss)}.`,
+    together.length > 1 && `Ещё: ${together.slice(1).join("; ")}.`, ahead >= 3 && `Монстры ${area} уровня, это на ${ahead} выше твоего.`, !stats.length && !reward && "Свойств нет: идти безопаснее, но и добычи меньше.",
+    stats.length && `Сужу по ${sure ? "защите и мане" : "сопротивлениям"} после кампании. Хватит ли урона и насколько трудна сама карта, не считаю.`].filter(Boolean);
+  const heavy = !b || b.top >= HURT || thin; // пара свойств откладывает карту, только если и удары стали заметно больнее
+  const no = (why) => ({ label: "Отложи", tone: "trash", why }), slow = (why) => ({ label: "Осторожно", tone: "mid", why });
+  const rest = bad.filter((s) => !sure || !COUNTED.has(s.ref)); // посчитанные движком уже внутри общего числа
+  const advice = b?.top >= DEADLY ? no(hurt(b)) : thin && !slim && b.left[b.weak] < boss * 0.85 ? no(blow) : heavy && (together.length > 1 || (together.length && (bad.length || b?.top >= SORE))) ? no(together[0])
+    : rest.length > 1 ? no(`для тебя опасны ${plural(rest.length, "свойство", "свойства", "свойств")}`) : hard > 2 ? no(`${plural(hard, "тяжёлое свойство", "тяжёлых свойства", "тяжёлых свойств")} сразу, вместе они складываются`)
+    : b?.top >= SORE ? slow(hurt(b)) : rest.length ? slow(rest[0].use) : together.length ? slow(together[0]) : thin ? slow(blow) : some > (sure ? 2 : 1) ? slow(`${plural(some, "неприятное свойство", "неприятных свойства", "неприятных свойств")} сразу, вместе они складываются`)
+      : strange.length ? { label: "Не уверен", tone: "unknown", why: "понял не все свойства, прочитай их сам" } : ahead >= 3 ? slow("монстры заметно выше уровнем") : { label: "Можно идти", tone: "good", why: "опасного для тебя в свойствах нет" };
+  return { ...base, advice, stats, facts };
+}
+
+// --- Строка поиска для тайника ---
+// Игра прячет вещи, где есть любой из кусков: "!кусок|кусок". Кусок берём покороче, но не меньше 8 букв: совсем короткий нашёлся бы в названии камня или в пояснении игры.
+const LIMIT = 250, GROUPS = ["1–5", "6–10", "11–15", "16"];
+const groupOf = (tier) => (tier > 15 ? 3 : tier > 10 ? 2 : tier > 5 ? 1 : 0);
+const cut = new Map();
+function piece(ref, lang) {
+  const key = `${lang}${ref}`;
+  if (cut.has(key)) return cut.get(key);
+  const own = DATA.tops[ref][lang].toLowerCase(), others = Object.entries(DATA.maps).filter(([, r]) => r !== ref).map(([line]) => line);
+  const words = own.split("#").flatMap((part) => { const w = part.replace(/[+%-]/g, " ").trim().split(/\s+/).filter(Boolean); return w.flatMap((_, i) => w.slice(i).map((_, n) => w.slice(i, i + n + 1).join(" "))); });
+  const found = words.filter((w) => w.length > 7 && own.includes(w) && !/[^а-яёa-z ,]/.test(w) && !others.some((o) => o.includes(w))).sort((a, b) => a.length - b.length)[0] || null;
+  cut.set(key, found);
+  return found;
+}
+// Свойства, с которыми камень лучше не брать на камнях этой группы. Берём худшее число группы.
+function risky(me, group) {
+  const boss = bossHit([5, 10, 15, 16][group]);
+  return Object.entries(DATA.tops).filter(([ref, [tops, , ru]]) => RULES[ref] && (tops[group] || !ru.includes("#")))
+    .map(([ref, [tops, , ru]]) => { const [grade, use] = rule({ ref, value: tops[group] }, me, boss); return { ref, text: ru.replace("#", tops[group]), grade, use, top: ready(me) && COUNTED.has(ref) ? blows(me, [{ ref, value: tops[group] }], boss).top : 1 }; })
+    .filter((x) => x.grade === "trash" || x.top >= HIDE).sort((a, b) => b.top - a.top);
+}
+function search(me, group, lang = 2) {
+  const list = [], all = risky(me, group).map((x) => ({ ...x, piece: piece(x.ref, lang) })).filter((x) => x.piece);
+  const line = (l) => `"!${l.map((x) => x.piece).join("|")}"`;
+  for (const x of all) if (line([...list, x]).length <= LIMIT) list.push(x);
+  return { group, groups: GROUPS, list: list.map(({ text, use }) => ({ text, use })), line: list.length ? line(list) : "" };
+}
+module.exports = { judgeMap, search, piece, blows, groupOf, plainNumbers, RULES, NAME, LIMIT, GROUPS };

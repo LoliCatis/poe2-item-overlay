@@ -23,7 +23,7 @@ test("путевой камень: судим по сопротивлениям 
   assert.equal(r.advice.label, "Осторожно");
   assert.match(r.advice.why, /холод у тебя всего 30%/);
   assert.ok(r.loot);
-  assert.equal(ask(map(["Урон монстров пробивает 15% сопротивлений стихиям", "Монстры наносят 25% от их урона в виде дополнительного урона от холода"])).advice.label, "Опасно");
+  assert.equal(ask(map(["Урон монстров пробивает 15% сопротивлений стихиям", "Монстры наносят 25% от их урона в виде дополнительного урона от холода"])).advice.label, "Отложи");
 });
 test("путевой камень: непонятое, неопознанное и слишком высокий уровень не выдаём за безопасное", () => {
   assert.equal(ask(map(["Монстры превращают игроков в 3 лягушек"])).advice.label, "Не уверен");
@@ -75,7 +75,7 @@ test("путевой камень: несколько «Учти» вместе 
   const two = ["25% увеличение урона монстров", "Скорость атаки, сотворения чар и передвижения монстров повышена на 25%"];
   assert.equal(ask(map(two.slice(0, 1))).advice.label, "Можно идти");
   assert.equal(ask(map(two)).advice.label, "Осторожно");
-  assert.equal(ask(map([...two, "Монстры имеют 300% повышение шанса критического удара"])).advice.label, "Опасно");
+  assert.equal(ask(map([...two, "Монстры имеют 300% повышение шанса критического удара"])).advice.label, "Отложи");
 });
 test("все вещи из игры дают подсказку без пустых мест", () => {
   for (const [en, [ru]] of Object.entries(require("../src/data/loot.json").things)) {
@@ -93,4 +93,45 @@ test("камень поддержки: берём ответ вкладки «У
   assert.equal(r.advice.label, "Размен");
   assert.match(r.advice.why, /вместо «Возбуждение» урон \+5…24%, но умение больше не накладывает шок/);
   assert.equal(ask(text, { gems: { groups: [{ ...group, blind: [option] }] } }).advice.label, "Сравнить нельзя");
+});
+// Числа выдуманы: слабое место физический удар, холода мало, огонь и молния закрыты.
+const hero = (more = {}) => ({ resists: { fire: 75, cold: 35, lightning: 80, chaos: 10 }, caps: { fire: 75, cold: 75, lightning: 75 }, measured: { fire: 75, cold: 45, lightning: 75, chaos: 10 }, hits: { physical: 2000, fire: 8000, cold: 3600, lightning: 8000, chaos: 2200 }, mana: { net: -10, seconds: 90 }, evade: 45, level: 66, ...more });
+const PEN = "Урон монстров пробивает 15% сопротивлений стихиям", CHAOS = "Монстры наносят 24% от их урона в виде дополнительного урона хаосом", CURSE = "Область проклята Уязвимостью к стихиям", FLASK = "Игроки получают уменьшение зарядов флакона на 30%", LIFE = "На 25% больше здоровья монстров";
+test("путевой камень: считаем, насколько больнее станет, а не только сопротивления", () => {
+  const { blows } = require("../src/waystone");
+  const b = blows(hero(), [{ ref: "MonsterDamageAsChaos", value: 24 }]);
+  assert.ok(Math.abs(b.left.physical - 1 / (1 / 2000 + 0.24 / 2200)) < 1);
+  // Предел сопротивлений: молнии было 80 при пределе 75, станет 65, удар больнее в 35/25 раза.
+  const c = blows(hero(), [{ ref: "PlayerMaximumResists", value: 10 }]);
+  assert.ok(Math.abs(c.pain.lightning - 1.4) < 1e-9); assert.equal(c.pain.cold, 1);
+  // Ударов молнией он выдержит с запасом, поэтому опасным это свойство не называем.
+  assert.equal(c.top, 1);
+  assert.equal(ask(map([LIFE]), hero()).advice.label, "Можно идти");
+  const r = ask(map([CHAOS, PEN, "20% увеличение урона монстров"], 1), hero());
+  assert.equal(r.advice.label, "Отложи"); assert.match(r.advice.why, /больнее на \d+%/);
+  assert.equal(ask(map([CHAOS, PEN, "20% увеличение урона монстров"], 1), hero({ hits: { physical: 9000, fire: 9000, cold: 9000, lightning: 9000, chaos: 9000 }, resists: { fire: 110, cold: 110, lightning: 110, chaos: 75 }, measured: { fire: 75, cold: 75, lightning: 75, chaos: 75 } })).advice.label, "Можно идти", "запаса с лихвой");
+});
+test("путевой камень: мана и сочетания свойств", () => {
+  const poor = hero({ mana: { net: -30, seconds: 20 } });
+  assert.equal(ask(map([FLASK, LIFE]), hero()).advice.label, "Можно идти");
+  const r = ask(map([FLASK, LIFE]), poor);
+  assert.equal(r.advice.label, "Осторожно"); assert.match(r.advice.why, /маны .*20 с/);
+  assert.equal(ask(map([FLASK, LIFE, CHAOS]), poor).advice.label, "Отложи");
+  const both = ask(map([CURSE, PEN]), hero());
+  assert.match(both.advice.why, /вместе/);
+  // Сильный удар босса: на высоком уровне запаса не хватает, говорим числами.
+  assert.match(ask(map([], 15), hero({ level: 80, hits: { physical: 1500, fire: 8000, cold: 3600, lightning: 8000, chaos: 1600 } })).advice.why, /удар босса/);
+  assert.ok(!/undefined|NaN|null/.test(JSON.stringify(ask(map([CHAOS, PEN, CURSE, FLASK, LIFE], 16), hero({ mana: null, evade: null })))));
+});
+test("строка поиска: каждый кусок находит только своё свойство, длина в пределах игры", () => {
+  const { search, piece, LIMIT } = require("../src/waystone"), D = require("../src/data/loot.json");
+  for (const lang of [1, 2]) for (const ref of Object.keys(D.tops)) {
+    const p = piece(ref, lang);
+    assert.ok(p && D.tops[ref][lang].toLowerCase().includes(p), ref);
+    assert.deepEqual([...new Set(Object.entries(D.maps).filter(([l]) => l.includes(p)).map(([, r]) => r))], [ref]);
+  }
+  const weak = search(hero({ resists: { fire: 20, cold: 0, lightning: 10, chaos: -60 } }), 3);
+  assert.ok(weak.line.length <= LIMIT); assert.match(weak.line, /^"![^"]+"$/); assert.ok(weak.list.length > 3);
+  const ok = hero({ hits: { physical: 9000, fire: 9000, cold: 9000, lightning: 9000, chaos: 9000 }, resists: { fire: 110, cold: 110, lightning: 110, chaos: 75 }, measured: { fire: 75, cold: 75, lightning: 75, chaos: 75 } });
+  assert.equal(search(ok, 0).line, "");
 });

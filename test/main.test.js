@@ -33,7 +33,7 @@ const electron = {
   app: { isPackaged: false, getPath: () => path.join(root, "none"), getVersion: () => "test", requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on() {}, quit() {} },
   BrowserWindow: Window, utilityProcess: { fork: () => engine }, Menu: { buildFromTemplate: () => ({}) },
   Tray: class { setContextMenu() {} on() {} setToolTip() {} displayBalloon() {} },
-  clipboard: { readText: async () => clip }, globalShortcut: { register: (k, f) => { keys[k] = f; held.add(k); return true; }, unregister(k) { held.delete(k); }, unregisterAll() {} },
+  clipboard: { wrote: [], readText: async () => clip, writeText: (t) => { electron.clipboard.wrote.push(t); } }, globalShortcut: { register: (k, f) => { keys[k] = f; held.add(k); return true; }, unregister(k) { held.delete(k); }, unregisterAll() {} },
   shell: { openExternal: async (url) => { opened.push(url); } }, dialog: {}, ipcMain: { on: (name, f) => { on[name] = f; }, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
   screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display, getDisplayMatching: () => display },
 };
@@ -641,4 +641,16 @@ test("вещь торговца запоминается с ценой, а бе�
   r = row("Stall Loop");
   assert.deepEqual([r.have, r.stall, r.price], [undefined, false, null]);
   ipc.forget(r.id);
+});
+test("путевой камень: F4 отвечает без записи в историю, строка поиска пишется в буфер только по кнопке", async () => {
+  const before = ipc.character().seen.length;
+  await press("F4", ["Item Class: Waystones", "Rarity: Rare", "Dire Road", "Waystone (Tier 12)", "--------", "Item Level: 70", "--------", "Monsters deal 19% of Damage as Extra Chaos", "Monster Damage Penetrates 14% Elemental Resistances"].join("\n"));
+  assert.match(card().advice.label, /^(Можно идти|Осторожно|Отложи)$/);
+  assert.equal(ipc.character().seen.length, before);
+  const r = ipc.mapSearch();
+  assert.equal(r.group, 2, "группа уровней последнего прочитанного камня");
+  assert.deepEqual(electron.clipboard.wrote, []);
+  ipc.mapSearch(3, true);
+  assert.deepEqual(electron.clipboard.wrote, ipc.mapSearch(3).line ? [ipc.mapSearch(3).line] : []);
+  assert.equal(ipc.mapSearch(99).group, 2);
 });

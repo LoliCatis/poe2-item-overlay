@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("api", {
   have: (ids, have) => ipcRenderer.invoke("have", ids, have),
   undoHave: () => ipcRenderer.invoke("undoHave"),
   mergeItems: (id, from) => ipcRenderer.invoke("mergeItems", id, from),
+  mapSearch: (group, copy) => ipcRenderer.invoke("mapSearch", group, copy),
   forget: (id) => ipcRenderer.invoke("forget", id),
   folder: () => ipcRenderer.invoke("folder"),
   addBuild: (b) => ipcRenderer.invoke("addBuild", b),
