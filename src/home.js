@@ -110,7 +110,7 @@ function pickWhy(c, s) {
 function pickDetail(c, s) {
   const name = placeName(s.slot, s.place), done = isDone(s), q = s.req, find = s.shop ? button(tries.get(s.place) ? shopWord(s.place) : "Найти на сайте", () => shop(s.place), "btn main") : null;
   const worn = s.worn && button("Что надето", () => { picked = cellAt(c, s.place); pickedId = null; go("hero"); }), why = pickWhy(c, s);
-  const beat = done && s.beat?.length ? `Твоя крепкая. Обойдёт её вещь, которая не хуже по этим свойствам и лучше хоть по одному: ${s.beat.map((x) => `${x.name} ${plain(x.goal, x.unit)}`).join(", ")}.` : null;
+  const beat = done && s.beat?.length ? `Твоя крепкая. Ищи вещь не хуже по свойствам: ${s.beat.map((x) => `${x.name} ${plain(x.goal, x.unit)}`).join(", ")}. Обойдёт ли она твою, точно скажет F4.` : null;
   const notes = [...s.why.filter((t) => !q || !/^(Ищи:|столько дала бы)/.test(t)).map(upper), s.views?.ideal?.note && `Идеальная: ${s.views.ideal.note}`, s.shop?.must?.length && `Поиск требует: ${list_(s.shop.must)}.`, s.shop?.lends?.length && `Надетое даёт ${list_(s.shop.lends)}, без этого не надеть остальное.`].filter(Boolean);
   const say = done ? beat || "Наш пример слабее твоей вещи. На рынке бывает и лучше." : s.main?.text ? (s.state === "set" ? `Закрыто ${s.main.text}` : s.main.text) : s.waiting ? "Считаю, что даст хорошая вещь…" : "";
   return el("section", "plate detail", null, el("div", "top", null, icon(s.slot), el("div", "", null, el("h2", "", name), el("p", "", s.worn ? s.worn.name : "Место свободно"))),
