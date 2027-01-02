@@ -206,7 +206,8 @@ local FIELDS = { "CombinedDPS", "TotalDPS", "FullDPS", "TotalEHP", "Life", "Ener
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "EffectiveMovementSpeedMod",
 	"FireResistMax", "ColdResistMax", "LightningResistMax", "FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
 	"Armour", "PhysicalDamageReduction", "DeflectChance", "LifeRegenRecovery", "PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
-	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Speed", "ProjectileCount", "CharmLimit", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
+	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Speed", "ProjectileCount", "CharmLimit", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
+	"EffectiveLootRarityMod", "ProjectileSpeedMod", "PierceCount", "ChainMax", "PreEffectiveCritChance", "CritMultiplier", "AccuracyHitChance" }
 local function pick(output)
 	local out = {}
 	for _, key in ipairs(FIELDS) do
@@ -353,6 +354,15 @@ end
 local function pointsUsed()
 	local used, _, _, _, a, b, c = build.spec:CountAllocNodes()
 	return used - (a + b + c - math.max(a, b, c))
+end
+-- Дерево из файла: та же ли версия, что у PoB, и сколько узлов он в ней не нашёл. Такие узлы он пропускает молча.
+local function treeState(xml)
+	local nth, lost, n = build.treeTab and build.treeTab.activeSpec or 1, 0, 0
+	for head in xml:gmatch("<Spec[^>]*>") do
+		n = n + 1
+		if n == nth then for id in (head:match('nodes="([^"]*)"') or ""):gmatch("%d+") do if not build.spec.nodes[tonumber(id)] then lost = lost + 1 end end end
+	end
+	return { version = build.spec.treeVersion, latest = latestTreeVersion, lost = lost }
 end
 -- Награды кампании, о которых игрок сказал «уже взял», а импорт о них ещё не знает. В дереве 1.0 это отдельные узлы.
 local function giveRewards(list)
@@ -523,7 +533,7 @@ function commands.load(q)
 	local main = env and env.player and env.player.mainSkill
 	local repeats = nil
 	if main and main.skillTypes then repeats = main.skillTypes[SkillType.Barrageable] and true or false end
-	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, marked = marked, absent = absent }
+	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, marked = marked, absent = absent, plant = treeState(q.xml) }
 end
 -- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
 local REACH = 7
@@ -776,12 +786,16 @@ end
 
 -- Одна вещь в разных видах на одном месте: как есть, с качеством, с новым свойством.
 function commands.variants(q)
-	local out = {}
+	local out, over = {}, {}
 	enter(enemies.usual)
 	for i, source in ipairs(q.items) do
 		local item, unknown = makeItem(source)
-		out[i] = #unknown == 0 and pick(enemies.usual.calc({ repSlotName = spot(q.slot), repItem = item, addNodes = pathOf(q.slot) })) or { bad = true }
+		over[i] = #unknown == 0 and { repSlotName = spot(q.slot), repItem = item, addNodes = pathOf(q.slot) }
+		out[i] = over[i] and pick(enemies.usual.calc(over[i])) or { bad = true }
 	end
+	enter(enemies.boss)
+	for i, x in ipairs(over) do if x then out[i].BossDPS = enemies.boss.calc(x, nil, nil, true).CombinedDPS end end
+	enter(enemies.usual)
 	return { list = out }
 end
 

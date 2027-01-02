@@ -3,6 +3,7 @@
 const { judge, sameItem, kept } = require("./judge");
 const { takeMod } = require("./item");
 
+const { hitsGain } = require("./aims");
 const { weighBoth, gain, PLACES } = require("./exact");
 const { isFlask, adviseFlask, PLACES: FLASK_PLACES } = require("./flasks");
 const { goalOf, owed, saves, keepOld } = require("./goals");
@@ -94,7 +95,9 @@ function rejoin(item) {
 }
 
 const signed = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
-const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${signed(e.life)}`, Math.abs(e.speed || 0) >= 2 && `скорость бега ${signed(e.speed)}`].filter(Boolean).join(", ");
+// Живучесть это много мелких ударов. Если один большой удар она переживёт заметно иначе, говорим и о нём: иначе «надень, живучесть −4%» звучит нелепо.
+const blow = (e) => { const h = e.was?.hits && e.now?.hits ? hitsGain(e) : null; return h != null && Math.abs(h) >= 1 && Math.abs(h - e.life) >= 3 ? `сильный удар ${signed(h)}` : ""; };
+const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${signed(e.life)}`, blow(e), Math.abs(e.speed || 0) >= 2 && `скорость бега ${signed(e.speed)}`].filter(Boolean).join(", ");
 
 // Ставит рядом со сравнением точные числа. Выгоднее то место, где замена даёт больше.
 // known: надетое, что о нём известно и как оно названо в игре.

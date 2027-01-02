@@ -200,18 +200,16 @@ test("надетую вещь с новыми рунами узнаём как �
 // Числа настоящего движка на условном персонаже: чем меряем набор, решает игрок, а не одно EHP.
 const HITS = { physical: 1562, fire: 5219, cold: 2562, lightning: 5636, chaos: 1566 };
 const sized = (life, hp, hit) => ({ damage: 0, life, broken: [], was: { ...view(engine({ items: [], runes: {} })), life: 1400, hits: HITS }, now: { ...view(engine({ items: [], runes: {} })), life: hp, hits: { ...HITS, ...hit } } });
-function goalsOf(goals, rows) {
-  const g = runes.plan({ ...ask, holes: { Helmet: 1 }, rivals: [], goals }, (o) => ({ ...(rows[o.name] || sized(0, 1400, {})), later: rows[o.name] || sized(0, 1400, {}) }));
+function goalsOf(w, rows) {
+  const g = runes.plan({ ...ask, holes: { Helmet: 1 }, rivals: [], focus: { id: "custom", w } }, (o) => ({ ...(rows[o.name] || sized(0, 1400, {})), later: rows[o.name] || sized(0, 1400, {}) }));
   let r = g.next();
   while (!r.done) r = g.next(r.value.list.map((s) => ({ name: Object.values(s.runes).flat()[0] })));
   return r.value;
 }
 test("здоровье и EHP не главные сами по себе: порядок задают важности игрока", () => {
   const rows = { "Body Rune": sized(5, 1475, { physical: 1640 }), "Glacial Rune": sized(8, 1400, { cold: 3437 }), "Desert Rune": sized(9, 1400, { fire: 5636 }) };
-  const first = (goals) => goalsOf({ ehp: 0, hits: 0, pool: 0, resist: 0, ...goals }, rows).variants[0].key;
-  assert.deepEqual([first({ ehp: 2 }), first({ hits: 2 }), first({ pool: 2 })], ["*:Desert Rune", "*:Glacial Rune", "*:Body Rune"]);
-  assert.deepEqual(runes.cleanGoals({ ehp: 0, hits: 0, pool: 0, resist: 0 }), runes.GOALS, "без единой цели выбирать не из чего");
-  assert.deepEqual(runes.cleanGoals({ ehp: 9, pool: "3" }), { ...runes.GOALS, ehp: 3 });
+  const first = (goals) => goalsOf({ damage: 1, ...goals }, rows).variants[0].key;
+  assert.deepEqual([first({ life: 2 }), first({ hits: 2 }), first({ pool: 2 })], ["*:Desert Rune", "*:Glacial Rune", "*:Body Rune"]);
 });
 test("польза каждого гнезда складывается в набор, запас сверх предела назван запасом", () => {
   const pick = "*:Glacial Rune|*:Glacial Rune|*:Glacial Rune", { value } = drive(runes.plan({ ...ask, rivals: [], pick }, compare)), { steps, others } = value.why;
