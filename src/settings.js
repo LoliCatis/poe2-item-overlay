@@ -10,7 +10,7 @@ const CELLS = {
 };
 const FLASKS = { life_flask: "flask", mana_flask: "flask", charm: "other" };
 // Шесть разделов. Внутри раздела свои страницы, «Обновление» открывает кнопка сверху.
-const SECTIONS = [["Главная", [["home", "Главная"]]], ["Экипировка", [["pick", "Подбор"], ["hero", "Вещи"], ["plan", "План"], ["sets", "Комплект"], ["runes", "Руны"], ["history", "История"]]], ["Развитие", [["builds", "Билды"], ["gems", "Умения"], ["tree", "Дерево"], ["rewards", "Награды"]]],
+const SECTIONS = [["Главная", [["home", "Главная"]]], ["Экипировка", [["pick", "Подбор"], ["hero", "Вещи"], ["plan", "План"], ["sets", "Комплект"], ["compare", "Сравнение"], ["runes", "Руны"], ["history", "История"]]], ["Развитие", [["builds", "Билды"], ["gems", "Умения"], ["tree", "Дерево"], ["rewards", "Награды"]]],
   ["Рынок", [["market", "Рынок"]]], ["Эндгейм", [["end", "Эндгейм"]]], ["Настройки", [["settings", "Настройки"]]]];
 const PAGES = [...SECTIONS.flatMap(([, list]) => list.map(([id]) => id)), "sync"];
 const sectionOf = (id) => SECTIONS.find(([, list]) => list.some(([x]) => x === id));
@@ -1022,6 +1022,7 @@ function render(c) {
   if (tab === "plan") drawPlan(c);
   if (tab === "runes") drawRunes(c);
   if (tab === "sets") drawSets(c);
+  if (tab === "compare") drawCompare(c); else lookSnaps(false);
   if (tab === "market") drawMarket(c);
   if (tab === "history") drawHistory(c);
   if (tab === "gems") drawGems(c);

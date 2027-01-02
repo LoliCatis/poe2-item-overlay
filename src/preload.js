@@ -38,5 +38,6 @@ contextBridge.exposeInMainWorld("api", {
   addBuild: (b) => ipcRenderer.invoke("addBuild", b),
   renameBuild: (id, name) => ipcRenderer.invoke("renameBuild", id, name),
   removeBuild: (id) => ipcRenderer.invoke("removeBuild", id),
+  snap: (op) => ipcRenderer.invoke("snap", op),
   save: (p) => ipcRenderer.invoke("save", p),
 });

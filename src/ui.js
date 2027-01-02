@@ -103,7 +103,7 @@ function changeTables(v) {
   const rows = changes(v), group = (title, tone, list, texts = []) => (list.length || texts.length ? el("table", `change ${tone}`, null, el("caption", "", title),
     ...list.map((r) => el("tr", "", null, el("th", "", null, icon(r.icon), r.name), el("td", "", r.from), el("td", "to", r.to), el("td", "by", r.by))),
     ...texts.map((t) => { const td = el("td", "", t); td.colSpan = 4; return el("tr", "text", null, td); })) : null);
-  return [group("Станет лучше", "up", rows.filter((r) => r.good > 0), (v.gained || []).map((s) => `Появится: ${s}`)), group("Станет хуже", "down", rows.filter((r) => r.good < 0), gone(v))];
+  return [group(v.past ? "Стало лучше" : "Станет лучше", "up", rows.filter((r) => r.good > 0), (v.gained || []).map((s) => `Появится: ${s}`)), group(v.past ? "Стало хуже" : "Станет хуже", "down", rows.filter((r) => r.good < 0), gone(v))];
 }
 // В таблице потеря урона по боссу уже есть, а в коротком виде таблицы нет.
 const warnings = (v, brief = false) => [v.weak, ...(v.exact?.warn || []).filter((w) => brief || !/^По боссу/.test(w)), v.falls?.length && `Опасно низко станет: ${v.falls.join(", ")}`].filter(Boolean).map((w) => el("div", "warn", w));

@@ -5,7 +5,7 @@ const { GUIDES } = require("./build");
 const { weighBoth, gain } = require("./exact");
 
 // Настройки советов, свои у каждого билда.
-const PREFS = ["aim", "custom", "skill", "min", "risk", "keep", "pins", "hold"];
+const PREFS = ["aim", "custom", "mixId", "skill", "min", "risk", "keep", "pins", "hold"];
 const LIMIT = 12, NAME = 60;
 const prefs = (p) => Object.fromEntries(PREFS.map((k) => [k, p[k]]));
 const exists = (p, id) => id === "me" || !!GUIDES[id] || p.own.some((b) => b.id === id);

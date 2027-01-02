@@ -121,13 +121,60 @@ function pickDetail(c, s) {
     !q && s.why.length ? el("ul", "wants", null, ...s.why.map((t) => el("li", "", t))) : null,
     notes.length ? more("Откуда это", ...notes.map((t) => el("p", "", t))) : null);
 }
+// Своя цель: наборы ползунков от 0 до 100. Записываем, когда ползунок отпустили.
+let sure = null; // что игрок собрался удалить: спрашиваем один раз тут же, на кнопке
+const twice = (key, text, act) => { const b = button(sure === key ? "Точно удалить?" : text, () => { if (sure === key) { sure = null; act(); } else { sure = key; draw(last); } }, `link ${sure === key ? "warn" : ""}`); b.addEventListener("blur", () => { if (sure === key) { sure = null; b.textContent = text; b.classList.remove("warn"); } }); return b; };
+function mixPlate(c) {
+  const { list, at, most, empty } = c.mixes, now = list.find((m) => m.id === at), mix = (op) => save({ mix: op }), tabs = el("div", "mixes", null, ...list.map((m) => { const b = button(m.name, () => mix({ id: m.id }), "aim"); b.setAttribute("aria-pressed", String(m.id === at)); return b; }), list.length < most ? button("Добавить", () => mix({ add: true }), "link") : null);
+  const name = el("input"); Object.assign(name, { id: "mixName", value: now.name, maxLength: 30 }); name.setAttribute("aria-label", "Название цели"); name.addEventListener("change", () => mix({ name: name.value }));
+  const bars = el("div", "axes", null, ...c.axes.map((x) => {
+    const r = el("input"), out = el("output", "", now.w[x.id] ?? 0); Object.assign(r, { type: "range", min: 0, max: 100, step: 1, value: now.w[x.id] ?? 0, id: `axis-${x.id}` });
+    r.addEventListener("input", () => { out.textContent = r.value; }); r.addEventListener("change", () => mix({ w: { [x.id]: r.valueAsNumber } }));
+    const line = el("label", now.w[x.id] ? "" : "off", x.name, out, r); if (x.inside) line.title = "Уже внутри урона: ведёт поиск, но в «Пользу» второй раз не идёт"; return line;
+  }));
+  return el("section", "plate mix", null, el("div", "mixhead", null, tabs, name, list.length > 1 ? twice(`mix${at}`, "Удалить", () => mix({ id: at, remove: true })) : null), bars,
+    empty ? el("p", "warn", "Подними урон или живучесть: без них сравнить вещи нечем, пока считаю по начальным.") : el("p", "blind", "0 значит не важно. Чего нельзя терять ни за что, отметь в условиях «Комплекта» или закрепи булавкой."));
+}
+// «Хочу больше…»: одна характеристика и места, где её выгоднее взять. Нажал на место, справа открылось, что искать.
+function wishPlate(c) {
+  const x = c.wish;
+  if (!x) return null;
+  const row = (r, i) => { const b = button(null, () => { spotted = r.place; draw(last); }, "wishrow"); b.setAttribute("aria-pressed", String(r.place === spotted)); b.append(el("span", "n", i + 1), icon(r.slot), el("span", "", null, el("b", "", placeName(r.slot, r.place)), r.prop && r.prop.toLowerCase() !== x.name.toLowerCase() ? el("small", "", r.prop) : null), el("span", "num", null, `${plain(r.now ?? 0, r.unit)} → `, el("b", "up", plain(r.can, r.unit))), el("small", r.loss ? "loss" : "", r.loss || "ничего не теряешь")); return b; };
+  const top = x.rows.slice(0, 4), rest = x.rows.slice(4);
+  return el("section", "plate wishes", null, el("h2", "", `${upper(x.name)}: где выгоднее взять`), x.rows.length ? el("div", "", null, ...top.map(row)) : null, rest.length ? more(`Ещё места: ${rest.length}`, ...rest.map((r, i) => row(r, i + 4))) : null, x.note ? el("p", "blind", x.note) : x.rows.length ? null : el("p", "", "На вещах это не взять."));
+}
 // Цели: первые восемь на виду, «Стеклянная пушка» рядом со своей. Свои веса видны, только когда выбрано «Свой».
 function aimBar(c) {
   const one = (a) => { const b = button(a.name, () => save({ aim: a.id }), "aim"); b.setAttribute("aria-pressed", String(a.id === c.profile.aim)); b.disabled = a.ready === false; if (a.about) b.title = a.about; return b; };
   const bar = el("div", "aims", null, el("h2", "ask", "Цель"), ...c.aims.map(one));
   bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Цель");
-  const axes = c.profile.aim === "custom" && c.axes?.length ? el("div", "axes", null, ...c.axes.map((x) => { const r = el("input"), v = c.profile.custom?.[x.id] ?? 0; Object.assign(r, { type: "range", min: 0, max: x.max, step: 1, value: v, id: `axis-${x.id}` }); r.addEventListener("change", () => save({ custom: { [x.id]: r.valueAsNumber } })); return el("label", "", x.name, el("output", "", ["не важно", "немного", "важно", "главное"][v] || v), r); })) : null;
-  return [bar, axes];
+  if (c.wishes?.length) { const box = el("select"); box.id = "wish"; box.append(new Option("не выбрано", ""), ...c.wishes.map((x) => new Option(x.name, x.id))); box.value = c.profile.wish || ""; box.addEventListener("change", () => save({ wish: box.value })); bar.append(el("label", "wish", "Хочу больше", box)); }
+  const axes = c.profile.aim === "custom" && c.mixes ? mixPlate(c) : null;
+  return [bar, axes, wishPlate(c)];
+}
+// --- Сравнение сборок ---
+let looked = false;
+function lookSnaps(on) { if (looked !== on) { looked = on; window.api.snap({ look: on }); } }
+async function snapDo(op, done) { const r = await window.api.snap(op); $("state").textContent = r.ok ? done || "" : `Не вышло: ${r.error}`; }
+const saveSnap = (c) => { const b = button("Сохранить текущую сборку", () => { const name = $("page-compare").querySelector("#snapName")?.value || ""; const box = $("page-compare").querySelector("#snapName"); if (box) box.value = ""; snapDo({ name }, "Сборка сохранена"); }, "btn main"); b.disabled = !c.snaps.can || c.snaps.list.length >= c.snaps.most; return b; };
+function drawCompare(c) {
+  lookSnaps(true);
+  const { list, open: o, most, can } = c.snaps, box = el("input"); Object.assign(box, { id: "snapName", maxLength: 40, placeholder: "например, до нового лука" }); box.setAttribute("aria-label", "Название сборки");
+  const full = list.length >= most, keep = el("section", "plate", null, el("h2", "", "Сохранить"), el("p", "", "Запомню всё, что на тебе сейчас. После переодевания покажу, что стало лучше, а что хуже."), el("label", "snapname", "Название", box), el("div", "buttons", null, saveSnap(c)),
+    !can ? el("p", "warn", "Нужен персонаж из Path of Building.") : full ? el("p", "warn", `Сохранено уже ${most}. Удали лишнюю, чтобы добавить новую.`) : null);
+  const titled = (s) => s.name || when(s.at), rows = el("section", "plate", null, el("h2", "", "Сохранённые"), list.length ? el("div", "snaps", null, ...[...list].reverse().map((s) => { const b = button(null, () => snapDo({ open: s.id }), "snap"); b.append(el("b", "", titled(s)), el("small", "", [s.name && when(s.at), s.level && `${s.level} уровень`].filter(Boolean).join(", "))); b.setAttribute("aria-pressed", String(s.id === o?.id)); return el("div", "", null, b, twice(`snap${s.id}`, "Удалить", () => snapDo({ remove: s.id }, "Удалено"))); })) : el("p", "", "Пока пусто."));
+  const at = o && list.find((s) => s.id === o.id), name = (x) => (x ? x.name : "пусто"), e = o?.e;
+  const result = !o ? el("section", "plate", null, el("h2", "", "Было и стало"), el("p", "", "Сохрани сборку сейчас, потом переоденься и загляни сюда."))
+    : el("section", "plate next", null, el("h2", "", `${titled(at)} и сейчас`), !o.rows.length ? el("p", "calm", "С тех пор вещи не менялись.") : null,
+      o.rows.length ? el("div", "swapped", null, el("h3", "", MANY(o.rows.length, "вещь сменилась", "вещи сменились", "вещей сменилось")), ...o.rows.map((r) => el("div", "swapline", null, icon(r.slot), el("span", "", null, el("small", "", placeName(r.slot, r.place)), el("span", "", null, name(r.was), " → ", el("b", "", name(r.now))))))) : null,
+      e ? el("div", "", null, hero(e), ...changeTables({ past: true, exact: e, resists: Object.keys(RESIST).map((key) => ({ key, from: Math.round(e.was[key]), to: Math.round(e.now[key]) })).filter((x) => x.from !== x.to), extra: [["speed", "rate", ""], ["run", "run", "%"], ["arrows", "arrows", ""], ["rarity", "loot", "%"]].map(([id, k, unit]) => ({ id, unit, from: e.was[k], to: e.now[k] })).filter((x) => x.from != null && x.to != null) }), folded("snapall", e.later ? "Все числа, сейчас и после кампании" : "Все числа", stageTable(e, !!e.later))) : o.failed ? el("p", "warn", "Прежнюю сборку посчитать не вышло.") : !c.exact.on ? el("p", "", c.exact.busy ? "Запускаю расчёт…" : "Нужен расчёт Path of Building.") : o.waiting ? el("p", "", "Примеряю прежние вещи…") : null,
+      o.rows.some((r) => !r.counted) ? el("p", "blind", `Не вошли в расчёт: ${o.rows.filter((r) => !r.counted).map((r) => placeName(r.slot, r.place).toLowerCase()).join(", ")}.`) : null,
+      e ? el("p", "blind", "Обе сборки на твоём нынешнем уровне, дереве и камнях: разница только в вещах.") : null,
+      o.all && [["damage"], ["life"]].some(([k]) => Math.abs((o.all[k] || 0) - (e?.[k] || 0)) >= 1) ? el("p", "", `С того дня вместе с уровнем, деревом и камнями: урон ${fine(o.all.damage)}, по боссу ${fine(o.all.boss)}, живучесть ${fine(o.all.life)}.`) : null);
+  const typed = document.activeElement?.id === "snapName" ? { v: document.activeElement.value, at: document.activeElement.selectionStart } : null, kept = $("page-compare").querySelector("#snapName")?.value;
+  if (kept) box.value = kept;
+  $("page-compare").replaceChildren(el("div", "plan", null, el("div", "stack", null, result), el("div", "stack", null, keep, rows)));
+  if (typed) { box.focus(); box.setSelectionRange(typed.at, typed.at); }
 }
 // Столбцы у каждой цели свои. Пока своих нет, показываем урон и живучесть.
 const BASIC = [{ id: "damage", name: "Урон" }, { id: "life", name: "Живучесть" }];

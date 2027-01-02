@@ -12,6 +12,7 @@ const { isPage, pageItems } = require("./page");
 const { pickBest, hiddenLosses } = require("./pick");
 const { own: linesOf, bar } = require("./advice");
 const outfit = require("./outfit");
+const mixes = require("./mixes"), snaps = require("./snaps");
 const basket = require("./basket");
 const forge = require("./forge");
 const death = require("./death");
@@ -64,6 +65,7 @@ const profilePath = path.join(home, "profile.json");
 const seenPath = path.join(home, "seen.json");
 const marksPath = path.join(home, "worn.json");
 const marketPath = path.join(home, "market.json"); // последние цены, чтобы после запуска не ждать сеть
+const snapsPath = path.join(home, "snaps.json"); // сохранённые сборки
 const syncPath = path.join(home, "sync.json"); // слепки импорта, время отметок и сверка с игрой
 
 const ELEMENTS = ["fire", "cold", "lightning"];
@@ -81,6 +83,7 @@ function cleanPrefs(raw) {
   out.pins = Array.isArray(raw?.pins) ? Object.values(PLACES).flat().filter((p) => raw.pins.includes(p)) : [];
   out.hold = Object.keys(HOLD).filter((id) => Array.isArray(raw?.hold) && raw.hold.includes(id));
   out.skill = typeof raw?.skill === "string" ? raw.skill.slice(0, 80) : "";
+  out.mixId = typeof raw?.mixId === "string" && /^m\d+$/.test(raw.mixId) ? raw.mixId : ""; // какой из своих наборов ползунков
   return out;
 }
 function cleanProfile(raw) {
@@ -106,6 +109,7 @@ function cleanProfile(raw) {
   out.deaths = Object.fromEntries(Object.entries(plainObject(raw?.deaths) ? raw.deaths : {}).map(([who, list]) => [who, death.clean(list)]).filter(([, list]) => list.length));
   // Уровень, который игрок назвал сам: файл билда отстаёт от игры, а менять его нельзя. У каждого персонажа свой.
   out.levels = Object.fromEntries(Object.entries(plainObject(raw?.levels) ? raw.levels : {}).filter(([, n]) => Number.isInteger(n) && n >= 1 && n <= 100));
+  out.wish = typeof raw?.wish === "string" ? raw.wish.slice(0, 30) : ""; // «Хочу больше…»: одна характеристика, пусто значит обычный подбор
   out.locks = cleanLocks(raw?.locks, Object.values(PLACES).flat());
   out.route = route.ROUTES[raw?.route] ? raw.route : "";
   // Вид карточки.
@@ -136,7 +140,7 @@ function cleanProfile(raw) {
   for (const key of ["pobFile", "pobFolder"]) out[key] = typeof raw?.[key] === "string" ? raw[key] : "";
   const bow = raw?.bow;
   out.bow = bow && typeof bow.name === "string" && [bow.phys, bow.ele, bow.aps].every(Number.isFinite) ? bow : null;
-  return out;
+  return mixes.apply(out, raw);
 }
 // Пишем рядом и подменяем целиком: выключат компьютер посреди записи, и останется прежний файл.
 function write(file, text) {
@@ -208,6 +212,13 @@ function changeOwner(b) {
   marks = early || allMarks[next] || {};
   worth = null;
   saveMarks();
+}
+// Сохранённые сборки: у каждого персонажа свои.
+let snapped = snaps.clean(readOwn(snapsPath, plainObject)), snapAt = null; // snapAt: какую открыли, по умолчанию последнюю
+const mySnaps = () => snapped[owner] || [];
+function setSnaps(list) {
+  snapped = Object.fromEntries(Object.entries({ ...snapped, [owner]: list }).filter(([, l]) => l.length));
+  try { write(snapsPath, JSON.stringify({ of: snapped })); return { ok: true }; } catch (e) { console.error(e); return { ok: false, error: e.code || e.message }; }
 }
 const asks = new WeakMap(); // цена в тексте вещи: её дописывает игра у торговцев и на прилавках
 let seen = [], latest = null;
@@ -496,6 +507,19 @@ function looked(w) {
 }
 const emptyIn = (w) => runes.forRunes(looked(w));
 // Следующий этап снимет ещё часть сопротивлений, а руну потом не вынуть. После кампании этап один.
+// Прежняя сборка на нынешнем персонаже: уровень, дерево и камни одни, разница только в вещах.
+function snapsShown(on, numbers) {
+  const list = mySnaps(), s = list.find((x) => x.id === snapAt) || list.at(-1), out = { most: snaps.LIMIT, can: !!owner && on.length > 0 && !profile.manual, list: list.map(({ id, name, at, level }) => ({ id, name, at, level })), open: null };
+  if (!s) return out;
+  const c = snaps.compare(s.items, on), view = (i) => i && { name: i.name, short: i.base && i.base !== i.name ? i.base : "" }, keys = Object.entries(c.back), key = JSON.stringify([s.id, keys.map(([p, i]) => [p, idOf(i)]), on.map((w) => [w.place, idOf(w)]), laterPenalty()]);
+  out.open = { id: s.id, rows: c.rows.map((r) => ({ place: r.place, slot: r.slot, was: view(r.was), now: view(r.now), counted: r.counted })), e: null, waiting: false, failed: false, all: snaps.journey(s, numbers, { skill: exact.state().skill, stage: profile.stage }) };
+  if (!keys.length || !exact.state().ready) return out;
+  const items = keys.map(([, i]) => i), set = Object.fromEntries(keys.map(([p], n) => [p, -n - 1]));
+  if (snapping) exact.askOutfit("snap", key, laterPenalty(), (compare) => outfit.measure({ set }, compare), (id) => items[-id - 1]);
+  const got = exact.outfit("snap", key);
+  return { ...out, open: { ...out.open, waiting: !got || got === "wait", failed: !!got?.failed, e: got?.sum ? snaps.turned(got.sum) : null } };
+}
+let snapping = false; // считаем, только пока открыта страница
 const laterPenalty = () => (STAGES[profile.stage].penalty > STAGES.farmer.penalty ? STAGES.farmer.penalty : null);
 let planned = { pick: "", chain: [] }, plannedFor = ""; // выбранный набор рун и замены поверх него
 function holesNow() {
@@ -692,7 +716,9 @@ function character() {
   out.farmer = guided() && !profile.manual ? { on: profile.goal === "farmer" || profile.target === "farmer", ...farmer.missing({ level: p.level, now: p, plan: sum ? { now: { ...sum.now.full, chaos: sum.now.chaos }, worn: planned, charms: sum.now.charms ?? null } : null, drop: later(), worn: on, skills: build.skills, free: numbers?.spiritFree ?? null, charms: numbers?.charms ?? null, gem }) } : null;
   const aim = aimNow(), names = (ids) => COMFORT.filter((c) => ids.includes(c.id) && !(c.id === "flight" && numbers?.flying)).map((c) => c.name.toLowerCase());
   out.aims = aims.AIMS.map((a) => ({ id: a.id, name: a.name, about: a.about, ready: a.id !== "guide" || !!guideSet(), blind: names(a.blind) }));
-  out.axes = aims.AXES.map((a) => ({ ...a, max: aims.MOST }));
+  out.axes = aims.AXES.map((a) => ({ ...a, max: 100 }));
+  out.mixes = { list: profile.mixes, at: profile.mixId, most: mixes.LIMIT, empty: mixes.empty(profile.mixes.find((m) => m.id === profile.mixId).w) };
+  out.snaps = snapsShown(on, numbers);
   out.cols = colsOf(aim, !!refitSet(), room, numbers);
   const ranked = rankOf(refitSet()?.title || "", aim), reach = aim.blind.length ? reachOf(numbers) : "";
   out.rank = { ...ranked, text: [ranked.text, reach].filter(Boolean).join(". "), busy: exact.roomBusy() }; // сменили цель: пока busy, примеры ещё под прежнюю
@@ -1385,8 +1411,9 @@ ipcMain.handle("save", (_, raw) => {
   if (owner && raw && "levelNow" in raw) { const { levelNow, ...rest } = raw, n = Math.round(Number(levelNow)); raw = { ...rest, levels: { ...profile.levels, [owner]: n >= 1 && n <= 100 ? n : 0 } }; }
   // Сначала меняем билд: остальное в этой же просьбе относится уже к нему.
   const chosen = builder.choose(profile, raw?.target ?? profile.target);
+  if (raw?.mix || raw?.custom) { const { mix, custom, ...rest } = raw, next = mixes.change(chosen, mix || { w: mixes.fromCustom({ ...chosen.custom, ...custom }) }); raw = { ...rest, ...(mix ? next : next && { mixes: next.mixes, mixId: next.mixId }) }; }
   // Прежнее окно меняет «focus». У своей цели приходят только изменённые оси.
-  profile = cleanProfile({ ...chosen, ...(raw?.focus && !raw.aim ? { aim: raw.focus } : {}), ...raw, ...(plainObject(raw?.locks) ? { locks: { ...chosen.locks, ...raw.locks } } : {}), ...(raw?.custom ? { custom: { ...chosen.custom, ...raw.custom } } : {}), ...checked });
+  profile = cleanProfile({ ...chosen, ...(raw?.focus && !raw.aim ? { aim: raw.focus } : {}), ...raw, ...(plainObject(raw?.locks) ? { locks: { ...chosen.locks, ...raw.locks } } : {}), ...checked });
   // После кампании игра снимает ещё 10% стихий. Вписанные руками цифры сдвигаем, билд из PoB сдвигает current().
   if (profile.stage !== before && !checked) for (const key of ELEMENTS) profile[key] += STAGES[profile.stage].penalty - STAGES[before].penalty;
   const r = store();
@@ -1408,6 +1435,19 @@ ipcMain.handle("disagree", (_, id, reason) => {
 ipcMain.handle("have", (_, ids, have) => { const list = [].concat(ids).filter((id) => seen.some((s) => s.id === id)); if (list.length) setHave(list, have); });
 // Место нового набора: id вещи, null вернуть надетое. Без места набор очищаем.
 ipcMain.handle("draft", (_, place, id) => setDraft(place ? outfit.put(draft(), String(place), Number.isInteger(id) ? id : null) : {}));
+ipcMain.handle("snap", (_, op = {}) => {
+  const on = named(worn()), base = exact.state().base, list = mySnaps();
+  if (op.look != null) { const was = snapping; snapping = !!op.look; if (snapping && !was) pushCharacter(); return { ok: true }; }
+  if (op.open != null) { snapAt = op.open; pushCharacter(); return { ok: true }; }
+  if (op.remove != null) { const r = setSnaps(list.filter((s) => s.id !== op.remove)); pushCharacter(); return r; }
+  if (!owner || profile.manual) return { ok: false, error: "нужен персонаж из Path of Building" };
+  const next = snaps.add(list, { items: on, numbers: base ? exact.numbers(base) : null, level: levelNow(), skill: exact.state().skill || "", stage: profile.stage, name: String(op.name || "") });
+  if (!next) return { ok: false, error: on.length ? `сохранено уже ${snaps.LIMIT}, сначала удали лишнюю` : "на персонаже нет вещей" };
+  snapAt = next.at(-1).id;
+  const r = setSnaps(next);
+  pushCharacter();
+  return r;
+});
 ipcMain.handle("undoHave", () => {
   if (!undoHave) return;
   // Если вещь с тех пор отметили по-другому, новая отметка вернее. А просто увиденная снова наличия не знает: возвращаем.
