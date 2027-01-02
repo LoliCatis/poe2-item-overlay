@@ -683,3 +683,18 @@ test("уровень, указанный рукой, действует, пок�
   assert.equal((await at(was - 1)).now.level, was, "ниже файла не опускаем");
   assert.equal((await at(0)).now.level, was);
 });
+
+test("свои цели и сохранённые сборки переживают запись на диск", async () => {
+  await ipc.save({ aim: "custom" });
+  await ipc.save({ mix: { add: true } }); await ipc.save({ mix: { name: "Боссы", w: { boss: 100 } } });
+  const file = () => JSON.parse(fs.readFileSync(path.join(home, "profile.json"), "utf8"));
+  assert.deepEqual([file().mixes.map((m) => m.name), file().mixId, file().mixes[1].w.boss], [["Моя цель", "Боссы"], "m2", 100]);
+  await ipc.save({ mix: { id: "m1" } });
+  assert.equal(ipc.character().mixes.at, "m1"); assert.equal(file().mixes[1].w.boss, 100);
+  assert.equal(ipc.snap({ name: "До лука" }).ok, true);
+  const s = ipc.character().snaps;
+  assert.deepEqual([s.list.length, s.list[0].name, s.open.rows.length], [1, "До лука", 0]);
+  assert.match(fs.readFileSync(path.join(home, "snaps.json"), "utf8"), /До лука/);
+  ipc.snap({ remove: s.list[0].id });
+  assert.equal(ipc.character().snaps.list.length, 0);
+});
