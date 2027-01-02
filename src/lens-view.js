@@ -1,7 +1,8 @@
 "use strict";
 // Рисует цены рядом со строками. Слова и числа готовы, здесь только место.
 const GAP = 14;
-window.api.onLens(({ rows, width }) => {
+window.api.onLens(({ rows, width, note }) => {
+  if (note) { const p = document.createElement("p"); p.className = "note"; p.textContent = note; return document.body.replaceChildren(p); }
   const made = rows.map((r) => {
     const tag = document.createElement("div"), price = document.createElement("b");
     tag.className = `tag ${r.kind}${r.best ? " best" : ""}`;

@@ -6,12 +6,13 @@ const { createLens, layout, SAY } = require("../src/lens");
 
 const words = (text, y = 100) => text.split(" ").map((t, i) => ({ text: t, x: 100 + i * 120, y, w: 110, h: 20 }));
 const rect = { x: 0, y: 0, width: 2560, height: 1440 };
+const KEYS = { list: "F3", item: "F4" };
 function lab(answer, more = {}) {
-  const said = [], sent = [], asked = [], it = { said, sent, asked, on: true, key: 0, visible: false, bounds: null };
-  const worker = () => Object.assign(new EventEmitter(), { postMessage(q) { asked.push(q); setImmediate(() => { if (answer === "exit") return this.emit("exit"); this.emit("message", { id: q.id, taken: true }); this.emit("message", { id: q.id, ...answer }); }); }, kill() {} });
+  const notes = [], sent = [], asked = [], logs = [], it = { notes, sent, asked, logs, on: true, key: 0, visible: false, bounds: null };
+  const worker = () => Object.assign(new EventEmitter(), { postMessage(q) { assert.doesNotThrow(() => structuredClone(q)); asked.push(q); setImmediate(() => { if (answer === "exit") return this.emit("exit"); if (!answer.away) this.emit("message", { id: q.id, taken: true, rect }); this.emit("message", { id: q.id, ...answer }); }); }, kill() {} });
   it.lens = createLens({
-    open: () => ({ setBounds: (b) => { it.bounds = b; }, webContents: { send: (_, d) => sent.push(d) }, showInactive: () => { it.visible = true; }, hide: () => { it.visible = false; } }),
-    spawn: worker, toDip: (r) => ({ ...r, width: r.width / 2, height: r.height / 2 }), active: () => it.on, pressed: (vk) => vk === it.key, say: (t) => said.push(t),
+    open: () => ({ setBounds: (b) => { it.bounds = b; }, webContents: { send: (_, d) => (d.note ? notes : sent).push(d.note || d) }, showInactive: () => { it.visible = true; }, hide: () => { it.visible = false; } }),
+    spawn: worker, toDip: (r) => (r ? { ...r, width: r.width / 2, height: r.height / 2 } : { x: 0, y: 0, width: 1280, height: 720 }), active: () => it.on, pressed: (vk) => vk === it.key, log: (x) => logs.push(x.lens),
     market: { priceOf: () => ({ div: 1 }), rates: () => ({ exalted: 100 }), state: () => ({ off: false }), ...more.market }, show: more.show || 1e4 });
   return it;
 }
@@ -31,13 +32,19 @@ test("цены уходят сами: срок, Esc, другая програм
     await t.lens.press(); assert.equal(t.visible, true); set(t); await nap(250); assert.equal(t.visible, false); t.lens.stop();
   }
 });
-test("на каждую неудачу своё слово, без цен экран не читаем", async () => {
-  for (const [answer, word, more] of [[{ missing: "ru-RU" }, SAY.missing], [{ error: "x" }, SAY.failed], ["exit", SAY.failed], [{ passes: [[], []], rect }, SAY.empty], [{}, SAY.prices, { market: { rates: () => null } }], [{}, SAY.off, { market: { state: () => ({ off: true }) } }]]) {
-    const t = lab(answer, more); await t.lens.press(); assert.deepEqual(t.said, [word]); assert.equal(t.visible, false);
+test("на каждое нажатие ответ на экране и строка в журнале", async () => {
+  for (const [answer, id, more] of [[{ missing: "ru-RU" }, "missing"], [{ error: "x" }, "failed"], [{ dark: true }, "dark"], [{ away: true }, "away"], ["exit", "failed"], [{ passes: [[], []], rect }, "empty"], [{}, "prices", { market: { rates: () => null } }], [{}, "off", { market: { state: () => ({ off: true }) } }]]) {
+    const t = lab(answer, more); await t.lens.press();
+    assert.equal(t.notes.at(-1), SAY[id](KEYS)); assert.equal(t.visible, true); assert.equal(t.logs.length, 1); assert.equal(t.logs[0].said, id); assert.equal(t.sent.length, 0);
     if (more) assert.equal(t.asked.length, 0);
     t.lens.stop();
   }
-  const away = lab({ away: true }); await away.lens.press(); assert.deepEqual(away.said, []); away.lens.stop();
+});
+test("сначала «Читаю», слова не уходят от щелчка, а новое нажатие читает заново", async () => {
+  const t = lab({ passes: [[], []], rect }); await t.lens.press();
+  assert.equal(t.notes[0], SAY.reading()); t.key = 1; await nap(250); assert.equal(t.visible, true);
+  await t.lens.press(); assert.equal(t.asked.length, 2); t.key = 0x1b; await nap(250); assert.equal(t.visible, false); t.lens.stop();
+  const p = lab({ passes: [[words("Сфера хаоса")], [words("Сфера хаоса")]], rect, ms: {} }); await p.lens.press(); assert.equal(p.logs[0].priced, 1); p.key = 1; await nap(250); assert.equal(p.visible, false); p.lens.stop();
 });
 test("окно только вокруг цен и в точках экрана с масштабом", () => {
   const r = layout([{ x: 1000, y: 200, w: 200, h: 20 }], rect, { x: 10, y: 20, width: 1280, height: 720 });
