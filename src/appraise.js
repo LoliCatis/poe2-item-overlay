@@ -32,7 +32,7 @@ const about = (t) => (/–|^меньше/.test(t) ? t : `около ${t.replace(
 function sale(item, { w, ask, asked, p, l, rates }) {
   const shop = ask?.shop ? coins(ask.amount, ask.currency) : "", dust = ask?.currency === "tribute", it = item.slot === "jewel" ? "ый" : "ая";
   const upto = l && !l.keep, save = dust ? "Дань лучше сберечь" : "";
-  const course = shop ? `Стоит ли это ${shop}, решать тебе: курса у меня нет` : "", player = ask && !shop ? against(ask, asked)?.text || "продавец просит валюту, которую я не пересчитываю" : ""; // чужой товар: «на продажу» про него не говорим
+  const course = shop ? `Стоит ли это ${shop}, решать тебе: курса у меня нет` : "", player = ask && !shop ? against(ask, asked)?.text || (asked != null ? `просят ${coins(asked, "exalted")} в пересчёте` : "продавец просит валюту, которую я не пересчитываю") : ""; // чужой товар: «на продажу» про него не говорим
   const out = (label, tone, sell, ...why) => ({ label, tone, sell, why: why.filter(Boolean).map((t) => t[0].toUpperCase() + t.slice(1)).join(". ") });
   if (p) {
     const usual = about(say(p.loose ? p.low : p.div, rates, p.loose ? p.high : undefined)), weak = doubt(p);

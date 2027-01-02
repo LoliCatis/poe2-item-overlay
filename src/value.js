@@ -194,7 +194,7 @@ function worth(item) {
     const young = DEMAND.archetypes.filter((a) => !a.slots || a.slots.includes(slot)).map((a) => ({ name: a.name, mine: seen.filter((m) => a.wants[m.ref] >= 2 && m.young >= STRONG) })).sort((x, y) => y.mine.length - x.mine.length)[0];
     if (young?.mine.length >= EARLY_OF) return out("early", { ...rest, sale: saleOf(table, seen, item.unknown, wanted, true), good: young.mine.map((m) => ({ text: m.text, ref: m.ref, mark: "почти предел для этого уровня", rank: m.rank })), builds: [young.name], why: `почти предел для вещи ${lvl} уровня: нужных свойств ${young.mine.length}. Такие берут на прокачку, чаще в начале лиги`, rules: ["VAL-L1"] });
   }
-  const best1 = good.filter((g) => g.rank === 1 && g.mark);
+  const best1 = good.filter((g) => g.rank === 1 && (g.mark || wanted(g) >= 3)); // единственная ступень редкого свойства тоже предельная
   const peak = best1.length >= 2 || best1.some((g) => wanted(g) >= 3);
   const some = seen.filter((m) => m.q >= FAIR && wanted(m) >= 2).reduce((n, m) => n + (m.lines || 1), 0);
   if (good.length || some >= 2) return { ...say("plain", good.length > 1 ? "сильные свойства есть, но для разных билдов" : good.length ? "сильное свойство одно, остальное слабое" : "свойства нужные, но средние", ["VAL-R4"]), peak };

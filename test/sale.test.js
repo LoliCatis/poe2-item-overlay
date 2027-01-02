@@ -55,6 +55,15 @@ test("предельное свойство без соседей дешёвым
   const m = see("Item Class: Wands\nRarity: Rare\nWand\nWithered Wand\n--------\nItem Level: 81\n--------\n{ Prefix Modifier }\n+20 to maximum Mana\n{ Prefix Modifier }\n+21 to maximum Mana\n{ Prefix Modifier }\n+22 to maximum Mana\n{ Suffix Modifier }\n+5 to Level of all Chaos Spell Skills\n{ Suffix Modifier }\n+6 to Intelligence\n{ Suffix Modifier }\n10% increased Light Radius");
   assert.equal(m.label, "Обычная вещь"); assert.equal(m.sale.label, "Цены не знаю, проверь");
 });
+test("мелочи: пересчитанная валюта названа, единственная ступень считается предельной", () => {
+  const ask = { amount: 5, currency: "annul" }, s = appraise(parseItem(SWORD), shop(2), Date.now(), ask, 120).sale;
+  assert.match(s.why, /^Просят 120 экзальтов в пересчёте/);
+  const data = require("../src/data/market.json"), { worth } = require("../src/value");
+  const [name, base] = Object.entries(data.bases).find(([, b]) => data.tables[b[1]].slot === "quiver"), mods = data.tables[base[1]].mods, ref = Object.keys(mods).find((r) => /^# to Level of all/.test(r));
+  const mod = (r, value) => ({ ref: r, value, text: r }), dull = Object.entries(mods).filter(([r, m]) => m.tiers.length > 5 && !r.includes(" + ")).slice(0, 2);
+  const w = worth({ slot: "quiver", rarity: "rare", base: name, name: "X", props: { ilvl: 80 }, unknown: [], affixes: { prefix: 3, suffix: 3 }, mods: [mod(ref, mods[ref].tiers.at(-1)[1][1]), ...dull.map(([r, m]) => mod(r, m.tiers[0][1][0]))] });
+  assert.ok(w.keep || w.peak, `${ref} ${w.label}`);
+});
 test("белая основа, неопознанная и самоцвет", () => {
   assert.match(say("Item Class: Two Hand Swords\nRarity: Normal\nUltra Greatsword\n--------\nItem Level: 82"), /^(Можно продать, проверь цену|Скорее дешёвая, не бери) \|/);
   assert.match(say(SWORD + "\n--------\nНеопознано"), /^Сначала опознай/);
