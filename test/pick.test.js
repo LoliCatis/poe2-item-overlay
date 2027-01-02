@@ -28,9 +28,9 @@ test("цена неизвестна, а предел есть: не предла
   assert.equal(pick(list).best.id, 1); assert.equal(pick([]), null);
 });
 test("потери, которых нет в числах: похищение маны названо, здоровье и урон нет", () => {
-  const LEECH = "Leeches #% of Physical Damage as Mana", old = { mods: [{ ref: LEECH, value: 5.39, values: [5.39], text: "x" }, { ref: "# to maximum Life", value: 40, values: [40], text: "y" }, { ref: "Adds # to # Fire damage to Attacks", value: 5, values: [3, 7], text: "z" }] };
+  const LEECH = "Leeches #% of Physical Damage as Mana", old = { mods: [{ ref: LEECH, value: 5.72, values: [5.72], text: "x" }, { ref: "# to maximum Life", value: 40, values: [40], text: "y" }, { ref: "Adds # to # Fire damage to Attacks", value: 5, values: [3, 7], text: "z" }] };
   const lost = hiddenLosses(old, { mods: [] });
-  assert.equal(lost.length, 1); assert.match(lost[0], /5[.,]39%.*ман/i);
+  assert.equal(lost.length, 1); assert.match(lost[0], /5[.,]72%.*ман/i);
   assert.deepEqual(hiddenLosses(old, { mods: [{ ref: LEECH, value: 6 }] }), []);
   assert.match(hiddenLosses(old, { mods: [{ ref: LEECH, value: 2 }] })[0], /на новой 2/);
 });

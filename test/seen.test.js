@@ -52,7 +52,7 @@ test("неотмеченный слот не считаем пустым, пус
 test("надетая вещь с русским именем из игры не попадает в список второй раз", () => {
   const { parsePobItem } = require("../src/pob");
   const ru = parseItem(fs.readFileSync(path.join(__dirname, "ring-ru.txt"), "utf8"));
-  const en = parsePobItem("Rarity: RARE\nSun Grip\nRuby Ring\nItem Level: 57\nImplicits: 1\n+21% to Fire Resistance\nAdds 2 to 35 Lightning damage to Attacks\n+77 to maximum Mana\n18% increased Rarity of Items found\n+18% to Lightning Resistance\n+12% to Fire Resistance\nLeeches 5.39% of Physical Damage as Mana");
+  const en = parsePobItem("Rarity: RARE\nRune Seal\nRuby Ring\nItem Level: 60\nImplicits: 1\n+25% to Fire Resistance\nAdds 1 to 38 Lightning damage to Attacks\n+68 to maximum Mana\n17% increased Rarity of Items found\n+19% to Lightning Resistance\n+14% to Fire Resistance\nLeeches 5.72% of Physical Damage as Mana");
   // Так окно подменяет имя на русское.
   assert.equal(rank(all(ru), DEFAULT_PROFILE, [{ ...en, place: "Ring 1", pobName: en.name, name: ru.name }]).length, 0);
 });

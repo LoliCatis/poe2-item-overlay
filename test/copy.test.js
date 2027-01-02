@@ -48,8 +48,8 @@ test("читаем один раз за нажатие", async () => {
   assert.equal((await run([[20, "чужое"], [400, bow]])).log.reads, 1);
 });
 test("прошлая вещь записалась с опозданием: берём ту, что пришла следом", async () => {
-  const r = await run([[20, bow.replace("Разрушительная выемка", "Прошлый лук")], [80, bow]]);
-  assert.match(r.text, /Разрушительная выемка/);
+  const r = await run([[20, bow.replace("Штормовая дуга", "Прошлый лук")], [80, bow]]);
+  assert.match(r.text, /Штормовая дуга/);
 });
 test("причины отказа различаются", async () => {
   assert.equal((await run([])).reason, "silent");
@@ -60,8 +60,8 @@ test("причины отказа различаются", async () => {
 test("русский лук со скриншота разбирается целиком, метка кодировки не мешает", async () => {
   assert.equal((await run([[20, "\ufeff" + bow]])).reason, "item");
   const item = parseItem("\ufeff" + bow);
-  assert.deepEqual([item.slot, item.name, item.base, item.unknown], ["bow", "Разрушительная выемка", "Лук с двойными плечами", []]);
-  assert.equal(judge(item, DEFAULT_PROFILE).dps, "DPS 205");
+  assert.deepEqual([item.slot, item.name, item.base, item.unknown], ["bow", "Штормовая дуга", "Лук с двойными плечами", []]);
+  assert.equal(judge(item, DEFAULT_PROFILE).dps, "DPS 206");
 });
 
 test("ушёл в другое окно, пока ждали: буфер не читаем", async () => {
