@@ -20,17 +20,18 @@ function clean(raw, seen) {
   return out;
 }
 // Кладём вещь. Кольцо идёт на свободное место, а если заняты оба, вместо того, что положили раньше.
-function add(set, { id, item }) {
+// bought: места, где уже надето новое. Их не занимаем, пока есть старое.
+function add(set, { id, item }, bought = []) {
   const places = fits(item);
   if (!places.length || Object.values(set).includes(id)) return set;
-  const keys = Object.keys(set), place = places.find((p) => !(p in set)) || [...places].sort((a, b) => keys.indexOf(a) - keys.indexOf(b))[0], { [place]: _, ...rest } = set;
+  const keys = Object.keys(set), place = places.find((p) => !(p in set) && !bought.includes(p)) || (keys.some((p) => places.includes(p)) ? null : places[0]) || places.filter((p) => p in set).sort((a, b) => keys.indexOf(a) - keys.indexOf(b))[0], { [place]: _, ...rest } = set;
   return { ...rest, [place]: id };
 }
 const put = (set, place, id) => { const rest = Object.fromEntries(Object.entries(set).filter(([p, x]) => p !== place && x !== id)); return id == null ? rest : { ...rest, [place]: id }; };
 // Куда примерить ещё одну вещь. Колец два места: пробуем оба, если оба заняты.
-function tryOn(set, item) {
-  const places = fits(item), free = places.filter((p) => !(p in set));
-  return PAIR[places[0]] && free.length === 1 ? free : places;
+function tryOn(set, item, bought = []) {
+  const places = fits(item), free = places.filter((p) => !(p in set) && !bought.includes(p));
+  return PAIR[places[0]] && free.length ? free : places;
 }
 const level = (list) => Math.max(0, ...list.map((i) => i.requires?.level || 0));
 // Генератор для движка: весь набор против надетого и, если есть вещь под курсором, набор с ней против набора без неё.
@@ -56,7 +57,7 @@ function verdict(picks, { focus, min }) {
     return { ...p, closed, score: p.e.damage + p.e.life + closed * 0.5 - p.e.broken.length * 20 };
   }).sort((a, b) => b.score - a.score), best = all[0];
   if (!best) return null;
-  const { e, closed } = best, { hard } = bar(e), kind = weighBoth(e, focus, min).kind, lost = e.broken.length, yes = !lost && !hard && best.score > min && (kind === "better" || (kind !== "worse" && closed > 0) || closed >= 15);
+  const { e, closed } = best, { hard, soft } = bar(e), kind = weighBoth(e, focus, min).kind, lost = e.broken.length, yes = !lost && !hard && !(soft && closed <= 0) && best.score > min && (kind === "better" || (kind !== "worse" && closed > 0) || closed >= 15);
   const parts = [Math.round(e.damage) && `урон ${signed(e.damage)}`, Math.round(e.life) && `живучесть ${signed(e.life)}`, closed >= 1 ? `закроет ещё ${Math.round(closed)}% сопротивлений` : closed <= -1 ? `откроет дыру в ${Math.round(-closed)}% сопротивлений` : ""].filter(Boolean);
   return { place: best.place, e, yes, why: lost ? `Набору не хватит ${e.broken.join(" и ")}` : hard ? `В новом наборе ${hard}` : `В новом наборе: ${parts.join(", ") || "ничего не меняет"}` };
 }

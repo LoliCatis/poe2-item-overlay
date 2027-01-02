@@ -96,6 +96,7 @@ function bar(e) {
   const none = { hard: "", soft: "" }, { was, now, later } = e || {};
   if (!was || !now) return none;
   if (now.spirit < was.spirit) return { hard: `потеряешь ${Math.round(was.spirit - now.spirit)} духа`, soft: "" };
+  if (e.speed <= -10) return { hard: `бег медленнее на ${Math.round(-e.speed)}%`, soft: "" };
   const dry = now.mana?.seconds;
   if (dry != null && dry < 30 && (was.mana?.seconds == null || dry < was.mana.seconds * 0.7)) return { hard: `мана кончится за ${dry} с стрельбы`, soft: "" };
   // Сопротивление мерим до предела и на обоих этапах: запас сверх 75% терять можно.

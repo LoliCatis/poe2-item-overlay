@@ -366,6 +366,8 @@ function setsShown(c = choice()) {
 const draft = () => outfit.clean(profile.drafts[owner], seen);
 const setDraft = (d) => { profile.drafts = { ...profile.drafts, [owner]: d }; store(); pushCharacter(); };
 const itemById = (id) => seen.find((s) => s.id === id)?.item;
+// Места, где уже надето купленное с начала нового набора.
+const bought = () => (profile.refit ? Object.keys(marks).filter((p) => marks[p]?.time >= profile.refitAt && worn().some((w) => w.place === p && sameItem(w, marks[p].item))) : []);
 const draftKey = (d, item, extra) => JSON.stringify([Object.entries(d).map(([p, id]) => [p, idOf(itemById(id))]), item ? idOf(item) : "", extra, laterPenalty()]);
 // Итог всего набора для окна.
 function draftShown() {
@@ -379,7 +381,7 @@ function draftShown() {
 }
 // Вещь под курсором против набора, а не против надетого: игрок меняет всё сразу.
 function draftFor(item, s) {
-  const d = draft(), inIt = s && Object.values(d).includes(s.id), places = inIt ? [] : outfit.tryOn(d, item);
+  const d = draft(), inIt = s && Object.values(d).includes(s.id), places = inIt ? [] : outfit.tryOn(d, item, bought());
   if (!Object.keys(d).length || !outfit.fits(item).length || !exact.state().ready) return null;
   const key = draftKey(d, item, places), items = new Map(Object.values(d).map((id) => [id, itemById(id)]));
   exact.askOutfit("card", key, laterPenalty(), (compare) => outfit.measure({ set: d, extra: -1, places }, compare), (id) => (id === -1 ? item : items.get(id)));
@@ -732,6 +734,9 @@ function wear(item, place = null) {
     if (r.noSocket || r.compare.points) return { why: "В Path of Building нет открытого гнезда под него. Импортируй персонажа ещё раз, и я его увижу" };
     place ||= r.compare.place;
   }
+  // Второе новое кольцо встаёт туда, куда его положили в набор, а без набора на место старого: купленное только что не снимаем.
+  const old = (PLACES[item.slot] || []).filter((p) => PAIR[p] && !bought().includes(p));
+  place ||= Object.entries(draft()).find(([, id]) => sameItem(itemById(id), item))?.[0] || (old.length === 1 ? old[0] : null);
   const now = worn(), busyBoth = (PLACES[item.slot] || []).every((p) => now.some((w) => w.place === p));
   const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, known(), exact.get)[0]?.compare?.place : null;
   // Место ищем по посчитанной записи, а запоминаем прочитанную только что: в ней новые гнёзда.
@@ -962,7 +967,7 @@ async function haveItem(item) {
   seen = remember(seen, item);
   const s = seen.at(-1);
   if (!stock.owned(s)) seen = stock.put(seen, [s.id], "yes");
-  if (!named(worn()).some((w) => sameItem(w, item))) { profile.drafts = { ...profile.drafts, [owner]: outfit.add(draft(), { id: s.id, item }) }; store(); }
+  if (!named(worn()).some((w) => sameItem(w, item))) { profile.drafts = { ...profile.drafts, [owner]: outfit.add(draft(), { id: s.id, item }, bought()) }; store(); }
   undoHave = null;
   took = item;
   await judgeItem(item);
