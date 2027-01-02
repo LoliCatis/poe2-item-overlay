@@ -20,12 +20,18 @@ const MOST = 14, CAP = 75;
 // Программа не видит, сколько нашёл сайт, поэтому условия ослабляет игрок, по одной ступени за нажатие.
 // share: какую долю пути от надетой до находки вещь должна закрыть. res: держать ли стихию у предела. any: не только мгновенный выкуп.
 // Проверено на сайте 2027-01-02, кольцо: первая ступень пустая, последняя больше 10 000 вещей. Сайт ставит дешёвые вперёд, поэтому начинаем со строгого.
-const STEPS = [{ share: 0.4, res: true }, { share: 0.4, res: false }, { share: 0.15, res: false }, { share: 0, res: false, any: true }];
+// evade, dps, run: то же для уклонения нагрудника, урона лука и бега. any: не только мгновенный выкуп, но и продавцы в сети. Кто не в сети, у того не купить.
+const STEPS = [{ share: 0.4, res: true, evade: 1.8, dps: 1.15 }, { share: 0.3, res: false, evade: 1.45, dps: 1.05 }, { share: 0.15, res: false, evade: 1.15, dps: 1, soft: true }, { share: 0, res: false, any: true, soft: true }];
+// Основа чистого уклонения даёт около 6,6 за каждый уровень требования: 379 на 54-м, 451 на 67-м (Path of Building, Data/Bases/body.lua).
+const EVADE = 6.6, EVADE_PART = 50;
+const CHARMS = { base: "implicit.stat_1416292992", more: "explicit.stat_2582079000" };
+const FULL = new Set(["ring", "amulet", "belt", "body_armour", "helmet", "gloves", "boots"]);
+const REACH = [0, 3, 5, 10, -1];
 const MONEY = { exalted: "экзальты", div: "дивайны" };
 
 const idOf = (ref, slot) => { const s = STATS[ref]; return Array.isArray(s) ? s[s[2].includes(slot) ? 0 : 1] : s || null; };
 const ELEMENTS = { fire: "#% to Fire Resistance", cold: "#% to Cold Resistance", lightning: "#% to Lightning Resistance" };
-const ALL_RES = "#% to all Elemental Resistances", ALL_ATTR = "# to all Attributes";
+const CHAOS = "#% to Chaos Resistance", ALL_RES = "#% to all Elemental Resistances", ALL_ATTR = "# to all Attributes";
 const ATTRS = { str: "# to Strength", dex: "# to Dexterity", int: "# to Intelligence" };
 // Сколько свойства на вещи. Для сравнения руны не считаем, у новой будут свои. Для обязательного считаем: старые пропадут.
 const ATTR_NAMES = { str: "силы", dex: "ловкости", int: "интеллекта" };
@@ -36,11 +42,34 @@ function has(item, ref, runes = false) {
 const RUN = "#% increased Movement Speed";
 const round = (n, k) => Math.round(n * k) / k;
 
+// Игрок меняет всё сразу: старые вещи уйдут вместе со своими сопротивлениями, поэтому нужду считаем без них. Уже купленное остаётся.
+// Одинаковая нужда даёт 1 каждой стихии, закрытая 0: следующая вещь добирает то, чего не дали прошлые.
+function fullGoals(set, worn, now, { drop = 0, since = 0 } = {}) {
+  const old = worn.filter((w) => FULL.has(w.slot) && !(w.markedAt >= since)), bare = (key, ref) => now[key] - old.reduce((n, w) => n + has(w, ref, true), 0);
+  const need = Object.fromEntries(Object.entries(ELEMENTS).map(([el, ref]) => [el, Math.max(0, (now.caps?.[el] ?? set.res) - (bare(el, ref) - drop))]));
+  const mean = Object.values(need).reduce((n, v) => n + v, 0) / 3;
+  return { set, need: { ...need, chaos: Math.max(0, set.chaos - bare("chaos", CHAOS)) }, part: Object.fromEntries(Object.entries(need).map(([el, v]) => [el, mean > 0 ? v / mean : 0])), left: old.length,
+    attrs: Object.fromEntries(Object.entries(ATTRS).map(([a, ref]) => [a, Math.max(0, set.attrs[a] - bare(a, ref))])) };
+}
+// Цена одного процента стихии для нового набора: средняя из трёх измеренных. Движок мерил при нынешних вещах, где одна стихия провалена, а другая уже у предела.
+// Границы: не дешевле двух единиц здоровья и не дороже четырёх.
+function fullWorth(worth, full, focus) {
+  const per = (ref) => (worth[ref]?.at > 0 ? Math.max(0, gain(worth[ref], focus)) / worth[ref].at : 0), life = per(LIFE);
+  const mid = Object.values(ELEMENTS).reduce((n, ref) => n + per(ref), 0) / 3, each = life > 0 ? Math.min(4 * life, Math.max(2 * life, mid)) : mid;
+  const out = {};
+  for (const [ref, e] of Object.entries(worth)) if (!/Armour|Energy Shield/.test(ref) || /^#% increased Armour and Evasion$/.test(ref)) out[ref] = { at: e.at, g: gain(e, focus) };
+  for (const [el, ref] of Object.entries(ELEMENTS)) if (out[ref]) out[ref].g = each * full.part[el] * out[ref].at;
+  if (out[CHAOS]) out[CHAOS].g = (full.need.chaos > 0 ? Math.max(per(CHAOS), each) : per(CHAOS)) * out[CHAOS].at;
+  return out;
+}
+
 // place: строка из exact.room() с пользой каждого свойства. item: что сейчас на этом месте. now: персонаж. drop: сколько стихий снимет игра после кампании.
-function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0, budget = 0, money = "exalted", rates = null, step = 0 }) {
+function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0, budget = 0, money = "exalted", rates = null, step = 0, reach = 0, full = null }) {
   if (!CATEGORY[slot] || !item) return null;
-  const table = TIERS.slots[slotKey(item)] || {};
-  const good = Object.entries(worth).map(([ref, e]) => ({ ref, id: idOf(ref, slot), g: gain(e, focus), at: e.at, type: table[ref]?.type }))
+  if (!FULL.has(slot)) full = null; // на луке и колчане сопротивлений нет, там старый счёт верен
+  const pure = full && slot === "body_armour", table = TIERS.slots[pure ? "body_armour:dex" : slotKey(item)] || {};
+  const use = full ? fullWorth(worth, full, focus) : Object.fromEntries(Object.entries(worth).map(([ref, e]) => [ref, { at: e.at, g: gain(e, focus) }]));
+  const good = Object.entries(use).filter(([ref]) => !pure || !/Evasion/.test(ref)).map(([ref, e]) => ({ ref, id: idOf(ref, slot), g: e.g, at: e.at, type: table[ref]?.type }))
     // «Ко всем стихиям» и «ко всем характеристикам» сайт уже сложил в каждую по отдельности: взять их ещё раз значит посчитать дважды.
     .filter((x) => x.id && x.at > 0 && x.g >= 0.1 && x.ref !== ALL_RES && x.ref !== ALL_ATTR).sort((a, b) => b.g - a.g).slice(0, MOST);
   if (!good.length) return null;
@@ -56,29 +85,43 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   const must = [], notes = [], need = (ref, v) => must.push({ id: idOf(ref, slot), value: { min: Math.floor(v) } });
   // Руны здесь считаем: они уйдут вместе с вещью.
   // Дух держит включённые умения: вещь беднее духом выключит одно из них.
-  const spirit = has(item, "# to Spirit", true);
+  const spirit = full && slot === "amulet" ? full.set.spirit : has(item, "# to Spirit", true);
   if (spirit > 0) { need("# to Spirit", spirit); notes.push(`дух не меньше ${spirit}`); }
   // Сверх предела стихия пользы не даёт, и вес у неё ноль. Но снимешь вещь, и окажешься ниже предела: столько новая должна вернуть.
-  if (how.res) for (const [el, ref] of Object.entries(ELEMENTS)) {
+  if (how.res && !full) for (const [el, ref] of Object.entries(ELEMENTS)) {
     const cap = now.caps?.[el] ?? CAP, own = has(item, ref, true), spare = now[el] - drop - cap;
     if (now[el] >= cap && own > 0 && own - Math.max(0, spare) >= 1) { const v = Math.floor(own - Math.max(0, spare)); need(ref, v); notes.push(`${{ fire: "огонь", cold: "холод", lightning: "молния" }[el]} не меньше ${v}%`); }
   }
   // Скорость бега урон и живучесть не видят, веса у неё нет. Без условия поиск предлагал бы сапоги, в которых ты ползёшь.
-  const run = has(item, RUN);
+  const run = full && slot === "boots" ? full.set.run - (how.soft ? 5 : 0) : has(item, RUN);
   if (run > 0) { need(RUN, run); notes.push(`скорость бега не меньше ${run}%`); }
   // Что игрок просил не терять. Держим только на первой ступени: вместе с остальным условие очень строгое.
   if (how.res) for (const { id, name, refs } of COMFORT) if (id !== "run" && keep.includes(id)) for (const ref of refs) { const v = has(item, ref); if (v > 0 && idOf(ref, slot)) { need(ref, v); notes.push(`${name.toLowerCase()} не меньше ${round(v, 10)}`); } }
   const lends = Object.entries(ATTRS).map(([a, ref]) => [a, has(item, ref, true)]).filter(([, v]) => v > 0);
   // Без этой вещи ловкости может не хватить остальным: столько новая обязана вернуть.
-  for (const [a, own] of lends) { const lack = Math.ceil((now.needs?.[a] || 0) - (now[a] - own)); if (lack > 0 && lack <= own) { need(ATTRS[a], lack); notes.push(`${ATTR_NAMES[a]} не меньше ${lack}`); } }
+  // При замене всего набора те, другие, тоже уйдут.
+  if (!full) for (const [a, own] of lends) { const lack = Math.ceil((now.needs?.[a] || 0) - (now[a] - own)); if (lack > 0 && lack <= own) { need(ATTRS[a], lack); notes.push(`${ATTR_NAMES[a]} не меньше ${lack}`); } }
   // Силу, ловкость и интеллект не ограничиваем: на кольце таких требований нет вовсе, и условие «не больше» может отсечь все вещи. Их видно на самой вещи.
-  const req = now.level > 0 && now.level < 80 ? { lvl: { max: Math.floor(now.level) } } : null;
+  // Уровень выше своего игрок разрешает сам, на сколько скажет. −1: любой.
+  const limit = Math.floor(now.level) + Math.max(0, reach), req = now.level > 0 && reach >= 0 && limit < 80 ? { lvl: { max: limit } } : null;
   const filters = { type_filters: { filters: { category: { option: CATEGORY[slot] }, rarity: { option: "nonunique" } } }, ...(req ? { req_filters: { filters: req } } : {}) };
   // Без валюты сайт сам сравнивает любые цены, считая их в экзальтах.
   const inEx = money === "div" ? (rates?.exalted ? budget * rates.exalted : null) : budget;
   if (budget > 0) filters.trade_filters = { filters: { price: inEx ? { max: round(inEx, 10) } : { max: budget, option: "divine" } } };
-  const query = { status: { option: how.any ? "any" : "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : [])], filters };
-  return { query, min, worn: Math.round(worn), must: notes, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
+  const gear = {};
+  // Уклонение самой вещи сайт считает целиком, вместе с процентами: так в поиск попадает чистое уклонение, а не броня с уклонением.
+  const evade = pure ? Math.round((EVADE * Math.min(now.level, 68)) * (how.evade || 0) / 10) * 10 : 0;
+  if (evade) { gear.ev = { min: evade }; notes.push(`уклонение не меньше ${evade}`); }
+  const p = item.props || {}, dps = slot === "bow" && p.aps ? ((p.phys || 0) + (p.ele || 0)) * p.aps : 0;
+  if (dps && how.dps) { gear.dps = { min: Math.round(dps * how.dps) }; notes.push(`урон в секунду не меньше ${gear.dps.min}`); }
+  if (Object.keys(gear).length) filters.equipment_filters = { filters: gear };
+  // Ячейка оберега на поясе бывает своя (от 1 до 3) и добавленная свойством. Две выходят либо так, либо так.
+  const charms = full && slot === "belt" && !how.any ? [{ type: "count", value: { min: 1 }, filters: [{ id: CHARMS.base, value: { min: full.set.charms } }, { id: CHARMS.more, value: { min: 1 } }] }] : [];
+  if (charms.length) notes.push(`ячеек под обереги не меньше ${full.set.charms}`);
+  // Та же сумма для вещи со страницы: выбираем по тем же целям, по каким искали.
+  const sum = (x) => good.reduce((n, v) => n + weigh(v.ref) * (has(x, v.ref) + (v.ref === LIFE ? PER_STR * has(x, STR) : 0)), 0) + (pure ? EVADE_PART * (x.props?.evasion || 0) / (EVADE * Math.min(now.level, 68) * STEPS[0].evade) : 0);
+  const query = { status: { option: how.any ? "available" : "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : []), ...charms], filters };
+  return { query, min, full: !!full, sum, worn: Math.round(worn), must: notes, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
 }
 
 function encode(query) {
@@ -115,4 +158,4 @@ function inExalted(ask, rates, priceOf = () => null) {
 }
 // Из одного копирования может прийти и несколько вещей, если игрок собрал их текст вместе.
 const itemsIn = (text) => String(text || "").replace(/^\uFEFF/, "").split(/^(?=\s*(?:Item Class|Класс предмета):\s)/m).filter((t) => /^\s*(?:Item Class|Класс предмета):\s/.test(t));
-module.exports = { searchFor, linkOf, askOf, priceLine, inExalted, itemsIn, MONEY, SITE, CATEGORY, STEPS };
+module.exports = { searchFor, fullGoals, linkOf, askOf, priceLine, inExalted, itemsIn, MONEY, REACH, SITE, CATEGORY, STEPS };

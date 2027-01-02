@@ -104,6 +104,10 @@ function cleanProfile(raw) {
   // Сколько игрок готов отдать за вещь. Ноль: без предела.
   out.budget = Number.isFinite(raw?.budget) ? Math.max(0, Math.min(1e6, Math.round(raw.budget * 10) / 10)) : 0;
   out.money = trade.MONEY[raw?.money] ? raw.money : "exalted";
+  // Покупает весь набор заново или по одной вещи, и насколько выше своего уровня готов брать.
+  out.refit = raw?.refit === "" ? "" : GUIDES[raw?.refit]?.set ? raw.refit : "farmer";
+  out.refitAt = Number.isFinite(raw?.refitAt) ? raw.refitAt : Date.now();
+  out.reach = trade.REACH.includes(raw?.reach) ? raw.reach : 5;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
   out.numbersAt = Number.isFinite(raw?.numbersAt) ? raw.numbersAt : untouched ? DEFAULT_PROFILE.numbersAt : 0;
@@ -130,7 +134,9 @@ function readOwn(file, good) {
   return null;
 }
 const plainObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const loadProfile = () => cleanProfile(readOwn(profilePath, plainObject));
+// unfixed: в файле ещё нет времени, с которого собирают новый набор. Запоминаем его при запуске, иначе каждый запуск начинал бы набор заново.
+let unfixed = false;
+const loadProfile = () => { const raw = readOwn(profilePath, plainObject); unfixed = !!raw && !Number.isFinite(raw.refitAt); return cleanProfile(raw); };
 
 let profile = loadProfile();
 // Отметки у каждого персонажа свои: иначе, открыв другого, мы надели бы на него чужие вещи.
@@ -463,7 +469,10 @@ function trustOf(prizes) {
 }
 // Поиск замены на сайте торговли для места. Собираем только адрес, открывает его игрок.
 const later = () => (profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0);
-const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { now: p, focus: profile.focus, keep: profile.keep, drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
+// Цели полного набора берём из гайда и только для его умения: другому персонажу они чужие.
+const refitSet = () => { const g = GUIDES[profile.refit]; return g?.set && exact.state().skill === g.skill ? g.set : null; };
+const refitGoals = (p) => { const set = refitSet(); return set && trade.fullGoals(set, worn().map((w) => ({ ...w, markedAt: marks[w.place]?.time || 0 })), p, { drop: later(), since: profile.refitAt }); };
+const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { reach: profile.reach, full: refitGoals(p), now: p, focus: profile.focus, keep: profile.keep, drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
   askMore();
@@ -475,14 +484,14 @@ function character() {
     // hidden: чего движок не считает на надетом. Без этого прибавка к нему выглядит больше, чем есть.
     const more = { ...r, gain: gain(r, profile.focus), seen: here.length, better: here.some((s) => s.advice.go), hidden: w && missed.length ? linesOf(seen.find((s) => sameItem(s.item, w))?.item || w, missed) : [] };
     const shop = tradeFor(r, p);
-    return { ...more, about: aboutFind(more), shop: shop && { must: shop.must, lends: shop.lends } };
+    return { ...more, about: aboutFind(more), shop: shop && { must: shop.must, lends: shop.lends, full: shop.full } };
   }).sort((a, b) => b.gain - a.gain);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
   const out = {
     shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pagePick(p, on, rates),
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
-    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
+    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), refit: refitSet()?.title || "", refits: GUIDES.farmer.skill === exact.state().skill ? GUIDES.farmer.set.title : "", othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
@@ -995,6 +1004,7 @@ ipcMain.handle("save", (_, raw) => {
   // Сохранил цифры, значит сверил их.
   const checked = raw && Object.keys(LIMITS).some((k) => k in raw) ? { numbersAt: Date.now() } : null;
   const before = profile.stage;
+  if (raw?.refit && !profile.refit) raw = { ...raw, refitAt: Date.now() }; // новый набор считаем с этой минуты
   // Сначала меняем билд: остальное в этой же просьбе относится уже к нему.
   profile = cleanProfile({ ...builder.choose(profile, raw?.target ?? profile.target), ...raw, ...checked });
   // После кампании игра снимает ещё 10% стихий. Вписанные руками цифры сдвигаем, билд из PoB сдвигает current().
@@ -1055,10 +1065,15 @@ let page = []; // что пришло с последней страницы. П
 const priceLimit = (rates) => (profile.budget ? trade.inExalted({ amount: profile.budget, currency: profile.money === "div" ? "divine" : "exalted" }, rates) : null);
 function pagePick(p, on, rates) {
   const goods = seen.filter((s) => s.have === "shop"), now = goods.filter((s) => page.includes(s.id)), list = (now.length ? now : goods).map((s) => ({ s, cost: trade.inExalted(s.ask, rates, market.priceOf) }));
-  const r = pickBest(list, { limit: priceLimit(rates), judge: (items) => judged(items, p), focus: profile.focus });
+  // До нужного уровня игрок дорастёт: судим так, будто дорос, а сам уровень покажем.
+  const grown = { ...p, level: Math.max(p.level, profile.reach < 0 ? 100 : p.level + profile.reach) }, asked = new Map();
+  // Новый набор выбираем по тем же целям, по каким искали: сравнение с нынешними вещами хвалило бы одну стихию.
+  const search = (place) => { if (!asked.has(place)) { const row = (exact.room() || []).find((x) => x.place === place); asked.set(place, row ? tradeFor(row, p) : null); } return asked.get(place); };
+  const forSet = (x) => { const f = x.compare?.place && search(x.compare.place), item = goods.find((g) => g.id === x.id)?.item, w = on.find((v) => v.place === x.compare?.place); return f?.full && item && w ? f.sum(item) - f.sum(w) : null; };
+  const r = pickBest(list, { limit: priceLimit(rates), judge: (items) => judged(items, grown), focus: profile.focus, forSet });
   if (!r?.best) return r;
   const s = seen.find((x) => x.id === r.best.id), w = on.find((x) => x.place === r.best.compare.place), old = w && (seen.find((x) => sameItem(x.item, w))?.item || w);
-  return { ...r, best: { ...r.best, ask: s.ask || null, hidden: hiddenLosses(old, s.item) } };
+  return { ...r, best: { ...r.best, ask: s.ask || null, hidden: hiddenLosses(old, s.item), level: s.item.requires?.level || 0, tall: (s.item.requires?.level || 0) > p.level } };
 }
 ipcMain.handle("shopItem", async () => {
   const text = (await clipboard.readText()) || "", whole = text.slice(0, SHOP_TEXT), all = isPage(whole) ? pageItems(whole) : trade.itemsIn(whole).map((t) => ({ text: t, sum: null, seller: "" })), got = [], on = worn();
@@ -1245,6 +1260,7 @@ else {
   app.on("window-all-closed", () => {});
   app.on("will-quit", () => globalShortcut.unregisterAll());
   app.whenReady().then(() => {
+    if (unfixed) store();
     createOverlay();
     if (SELF_TEST) return selfTest().catch((e) => { console.error(e); app.exit(1); });
     createTray();
