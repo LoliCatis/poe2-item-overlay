@@ -68,7 +68,12 @@ function merge(seen, id, from) {
 function clean(raw) {
   if (!Array.isArray(raw)) return [];
   return raw.filter((s) => s && Number.isInteger(s.id) && s.item && typeof s.item.slot === "string" && typeof s.item.name === "string"
-    && Array.isArray(s.item.mods) && Array.isArray(s.item.unknown) && s.item.props && s.item.requires).map(cleanHave).map((s) => (s.item.v ? s : { ...s, item: rejoin(s.item) }));
+    && Array.isArray(s.item.mods) && Array.isArray(s.item.unknown) && s.item.props && s.item.requires).map(cleanHave).map((s) => (s.item.v ? s : { ...s, item: rejoin(s.item) })).map((s) => (s.item.slot === "jewel" && s.item.unknown.length ? { ...s, item: relearn(s.item) } : s));
+}
+// Свойство самоцвета, которого прежняя версия не знала, теперь узнаём: нажимать на него ещё раз не нужно.
+function relearn(item) {
+  const found = item.unknown.map((text) => ({ text, hit: takeMod([text], 0).hit }));
+  return { ...item, mods: [...item.mods, ...found.filter((x) => x.hit).map((x) => x.hit)], unknown: found.filter((x) => !x.hit).map((x) => x.text) };
 }
 // Старые версии разрывали свойство в несколько строк: начало уходило в нераспознанное. Склеиваем обратно.
 function rejoin(item) {
@@ -178,7 +183,7 @@ function advise(x, best, full, worn) {
 const ORDER = { better: 0, same: 2, worse: 3 };
 
 // Вещь, которая тебе не нужна, может быть лучше той, что лежит в другом твоём билде. Тогда её не выбрасываем.
-const SPARE = new Set(["Не нужна", "Не нужен", "Норм", "Похоже, хуже", "Вероятно хуже", "Хуже надетой", "Не надевай", "Рискованно", "Не вставляй"]);
+const SPARE = new Set(["Не нужна", "Не нужен", "Скорее не нужен", "Норм", "Похоже, хуже", "Вероятно хуже", "Хуже надетой", "Не надевай", "Рискованно", "Не вставляй"]);
 // Опасность для самого персонажа при этом не прячем.
 const DANGER = { "Не надевай": "Сейчас не надевай", "Рискованно": "Сейчас рискованно", "Не вставляй": "Сейчас не вставляй" };
 function keepFor(advice, why, others) {

@@ -2,7 +2,7 @@
 // Переводит разобранную вещь на английский в том виде, который понимает Path of Building.
 const LINES = require("./data/lines.json");
 const NAMES = require("./data/names.json");
-const { jewelBase, JEWEL_RU } = require("./item");
+const { jewelBase, JEWEL_RU, RADIAL } = require("./item");
 const LONGEST = Object.keys(NAMES).sort((a, b) => b.length - a.length);
 
 // Английские строки стата: прямые и с обратным знаком («increased» и «reduced»).
@@ -16,6 +16,8 @@ const QUALITY = new Set(["bow", "body_armour", "helmet", "gloves", "boots"]);
 const RARITY = { normal: "Normal", magic: "Magic", rare: "Rare", unique: "Unique" };
 
 function lines(mod) {
+  const wide = RADIAL.find(([en]) => mod.ref.startsWith(en) && EN.has(mod.ref.slice(en.length)));
+  if (wide) return lines({ ...mod, ref: mod.ref.slice(wide[0].length) }).map((l) => wide[0] + l);
   const values = mod.values || [mod.value];
   const turned = values.length > 0 && values[0] !== 0 && Math.sign(mod.value) !== Math.sign(values[0]);
   const e = EN.get(mod.ref) || { plus: [], minus: [] };
@@ -56,7 +58,7 @@ function toEnglish(item) {
     // Эти два перестраивают само дерево, заменой вещи их не посчитать.
     if (base === "Timeless Jewel" || named && english(item.name) === "From Nothing") missed.push("меняет таланты дерева");
   }
-  return { head, mods: item.mods.map((m) => lines(m).map((l) => l.replace(/\n/g, " "))), missed, ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
+  return { head, mods: item.mods.map((m) => { const l = lines(m).map((x) => x.replace(/\n/g, " ")); return l.length ? l : [m.text]; }), missed, ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
 }
 
 // Имя уникальной вещи только дословно: похожее имя это другая вещь и другая цена.

@@ -30,8 +30,8 @@ const sureOf = (p) => (p.old || p.loose || p.few || p.unsure ? "low" : p.source 
 function appraise(item, market, now = Date.now(), ask = null, asked = null) {
   const w = worth(item);
   if (!w) return null;
-  const rates = market?.rates(), view = { label: w.label, tone: w.tone, keep: w.keep, warn: warn(w), why: w.why, good: w.good.map(({ text, mark }) => ({ text, mark })), builds: w.builds, craft: w.craft, price: null, rules: w.rules };
-  if (item.rarity !== "unique" || item.unidentified) return { ...view, ask: against(ask, asked), note: w.keep ? "Точной цены редких вещей у меня нет, сравни похожие на рынке" : "" };
+  const rates = market?.rates(), view = { label: w.label, tone: w.tone, keep: w.keep, warn: warn(w), why: w.why, good: w.good.map(({ text, mark }) => ({ text, mark })), builds: w.builds, craft: w.craft, price: null, rules: w.rules, ...(w.brief ? { brief: true } : {}) };
+  if (item.rarity !== "unique" || item.unidentified) return { ...view, ask: against(ask, asked), note: w.keep ? "Точной цены редких вещей у меня нет, сравни похожие на рынке" : w.brief ? "Цен редких самоцветов у меня нет, сужу по сочетанию свойств" : "" };
   // Основу берём только дословно: «Runemastered» стоит в десятки раз дороже обычной.
   const en = item.name && exactly(item.name), base = baseOf(item, true), p = en && market?.uniqueOf(en, base?.en);
   if (!p) return { ...view, ask: against(ask, asked), why: "цены на неё у меня нет", note: "" };
