@@ -11,7 +11,7 @@ const SPEED = ["#% increased Attack Speed"], CRIT = ["#% increased Critical Hit 
 const WISHES = [
   { id: "arrows", name: "Лишний снаряд", by: "arrows", refs: ["Bow Attacks have #% Surpassing chance to fire an additional Projectile"] },
   { id: "rate", name: "Скорость атаки", by: "rate", refs: SPEED },
-  { id: "flight", name: "Скорость и дальность стрел", by: "flight", refs: ["#% increased Projectile Speed"] },
+  { id: "flight", name: "Скорость и дальность снарядов", by: "flight", refs: ["#% increased Projectile Speed"] },
   { id: "mana", name: "Мана без флакона", by: "manaGain", refs: ["#% increased Mana Regeneration Rate", "# to maximum Mana", "#% increased maximum Mana"], blind: ["Gain # Mana per enemy killed"] },
   { id: "loot", name: "Редкость находок", by: "loot", refs: ["#% increased Rarity of Items found in Map"] },
   { id: "crit", name: "Шанс крита", by: "crit", refs: CRIT },
@@ -41,7 +41,7 @@ function wishOf(id, { list = [], level, now = null, vest = false }) {
   const wish = WISHES.find((w) => w.id === id);
   if (!wish) return null;
   const say = (rows, note = "") => ({ id, name: wish.name, rows, note });
-  if (id === "mana" && now && now.mana?.seconds == null) return say([], "Маны на стрельбу хватает и без флакона");
+  if (id === "mana" && now && now.mana?.seconds == null) return say([], "Маны на бой хватает и без флакона");
   const all = list.filter((x) => x.item).map((x) => {
     const p = pickRef(wish, { item: x.item, worth: x.worth, level, vest });
     if (!p) return null;

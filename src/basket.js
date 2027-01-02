@@ -46,7 +46,7 @@ function excuse({ items, e }, was, risk, had = []) {
   if (short) return name(`не хватит ${short}`);
   if (e.damage < -risk) return name(`урон упадёт на ${Math.round(-e.damage)}%`);
   if (e.life < -risk) return name(`живучесть упадёт на ${Math.round(-e.life)}%`);
-  if (thirst(e) != null) return name(`мана кончится за ${thirst(e)} с стрельбы`);
+  if (thirst(e) != null) return name(`мана кончится за ${thirst(e)} с боя`);
   return name(opened ? `${opened.name} упадёт до ${opened.have}%` : "пользы почти нет");
 }
 // Кому-то на другом месте не хватает маны: тогда нужен и тот, кто её бережёт, каким бы скромным он сам ни был.

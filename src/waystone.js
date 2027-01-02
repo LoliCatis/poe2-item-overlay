@@ -28,7 +28,7 @@ const RULES = {
   MonstersElementalPenetration: weakest("сопротивления станут слабее"), PlayerMaximumResists: weakest("предел сопротивлений упадёт"), PlayerElementalWeakness: (r, me) => cursed(r, me.caps),
   MonsterDamageIncrease: say("mid", "бьют больнее любым уроном"), MonsterSpeedIncrease: say("mid", "от быстрых труднее уйти"), MonsterCritIncrease: say("mid", "бывают внезапные сильные удары"),
   PlayerRecoveryRate: say("mid", "здоровье восстанавливается медленнее"),
-  PlayerFlaskChargeGain: (r, me) => (dry(me) ? [me.mana.seconds < DRY ? "trash" : "mid", `флаконы копятся медленнее, а маны у тебя на ${me.mana.seconds} с стрельбы`] : ["mid", "флаконы копятся медленнее"]),
+  PlayerFlaskChargeGain: (r, me) => (dry(me) ? [me.mana.seconds < DRY ? "trash" : "mid", `флаконы копятся медленнее, а маны у тебя на ${me.mana.seconds} с боя`] : ["mid", "флаконы копятся медленнее"]),
   PlayerCooldownRecovery: say("mid", "умения с перезарядкой готовы реже"), PlayerTemporalChains: say("mid", "ты действуешь медленнее"), PlayerEnfeeble: say("mid", "ты наносишь меньше урона"),
   MonsterBleeding: say("mid", "поможет оберег от кровотечения"), MonsterPoisoning: say("mid", "поможет оберег от отравления"), MonsterElementAilmentChance: say("mid", "чаще лёд, шок и поджог"),
   MonsterStunBuildup: say("mid", "чаще оглушают"), SpreadBurningGround: say("mid", "не стой на горящей земле"), SpreadChilledGround: say("mid", "на льду ты медленнее"), SpreadShockedGround: say("mid", "на ней ты получаешь больше урона"),
@@ -78,8 +78,8 @@ const round = (n) => (Math.round(n / 50) * 50).toLocaleString("ru");
 // --- Сочетания: по одному терпимо, вместе усиливают друг друга ---
 const ANY_HIT = [...Object.keys(EXTRA), "MonsterDamageIncrease", "MonstersElementalPenetration"], TOUGH = ["MonsterLifeIncrease", "MonsterElementalResistances", "MonsterEnergyShield", "PlayerEnfeeble"];
 const PAIRS = [
-  { a: ["PlayerFlaskChargeGain"], b: TOUGH, when: dry, say: (me) => `маны на ${me.mana.seconds} с стрельбы, монстры живут дольше, а флаконы копятся медленнее` },
-  { a: TOUGH, b: TOUGH, when: (me) => me.mana?.seconds < DRY, say: (me) => `монстры живут дольше, а маны у тебя на ${me.mana.seconds} с стрельбы` },
+  { a: ["PlayerFlaskChargeGain"], b: TOUGH, when: dry, say: (me) => `маны на ${me.mana.seconds} с боя, монстры живут дольше, а флаконы копятся медленнее` },
+  { a: TOUGH, b: TOUGH, when: (me) => me.mana?.seconds < DRY, say: (me) => `монстры живут дольше, а маны у тебя на ${me.mana.seconds} с боя` },
   { a: ["PlayerRecoveryRate"], b: ["MonsterBleeding", "MonsterPoisoning", "SpreadBurningGround"], say: () => "здоровье уходит постоянно, а возвращается медленнее" },
   { a: ["PlayerRecoveryRate"], b: ["PlayerFlaskChargeGain"], say: () => "и здоровье, и флаконы восстанавливаются медленнее" },
   { a: ["MonsterSpeedIncrease"], b: ["SpreadChilledGround", "PlayerTemporalChains"], say: () => "монстры быстрее, а ты медленнее: не уйти" },

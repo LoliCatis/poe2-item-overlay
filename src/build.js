@@ -1,5 +1,6 @@
 "use strict";
 const { gain, START } = require("./aims");
+const { MAIN } = require("./places");
 // Какие бывают билды и насколько каждый стат полезен. Ниже важность от 0 до 10 для Lightning Arrow Deadeye на прокачке.
 // Порядок взят из гайда Fubgun «[1.0] Lightning Arrow Deadeye leveling»,
 // сами числа подобраны вручную. Чего здесь нет, то билду не нужно (0).
@@ -116,6 +117,10 @@ function resistWeights({ fire, cold, lightning, chaos }) {
 // Где сейчас персонаж. penalty: сколько сопротивлений стихиям снимает игра, −50% в шестой главе и −60% после неё.
 // К гайду это не относится: этап у персонажа один, какой бы билд ни был выбран.
 const STAGES = { leveling: { name: "В кампании", penalty: -50 }, farmer: { name: "После кампании", penalty: -60 } };
+// Штраф растёт с каждой главой, а на какой игрок, видно по уровню: [с какого уровня, штраф, сколько стихий там хватает].
+// Уровни это начало глав в данных игры. Сколько хватает, наша оценка: новичку незачем гнаться за пределом.
+const ACTS = [[1, 0, 0], [16, -10, 20], [33, -20, 30], [46, -30, 45], [54, -40, 60], [61, -50, 75]];
+const actAt = (level) => { const [, penalty, enough] = ACTS.filter(([from]) => from <= (level || 100)).at(-1); return { penalty, enough }; };
 // Гайды: ориентир, по которому можно смотреть вещи. Числа персонажа они не меняют.
 // weights: важности статов. Если их нет, берём пользу для самого персонажа и говорим об этом.
 const GUIDES = {
@@ -148,9 +153,11 @@ const ready = (target) => !!GUIDES[target]?.weights;
 // а здесь только то, чего в этих двух числах не видно.
 const LIFE = { "# to maximum Life": 7 };
 const PLAIN = { ...ATTRS, "# to Dexterity": 3, "# to Strength": 3, "# to Intelligence": 3, ...SUSTAIN, "#% increased Rarity of Items found in Map": 2, "# to Stun Threshold": 1, "Leeches #% of Physical Damage as Mana": 3, "Leeches #% of Physical Damage as Life": 3 };
+const SHOTS = { "#% increased Projectile Speed": 2, "#% Surpassing chance to Pierce a target": 2 };
 const ALWAYS = {
+  ...Object.fromEntries(MAIN.map((s) => [s, s === "sceptre" ? { ...PLAIN, "# to Spirit": 5 } : PLAIN])), shield: { ...PLAIN, ...LIFE }, focus: PLAIN,
   bow: { ...PLAIN, "Bow Attacks fire # additional Arrows": 5, "Bow Attacks have #% Surpassing chance to fire an additional Projectile": 5 },
-  quiver: { ...PLAIN, "Bow Attacks have #% Surpassing chance to fire an additional Projectile": 5, "#% increased Projectile Speed": 2, "#% Surpassing chance to Pierce a target": 2 },
+  quiver: { ...PLAIN, "Bow Attacks have #% Surpassing chance to fire an additional Projectile": 5, ...SHOTS },
   gloves: { ...PLAIN, ...LIFE }, ring: { ...PLAIN, ...LIFE }, helmet: { ...PLAIN, ...LIFE },
   amulet: { ...PLAIN, ...LIFE, "# to Spirit": 5 }, body_armour: { ...PLAIN, ...LIFE, "# to Spirit": 5 },
   belt: { ...PLAIN, ...LIFE, "#% increased Flask Life Recovery rate": 3, "#% increased Flask Mana Recovery rate": 3, "#% increased Flask Charges gained": 3, "Flasks gain # charges per Second": 3 },
@@ -212,4 +219,7 @@ const DEFAULT_PROFILE = {
   hotkey: "F4", wearKey: "F5", viewKey: "F7", haveKey: "F6", listKey: "F3", pool: "own", full: false, spot: "tooltip", plain: false, pin: null,
 };
 
-module.exports = { COMFORT, WEIGHTS, STAGES, GUIDES, ready, weightsFor, worthWeights, realGain, measured, DEFAULT_PROFILE };
+// Новый игрок: о его персонаже мы ещё не знаем ничего. Числа выше остаются только для настроек, сохранённых старыми версиями.
+// upto: null значит «вещи до моего уровня».
+const FRESH = { level: 1, str: 0, dex: 0, int: 0, fire: 0, cold: 0, lightning: 0, chaos: 0, numbersAt: 0, refit: "", upto: null };
+module.exports = { actAt, FRESH, COMFORT, WEIGHTS, STAGES, GUIDES, ready, weightsFor, worthWeights, realGain, measured, DEFAULT_PROFILE };

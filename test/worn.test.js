@@ -44,12 +44,12 @@ test("шанс повтора на твоём луке: прибавка мен�
   const line = "Repeatable Attacks have 21% chance to Repeat an additional time", n = { damage: 1000, boss: 1000, endure: 1000, life: 1000, pool: 300, fire: 60, cold: 60, lightning: 60, chaos: 0 };
   const ask = (damage, repeats) => rank([{ id: 1, item: now }], P, [old], { unread: [] }, () => ({ exact: true, missed: [], repeats, wornMissed: { "Weapon 1": [line] }, places: [{ place: "Weapon 1", damage, hit: damage, life: 0, broken: [], was: n, now: n, warn: [], speed: 0 }] }))[0];
   assert.equal(ask(12).advice.label, "Спорная замена");
-  assert.match(ask(12).advice.why, /не учёл повторный выстрел твоего лука \(шанс 21%\), точная прибавка неизвестна\. Свой лук пока сохрани/);
+  assert.match(ask(12).advice.why, /не учёл повтор умения от твоего оружия \(шанс 21%\), точная прибавка неизвестна\. Своё оружие пока сохрани/);
   assert.equal(ask(30).advice.label, "Вероятно лучше");
   assert.equal(ask(12, false).advice.label, "Вероятно лучше", "умение повторять нельзя");
   assert.match(worn(old, "Weapon 1", [], [line]).sure.text, /до \+21% урона/);
   // Подбор комплекта считает так же.
-  assert.match(contest({ again: 21 }, { damage: 12, life: 0 }, {}, true), /повторный выстрел/);
+  assert.match(contest({ again: 21 }, { damage: 12, life: 0 }, {}, true), /повтор умения/);
 });
 test("карточка всегда целиком на экране и не на курсоре", () => {
   const area = { x: 1920, y: 0, width: 1920, height: 1040 };

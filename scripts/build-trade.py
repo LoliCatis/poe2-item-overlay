@@ -15,7 +15,8 @@ TOTAL = {
     "#% to Lightning Resistance": "total_lightning_resistance", "#% to Chaos Resistance": "total_chaos_resistance",
     "#% increased Movement Speed": "increased_movement_speed",
 }
-WHERE = {"WEAPON": ["bow"], "ARMOUR": ["body_armour", "helmet", "gloves", "boots"]}
+WHERE = {"WEAPON": ["sword1", "sword2", "axe1", "axe2", "mace1", "mace2", "spear", "flail", "dagger", "claw", "quarterstaff", "talisman", "crossbow", "bow", "wand", "sceptre", "staff"],
+         "ARMOUR": ["body_armour", "helmet", "gloves", "boots", "shield", "focus"]}
 
 def main(path):
     slots = json.loads((HERE / "tiers.json").read_text(encoding="utf-8"))["slots"]
@@ -34,7 +35,7 @@ def main(path):
         if ref in TOTAL:
             out[ref] = "pseudo.pseudo_" + TOTAL[ref]
         elif ref == "# to Spirit":
-            out[ref] = "explicit.stat_3981240776"  # второй номер только у скипетров
+            out[ref] = ["explicit.stat_2704225257", "explicit.stat_3981240776", ["sceptre"]]  # у скипетра свой номер
         elif len(got) == 1:
             out[ref] = got[0][0]
         elif len(got) == 2 and got[0][1]["test"][0] in WHERE:

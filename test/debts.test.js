@@ -107,7 +107,7 @@ test("лишняя стрела и больший повтор: худшей т�
   // Стрелы больше, но повтор надетого лука пропадёт: об этом говорим прямо.
   const lost = ask("bow", { old: again(21), e: { damage: -3, hit: -3 }, now: { arrows: 2.5 } }).advice;
   assert.equal(lost.label, "Хуже надетой");
-  assert.match(lost.why, /пропадёт повторный выстрел \(шанс 21%\)/);
+  assert.match(lost.why, /пропадёт повтор умения \(шанс 21%\)/);
   assert.equal(ask("quiver", { e: { damage: -22, hit: -22 }, now: { arrows: 2.5 } }).advice.label, "Хуже надетой");
   const blunt = ask("quiver", { old: [mod("#% Surpassing chance to Pierce a target", 100)], e: less, now: { arrows: 2.5 } }).advice;
   assert.match(blunt.why, /пропадёт пробивание/);

@@ -584,8 +584,10 @@ test("OVR-002: после F5 комплект и руны ждут только 
   } finally { s.stop(); ipc.save({ pool: "all" }); }
 });
 test("вещь не для билда: вместо ошибки видно, что её нельзя выбрасывать; следующая ошибка карточку не держит", async () => {
-  await press("F4", "Item Class: Wands\nRarity: Rare\nWand\nWithered Wand\n--------\nItem Level: 81\n--------\n+4 to Level of all Chaos Spell Skills\n55% more Spell Damage\n28% increased Cast Speed");
-  assert.equal(card().error, undefined); assert.equal(card().advice.label, "Может стоить дорого, проверь"); assert.equal(card().foreign, true); assert.equal(card().market.warn, "Не продавай торговцу");
+  const shown = press("F4", "Item Class: Wands\nRarity: Rare\nWand\nWithered Wand\n--------\nItem Level: 81\n--------\n+4 to Level of all Chaos Spell Skills\n55% more Spell Damage\n28% increased Cast Speed");
+  // Жезл вместо лука: движок честно говорит, что урона не станет, а цена при этом названа.
+  const q = await question("swap"); assert.deepEqual(q.slots, ["Weapon 1"]); swap(q, 1, 1000); await shown;
+  await until(() => !card().waiting); assert.equal(card().error, undefined); assert.match(card().advice.label, /хуже/i); assert.equal(card().market.warn, "Не продавай торговцу");
   await press("F4", "просто текст");
   assert.ok(card().error); assert.equal(card().market, undefined);
 });
@@ -630,7 +632,7 @@ test("F4 на сайте торговли: читает скопированно
     assert.equal(read, 2); assert.equal(stamp, before, "сами Ctrl+C не нажимаем");
     assert.equal(card().site.all, 2);
     // Ответ дополняется сам, пока движок считает, без новых чтений.
-    await until(() => { const i = asked.findIndex((q) => q.cmd === "swap"); if (i >= 0) swap(asked.splice(i, 1)[0], 1300, 1000); return card().site?.best; });
+    await until(() => { const q = asked.shift(); if (q?.cmd === "swap") swap(q, 1300, 1000); else if (q) reply(q, { error: "не в этом тесте" }); return card().site?.best; });
     assert.match(card().site.best.name, /^Shop/); assert.equal(read, 2);
     // Видео об игре в том же браузере: клавишу отдаём.
     title = "Path of Exile 2 гайд - YouTube - Google Chrome";

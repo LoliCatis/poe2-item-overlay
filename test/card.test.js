@@ -79,7 +79,7 @@ test("размен с дырой, потеря духа и сухая мана �
     [["Спорная замена", 14, 0, full(40)], "Огонь 73 → 40%"],
     [["Спорная замена", 17, -8, full(73, 31)], "Холод 45 → 31%"],
     [["Спорная замена", 10, -5, { ...full(54), spirit: 100 }], "Потеряешь 33 духа"],
-    [["Спорная замена", 48, 0, { mana: { seconds: 16 } }], "Мана кончится за 16 с стрельбы"],
+    [["Спорная замена", 48, 0, { mana: { seconds: 16 } }], "Мана кончится за 16 с боя"],
     [["Надень", 0, 28, { spirit: 100 }], "Потеряешь 33 духа"],
   ]) { const r = say(...args); assert.equal(r.label, "Не бери"); assert.equal(r.why, why); }
   const boots = { damage: 0, life: 22, speed: -24, was: side(), now: side() }, slow = box.decide({ slot: "boots", sure: { level: "high" }, advice: { label: "Надень", why: "причина" }, bar: bar(boots) }, { exact: boots });

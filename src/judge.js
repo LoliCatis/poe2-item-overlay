@@ -1,9 +1,10 @@
 "use strict";
 const TIERS = require("./data/tiers.json");
 const { russianBase } = require("./english");
-const { weightsFor, measured, realGain, COMFORT } = require("./build");
+const { weightsFor, measured, realGain, ready, COMFORT } = require("./build");
 const { russian, jewelBase } = require("./item");
 const { isFlask, judgeFlask } = require("./flasks");
+const { isMartial, shares } = require("./places");
 
 const GRADES = ["trash", "mid", "good", "top"];
 const STAT_LABEL = { top: "Отлично", good: "Хорошо", mid: "Так себе", trash: "Говно", unknown: "Не распознал" };
@@ -88,7 +89,7 @@ function rate(item, sums, profile) {
   let points = 0;
   const rows = [...sums.values()].map((s) => {
     const weight = weights[s.ref] || 0;
-    const top = best(table, s.ref, profile.level);
+    const top = best(table, s.ref, profile.unsure ? 100 : profile.level);
     // Если тиров нет (стат основы или уникальный), судим только по важности.
     const quality = top ? Math.min(1, s.value / top.value) : s.value > 0 ? 0.6 : 0;
     points += weight * Math.max(0, quality);
@@ -149,7 +150,7 @@ function without(sums, profile) {
 // Сравнение с каждой надетой вещью этого слота. Первой идёт та, которую выгоднее сменить.
 function versus(item, sums, profile, worn) {
   const unique = (x) => x.rarity === "unique";
-  return worn.filter((w) => w.slot === item.slot).map((w) => {
+  return shares(item, worn).map((w) => {
     const old = sumMods(w.mods);
     // Сопротивления персонажа уже включают надетую вещь, поэтому сначала снимаем её.
     const bare = without(old, profile);
@@ -170,13 +171,13 @@ function versus(item, sums, profile, worn) {
 function words(item, w, score, before, unique) {
   if (unique) return { verdict: "same", text: `Надето: ${w.name}` };
   const dps = bowDps(item), mine = dps && bowDps(w);
-  // У лука главное урон, поэтому при известном DPS сравниваем по нему.
+  // У оружия, которое бьёт само, главное урон, поэтому при известном DPS сравниваем по нему.
   if (mine) {
     const gain = dps / mine - 1;
     return { verdict: gain >= 0.03 ? "better" : gain <= -0.03 ? "worse" : "same",
-      text: `${gain >= 0.03 ? "Лучше надетого" : gain <= -0.03 ? "Хуже надетого" : "Примерно как надетый"}: DPS ${dps} против ${mine}` };
+      text: `${gain >= 0.03 ? "Лучше надетого" : gain <= -0.03 ? "Хуже надетого" : "Примерно как надетое"}: урон в секунду ${dps} против ${mine}` };
   }
-  if (dps) return { verdict: "same", text: `По статам ${score} против ${before}`, unsure: "наведи на свой лук и нажми F5, тогда сравню урон" };
+  if (dps && isMartial(w.slot)) return { verdict: "same", text: `По статам ${score} против ${before}`, unsure: "наведи на своё оружие и нажми F5, тогда сравню урон" };
   const d = score - before;
   return { verdict: d >= 3 ? "better" : d <= -3 ? "worse" : "same",
     text: `${d >= 8 ? "Лучше надетой" : d >= 3 ? "Немного лучше надетой" : d <= -8 ? "Хуже надетой" : d <= -3 ? "Немного хуже надетой" : "Примерно как надетая"}: ${score} против ${before}` };
@@ -202,7 +203,7 @@ function judge(item, profile, worn = []) {
 
   const stats = r.rows.map(({ s, weight, top, quality, grade, blind }) => ({
     text: s.count > 1 ? russian(s.ref, s.values) : s.text,
-    ref: s.ref, grade, label: blind ? "Не посчитал" : weight ? STAT_LABEL[grade] : "Не нужно", weight,
+    ref: s.ref, grade, label: blind ? "Не посчитал" : weight ? STAT_LABEL[grade] : ready(profile.target) ? "Не нужно" : "Не влияет", weight,
     // Три отдельные оценки: как выпало, нужно ли билду, что меняется против надетой.
     quality: top ? GRADES[quality >= 0.8 ? 3 : quality >= 0.55 ? 2 : quality >= 0.35 ? 1 : 0] : null,
     tier: s.count === 1 && s.tier || null, use: usefulness(weight) + (grade === "trash" && weight >= 3 ? ", но слабо" : ""), range: top ? `${show(s.value)} из ${show(top.value)}` : "",
@@ -214,16 +215,16 @@ function judge(item, profile, worn = []) {
   const notes = [];
   const q = item.requires;
   const have = cmp?.bare || profile;
-  const short = (key, name) => q[key] > have[key] && `${q[key]} ${name}${q[key] > profile[key] ? "" : `, а без снятой вещи останется ${have[key]}`}`;
+  const short = (key, name) => !profile.unsure && q[key] > have[key] && `${q[key]} ${name}${q[key] > profile[key] ? "" : `, а без снятой вещи останется ${have[key]}`}`;
   const miss = [
-    q.level > profile.level && `${q.level} уровень`,
+    !profile.unsure && q.level > profile.level && `${q.level} уровень`,
     short("str", "силы"), short("dex", "ловкости"), short("int", "интеллекта"),
   ].filter(Boolean);
   const need = miss.length ? `Пока не наденешь, требуется ${miss.join(", ")}` : "";
   if (r.slow) notes.push("Нет скорости передвижения");
 
   const dps = bowDps(item);
-  const dpsText = dps && !(cmp && bowDps(cmp.worn)) ? `DPS ${dps}` : "";
+  const dpsText = dps && !(cmp && bowDps(cmp.worn)) ? `урон в секунду ${dps}` : "";
 
   // Без гайда и без движка пользу части свойств никто не мерил: балл вышел бы заниженным, поэтому его нет.
   const known = profile.worth && (!profile.worth.partial || profile.worth[item.slot]);
@@ -235,7 +236,7 @@ function judge(item, profile, worn = []) {
   // Второе кольцо показываем рядом: что будет, если сменить его.
   else if (cmp) compare = { ...cmp.view, other: options[1]?.view || null };
   return {
-    name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, dpsValue: dps, need, early: q.level > profile.level, asks: asksOf(item, sums), notes, stats, compare,
+    name: item.name, base: item.base, slot: item.slot, rarity: item.rarity, dps: dpsText, dpsValue: dps, need, early: !profile.unsure && q.level > profile.level, asks: asksOf(item, sums), notes, stats, compare,
     score: unique || blind ? null : r.score, blind,
     grade: unique || blind ? "unknown" : r.grade,
     label: unique ? "Уникальная" : blind ? "Не посчитал" : ITEM_LABEL[r.grade],
@@ -247,7 +248,7 @@ const asksOf = (item, sums = sumMods(item.mods)) => Object.entries(ATTRIBUTES).f
 // Руна «Наследие Ливня перьев» ускоряет лук, но режет урон от атак. В строке урона на самой вещи игра этого не показывает.
 const bowDps = (item) => {
   const p = item.props, less = item.mods.filter((m) => m.ref === "#% more Attack Damage").reduce((n, m) => n * (1 + m.value / 100), 1);
-  return item.slot === "bow" && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps * less) : 0;
+  return isMartial(item.slot) && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0) + (p.chaos || 0)) * p.aps * less) : 0;
 };
 const signed = (n) => (Math.abs(n) < 0.05 ? "столько же" : `${n > 0 ? "+" : "−"}${show(Math.abs(n))} к надетой`);
 

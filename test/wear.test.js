@@ -19,7 +19,7 @@ test("без билда: отметил лук, находки сравнива�
   const worn = mergeWorn([], marks);
   assert.equal(judge(bow, P, worn).compare.text, "Это сейчас на тебе");
   const better = { ...bow, name: "Другой", props: { ...bow.props, phys: 150 } };
-  assert.match(judge(better, P, worn).compare.text, /Лучше надетого: DPS \d+ против 206/);
+  assert.match(judge(better, P, worn).compare.text, /Лучше надетого: урон в секунду \d+ против 206/);
   assert.equal(mark(marks, bow, [], P), null);
   assert.ok(inspect(worn, P)[0].stats.some((s) => s.text === "15% снижение требований к характеристикам"));
 });

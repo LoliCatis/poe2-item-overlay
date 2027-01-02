@@ -69,7 +69,7 @@ test("числа до и после, мана и босс: сверка с от�
   const r = { base: o(18985, 24392, 3518, 1415, 61.8, 44.9, 1.9), slots: { "Ring 1": o(19310, 23204, 4435, 1544, 58.3, 37.5, 2.1) }, unknown: [] };
   const p = readSwap(ring, toEnglish(ring), r).places[0];
   assert.deepEqual([p.was.mana, p.now.mana], [{ net: -15, seconds: 44 }, { net: -18.7, seconds: 35 }]);
-  assert.deepEqual(p.warn, ["По боссу урон меньше на 5%", "При стрельбе без фляг мана кончится за 35 с, сейчас за 44 с"]);
+  assert.deepEqual(p.warn, ["По боссу урон меньше на 5%", "В бою без фляг мана кончится за 35 с, сейчас за 44 с"]);
   assert.equal(p.now.life, 1544);
   // Умение без затрат маны не даёт ни строки, ни предупреждения.
   const free = readSwap(ring, toEnglish(ring), { ...r, base: { ...r.base, ManaPerSecondCost: 0 }, slots: { "Ring 1": { ...r.slots["Ring 1"], ManaPerSecondCost: 0 } } }).places[0];

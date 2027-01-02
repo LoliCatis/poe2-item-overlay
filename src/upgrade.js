@@ -33,7 +33,7 @@ function recall(item) {
   const out = [];
   for (const m of (item.mods || []).filter((x) => x.rune)) {
     let found = null;
-    for (const tier of Object.keys(TIERS)) for (const { rune } of choices({ [place]: 1 }, tier)) for (const line of linesOf(rune, place)) {
+    for (const tier of Object.keys(TIERS)) for (const { rune } of choices({ [place]: 1 }, tier)) for (const line of linesOf(rune, place, item.slot)) {
       const hit = matchLine(line), n = hit && hit.ref === m.ref && hit.value ? m.value / hit.value : 0;
       if (n >= 1 && Math.abs(n - Math.round(n)) < 0.02 && n <= 4 && (!found || n < found.n)) found = { rune, n: Math.round(n) };
     }

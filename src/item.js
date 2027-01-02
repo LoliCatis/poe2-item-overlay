@@ -2,11 +2,19 @@
 // Разбирает текст, который игра кладёт в буфер обмена, на русском и английском.
 const LINES = require("./data/lines.json");
 const BASES = require("./data/bases.json");
+const { isMartial } = require("./places");
 const FLASKS = Object.entries(require("./data/flasks.json")).flatMap(([en, b]) => [[en.toLowerCase(), b.kind], [b.ru.toLowerCase(), b.kind]]);
 
 const CLASSES = {
   "Bows": "bow", "Луки": "bow",
   "Quivers": "quiver", "Колчаны": "quiver",
+  "One Hand Swords": "sword1", "Одноручные мечи": "sword1", "Two Hand Swords": "sword2", "Двуручные мечи": "sword2",
+  "One Hand Axes": "axe1", "Одноручные топоры": "axe1", "Two Hand Axes": "axe2", "Двуручные топоры": "axe2",
+  "One Hand Maces": "mace1", "Одноручные булавы": "mace1", "Two Hand Maces": "mace2", "Двуручные булавы": "mace2",
+  "Spears": "spear", "Копья": "spear", "Flails": "flail", "Кистени": "flail", "Daggers": "dagger", "Кинжалы": "dagger", "Claws": "claw", "Когти": "claw",
+  "Quarterstaves": "quarterstaff", "Боевые посохи": "quarterstaff", "Talismans": "talisman", "Талисманы": "talisman", "Crossbows": "crossbow", "Самострелы": "crossbow",
+  "Wands": "wand", "Жезлы": "wand", "Staves": "staff", "Посохи": "staff", "Sceptres": "sceptre", "Скипетры": "sceptre", "Foci": "focus", "Фокусы": "focus",
+  "Shields": "shield", "Щиты": "shield", "Tower Shields": "shield", "Ростовые щиты": "shield", "Bucklers": "shield", "Баклеры": "shield", "Crest Shields": "shield", "Гербовые щиты": "shield", "Targes": "shield", "Тарджеты": "shield", "Тарджи": "shield",
   "Rings": "ring", "Кольца": "ring",
   "Amulets": "amulet", "Амулеты": "amulet",
   "Belts": "belt", "Пояса": "belt",
@@ -32,6 +40,7 @@ const PROPS = {
   "Lightning Damage": "ele", "Урон от молнии": "ele",
   "Cold Damage": "ele", "Урон от холода": "ele",
   "Fire Damage": "ele", "Урон от огня": "ele",
+  "Chaos Damage": "chaos", "Урон хаосом": "chaos", "Урон от хаоса": "chaos",
   "Attacks per Second": "aps", "Атак в секунду": "aps",
   "Quality": "quality", "Качество": "quality",
   "Item Level": "ilvl", "Уровень предмета": "ilvl",
@@ -189,7 +198,7 @@ function parseItem(text) {
       if (prop && PROPS[prop[1]]) {
         const key = PROPS[prop[1]];
         if (key === "ilvl") { item.props.ilvl = parseInt(prop[2], 10); seenLevel = true; }
-        else if (key === "phys" || key === "ele") item.props[key] = (item.props[key] || 0) + ranges(prop[2]);
+        else if (["phys", "ele", "chaos"].includes(key)) item.props[key] = (item.props[key] || 0) + ranges(prop[2]);
         else item.props[key] = num(prop[2]);
         continue;
       }
@@ -221,7 +230,7 @@ function parseItem(text) {
     // Художественное описание уникальной вещи тоже стоит отдельно, сюда оно не попадёт.
     if (item.mods.length > before && ["rare", "magic", "unique"].includes(rarity)) item.unknown.push(...silent);
   }
-  if (slot === "bow") for (const m of item.mods) m.ref = ON_WEAPON[m.ref] || m.ref;
+  if (isMartial(slot)) for (const m of item.mods) m.ref = ON_WEAPON[m.ref] || m.ref;
   return item;
 }
 

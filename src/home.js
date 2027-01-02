@@ -38,12 +38,39 @@ function nextCard(c) {
 const grew = el("input");
 Object.assign(grew, { type: "number", min: 1, max: 100, step: 1, id: "levelNow" });
 grew.addEventListener("change", () => { if (grew.reportValidity() && grew.value) save({ levelNow: grew.valueAsNumber }); });
+// Чем персонаж держится, кроме здоровья: у каждого класса своё.
+function guardOf(n) {
+  if (n.evade >= 20) return ["defence", "evasion", "Уклонение", n.evade, "%"];
+  if (n.es > 0 && n.es >= (n.life || 0) * 0.25) return ["defence", "es", "Энергощит", n.es];
+  return n.armour > 0 ? ["defence", "armour", "Броня", n.armour] : ["defence", "evasion", "Уклонение", n.evade, "%"];
+}
+// --- Первый запуск: один шаг, одна главная кнопка ---
+const pobKey = (text) => el("span", "pobkey", text);
+const PICTURE = [["Слева вверху", "Import/Export Build"], ["Вход в игру в браузере", "Authorize with Path of Exile"], ["Появится выбор персонажа", "Start"], ["Дерево", "Passive Tree and Jewels"], ["Вещи и умения", "Items and Skills"], ["Сохрани под любым именем", "Ctrl + S"]];
+const heroLine = (h) => [CLASS_NAMES[h.className] || h.className, h.level && `${h.level} уровень`].filter(Boolean).join(", ");
+const told = (r) => { if (r?.error) $("state").textContent = r.error; };
+function drawStart(c) {
+  const s = c.start, b = c.build, box = (n, title, ...kids) => el("section", "plate start", null, n ? el("p", "stepno", `Шаг ${n} из 3`) : null, el("h2", "", title), ...kids.filter(Boolean));
+  const others = (list, pick) => el("div", "heroes", null, ...list.map((h) => { const x = button(null, () => pick(h), "hero-pick"); x.append(el("b", "", h.name), el("small", "", heroLine(h))); return x; }));
+  const folderLink = button("Персонаж сохранён в другой папке", () => window.api.folder(), "link");
+  const page = s.step === "pob" ? box(1, "Поставь Path of Building", el("p", "", s.have ? "Персонажа вижу, а считать урон пока нечем. Это бесплатная программа, окно берёт расчёт у неё." : "Это бесплатная программа, которая считает урон. Дальше окно всё найдёт само."),
+      el("div", "buttons", null, button("Скачать", () => window.api.pobApp(true), "btn main"), button("Уже стоит, показать папку", async () => told(await window.api.pobApp()))), el("p", "dim", "На странице возьми файл со словом Setup, установи и вернись сюда. Окно заметит само."))
+    : s.step === "hero" ? box(2, "Загрузи своего персонажа", el("p", "", s.bare ? `В файле «${s.bare}» нет вещей. Нажми в Path of Building и Items and Skills.` : "Нажми в Path of Building эти кнопки по порядку. Окно подхватит персонажа само."),
+      el("ol", "picture", null, ...PICTURE.map(([note, key]) => el("li", "", null, pobKey(key), el("small", "", note)))),
+      el("div", "buttons", null, s.pob ? button("Открыть Path of Building", () => window.api.openPob(), "btn main") : null, folderLink),
+      s.lone ? el("p", "dim", null, `Нашёл билд «${s.lone}», но он не из игры. `, button("Это мой, взять", () => { const f = c.builds.find((x) => x.name === s.lone); if (f) save({ pobFile: f.file }); }, "link")) : null)
+    : box(3, "Это твой персонаж?", el("div", "me", null, el("b", "", b.name), el("span", "", heroLine(b))), el("div", "buttons", null, button("Да, это я", () => save({ met: true }), "btn main")),
+      c.heroes.length > 1 ? el("div", "", null, el("p", "", "Или другой:"), others(c.heroes.filter((h) => !h.on), (h) => save({ pobFile: h.file, met: true }))) : folderLink);
+  $("page-home").replaceChildren(page);
+}
 function drawHome(c) {
+  $("page-home").classList.toggle("first", !!c.start);
+  if (c.start) return drawStart(c);
   const s = c.sheet, n = s.now, auto = c.build && !c.profile.manual, dry = n.mana?.seconds != null;
-  const big = el("div", "bigs", null, ...[["attack", "physical", "Урон", n.damage], ["attack", "accuracy", "По боссу", n.boss], ["defence", "life", "Здоровье", n.life], ["defence", "evasion", "Уклонение", n.evade, "%"]].filter((x) => x[3] != null).map(([kind, ic, name, v, unit = ""]) => el("div", kind, null, el("strong", "", number(v) + unit), el("span", "", null, icon(ic), name))));
+  const big = el("div", "bigs", null, ...[["attack", "physical", "Урон", n.damage], ["attack", "accuracy", "По боссу", n.boss], ["defence", "life", "Здоровье", n.life], guardOf(n)].filter((x) => x[3] != null).map(([kind, ic, name, v, unit = ""]) => el("div", kind, null, el("strong", "", number(v) + unit), el("span", "", null, icon(ic), name))));
   const sides = el("div", "sides", null, ...[
-    sideOf("attack", "physical", "Атака", pair("Атак в секунду", n.rate ? two(n.rate) : null), pair("Снарядов", n.arrows ?? null), pair("Скорость снарядов", n.flight != null ? signed(n.flight) + "%" : null), pair("Пронзание", n.pierce != null ? number(n.pierce) : null)),
-    sideOf("supply", "mana", "Ресурсы", pair("Мана", n.pool != null ? number(n.pool) : null, n.mana ? (dry ? `на ${n.mana.seconds} с` : "не кончается") : "", dry && n.mana.seconds < 30), pair("Возврат маны", n.manaRegen != null ? `${two(n.manaRegen, 1)} в с` : null), pair("Дух", n.spirit != null ? number(n.spirit) : null, n.spiritFree != null ? `свободно ${number(n.spiritFree)}` : ""), pair("Бег", n.run != null ? `+${n.run}%` : null))].filter(Boolean));
+    sideOf("attack", "physical", "Атака", pair(["wand", "staff", "sceptre"].includes(c.worn.find((w) => w.place === "Weapon 1")?.slot) ? "Применений в секунду" : "Атак в секунду", n.rate ? two(n.rate) : null), pair("Снарядов", n.arrows ?? null), pair("Скорость снарядов", n.flight != null ? signed(n.flight) + "%" : null), pair("Пронзание", n.pierce != null ? number(n.pierce) : null)),
+    sideOf("supply", "mana", "Ресурсы", pair("Мана", n.pool != null ? number(n.pool) : null, n.mana ? (dry ? `на ${n.mana.seconds} с` : "не кончается") : "", dry && n.mana.seconds < 30), pair("Возврат маны", n.manaRegen != null ? `${two(n.manaRegen, 1)} в с` : null), pair("Дух", n.spirit != null ? number(n.spirit) : null, n.spiritFree != null ? `свободно ${number(n.spiritFree)}` : ""), pair("Бег", n.run != null ? `${n.run < 0 ? "−" : "+"}${Math.abs(n.run)}%` : null))].filter(Boolean));
   const notes = auto && c.exact.damage ? more("Подробнее о числах", el("div", "facts", null, ...[["Сила", c.now.str], ["Ловкость", c.now.dex], ["Интеллект", c.now.int]].filter((x) => x[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", number(v))))), damageNote(c.exact)) : null;
   // Уровень в игре растёт раньше файла. Указать его можно тут же: вещи откроются, остальные числа обновит файл.
   if (document.activeElement !== grew) grew.value = c.now.level;
@@ -171,7 +198,7 @@ function wishPlate(c) {
 // Цели: первые восемь на виду, «Стеклянная пушка» рядом со своей. Свои веса видны, только когда выбрано «Свой».
 function aimBar(c) {
   const one = (a) => { const b = button(a.name, () => save({ aim: a.id }), "aim"); b.setAttribute("aria-pressed", String(a.id === c.profile.aim)); b.disabled = a.ready === false; if (a.about) b.title = a.about; return b; };
-  const bar = el("div", "aims", null, el("h2", "ask", "Цель"), ...c.aims.map(one));
+  const bar = el("div", "aims", null, el("h2", "ask", "Цель"), ...c.aims.filter((a) => a.ready || a.id === c.profile.aim).map(one));
   bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Цель");
   if (c.wishes?.length) { const box = el("select"); box.id = "wish"; box.append(new Option("не выбрано", ""), ...c.wishes.map((x) => new Option(x.name, x.id))); box.value = c.profile.wish || ""; box.addEventListener("change", () => save({ wish: box.value })); bar.append(el("label", "wish", "Хочу больше", box)); }
   const axes = c.profile.aim === "custom" && c.mixes ? mixPlate(c) : null;

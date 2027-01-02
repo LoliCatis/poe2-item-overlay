@@ -3,8 +3,10 @@
 // Ничего не считает заново: берёт ответы движка и раскладывает их в одном виде. Чего движок не посчитал, остаётся null.
 const { brief } = require("./wants");
 const { leadOf, onBoss } = require("./aims");
+const { TWO, isWeapon } = require("./places");
 const comma = (n, d = 1) => String(Math.round(Math.abs(n) * 10 ** d) / 10 ** d).replace(".", ",");
-const PLACES = [["Weapon 1", "bow"], ["Weapon 2", "quiver"], ["Body Armour", "body_armour"], ["Helmet", "helmet"], ["Gloves", "gloves"], ["Boots", "boots"], ["Belt", "belt"], ["Amulet", "amulet"], ["Ring 1", "ring"], ["Ring 2", "ring"]];
+// Вид оружия берём из надетого. В пустых руках вида нет.
+const PLACES = [["Weapon 1", "weapon"], ["Weapon 2", "offhand"], ["Body Armour", "body_armour"], ["Helmet", "helmet"], ["Gloves", "gloves"], ["Boots", "boots"], ["Belt", "belt"], ["Amulet", "amulet"], ["Ring 1", "ring"], ["Ring 2", "ring"]];
 const AXES = [["damage", "урон"], ["boss", "урон по боссу"], ["life", "живучесть"], ["hits", "сильный удар"], ["run", "бег"], ["arrows", "снаряды"], ["loot", "редкость находок"]];
 const signed = (n) => (Math.round(Math.abs(n) * 10) ? `${n > 0 ? "+" : "−"}${comma(n)}%` : "0%");
 const toneOf = (n) => (Math.round(n * 10) > 0 ? "up" : Math.round(n * 10) < 0 ? "down" : "even");
@@ -13,9 +15,9 @@ const toneOf = (n) => (Math.round(n * 10) > 0 ? "up" : Math.round(n * 10) < 0 ? 
 const COLS = {
   damage: { name: "Урон", unit: "%", move: "damage" }, boss: { name: "Босс", unit: "%", move: "boss" }, life: { name: "Живучесть", unit: "%", move: "life" }, hits: { name: "Сильный удар", unit: "%", move: "hits" }, pool: { name: "Здоровье", unit: "%", move: "pool" },
   resist: { name: "До предела", unit: "%", move: "resist" }, run: { name: "Бег", unit: "%", field: (n) => n.run }, loot: { name: "Редкость", unit: "%", field: (n) => n.loot }, arrows: { name: "Снаряды", unit: "", field: (n) => n.arrows },
-  rate: { name: "Атаки/с", unit: "", digits: 2, field: (n) => n.rate }, pierce: { name: "Пронзание", unit: "", field: (n) => n.pierce }, flight: { name: "Полёт стрел", unit: "%", field: (n) => n.flight },
+  rate: { name: "Атаки/с", unit: "", digits: 2, field: (n) => n.rate }, pierce: { name: "Пронзание", unit: "", field: (n) => n.pierce }, flight: { name: "Полёт", unit: "%", field: (n) => n.flight },
   score: { name: "Польза", unit: "", digits: 0, move: "score" }, done: { name: "По гайду", unit: "%" },
-  crit: { name: "Крит", unit: "%", field: (n) => n.crit }, drain: { name: "Мана/с", unit: "", field: (n, boss) => ((boss && n.manaBoss) || n.mana)?.net }, mana: { name: "Стрельба", unit: "с", field: (n, boss) => ((boss && n.manaBoss) || n.mana)?.seconds },
+  crit: { name: "Крит", unit: "%", field: (n) => n.crit }, drain: { name: "Мана/с", unit: "", field: (n, boss) => ((boss && n.manaBoss) || n.mana)?.net }, mana: { name: "Маны на", unit: "с", field: (n, boss) => ((boss && n.manaBoss) || n.mana)?.seconds },
 };
 // Кандидаты по порядку важности для цели: в таблицу идут первые три, где хоть одному месту есть что показать. Пустых столбцов не бывает.
 const SHOWN = { clear: ["damage", "rate", "arrows", "pierce", "flight", "run", "life"], boss: ["boss", "drain", "mana", "crit", "hits"], farm: ["run", "rate", "flight", "damage", "life"], life: ["life", "hits", "pool", "damage"], loot: ["loot", "damage", "life"], even: ["damage", "boss", "life"], guide: ["damage", "boss", "life"], glass: ["damage", "boss", "crit", "rate"] };
@@ -54,16 +56,18 @@ function levelOf(r, strong) {
 // locks: что игрок закрепил на местах. Без закреплённого вещь из истории лучшей для места не называем.
 function slotsOf({ room = [], worn = [], seen = [], aim, ready = false, blind = [], was = null, set = false, locked = () => true }) {
   const ids = colIds(aim, set, room, was);
-  const rows = PLACES.map(([place, slot]) => {
+  // Вторая рука под двуручным оружием не пустует: она занята. К луку нужен колчан.
+  const held = worn.find((x) => x.place === "Weapon 1")?.slot, off = worn.find((x) => x.place === "Weapon 2");
+  const rows = PLACES.filter(([place]) => place !== "Weapon 2" || off || held === "bow" || !TWO.includes(held)).map(([place, slot]) => {
     const w = worn.find((x) => x.place === place), r = room.find((x) => x.place === place), best = bestOf(seen.filter((s) => locked(place, s.id)), place);
-    const base = { place, slot: w?.slot || slot, worn: w ? { id: w.id ?? null, name: w.name } : null, best, state: r?.set ? "set" : "now", cells: Object.fromEntries(ids.map((id) => [id, cellOf(id, r, was, aim)])), req: r?.req || { must: [], want: [], keep: [] }, goal: aim.name };
-    if (!r) return { ...base, score: null, gain: null, level: w ? "low" : "high", strong: false, main: { text: w ? (ready ? "не посчитано" : "считаю…") : "пусто", tone: w ? "even" : "up" }, seek: [], why: [w ? (ready ? "Движок не понял надетую вещь, сравнить не с чем" : "") : "Место свободно, подойдёт любая вещь"].filter(Boolean), shop: null, waiting: !!w && !ready };
+    const base = { place, slot: w?.slot || (place === "Weapon 2" && held === "bow" ? "quiver" : slot), worn: w ? { id: w.id ?? null, name: w.name } : null, best, state: r?.set ? "set" : "now", cells: Object.fromEntries(ids.map((id) => [id, cellOf(id, r, was, aim)])), req: r?.req || { must: [], want: [], keep: [] }, goal: aim.name };
+    if (!r) return { ...base, score: null, gain: null, level: w ? "low" : "high", strong: false, main: { text: w ? (ready ? "не посчитано" : "считаю…") : "Надень сюда любую вещь, даже простую", tone: w ? "even" : "up" }, seek: [], why: [w ? (ready ? "Движок не понял надетую вещь, сравнить не с чем" : "") : "Место свободно, подойдёт любая вещь"].filter(Boolean), shop: null, waiting: !!w && !ready };
     const gain = Object.fromEntries(AXES.map(([k]) => [k, Number.isFinite(r[k]) ? r[k] : null])), strong = isStrong(r);
     const lead = AXES.filter(([k]) => aim.w[k] > 0 && Number.isFinite(r[k])).sort((a, b) => Math.abs(r[b[0]]) * aim.w[b[0]] - Math.abs(r[a[0]]) * aim.w[a[0]])[0] || AXES[0];
     const main = r.set ? { text: `${Math.round(r.set.done * 100)}% ${r.set.guide ? "гайда" : "целей набора"}`, tone: r.set.done < 0.9 ? "up" : "even" } : strong ? { text: "надетое крепкое", tone: "even" } : { text: `${lead[1]} ${signed(r[lead[0]] || 0)}`, tone: toneOf(r.gain) };
     const lost = AXES.filter(([k]) => r[k] <= -1).map(([k, n]) => `${n} ${signed(r[k])}`);
     return { ...base, score: r.score, gain, main, strong, level: levelOf(r, strong), seek: [...new Set((r.refs || []).map(brief).filter(Boolean))].slice(0, 3), shop: r.shop || null, waiting: false,
-      why: [r.want?.length && `Ищи: ${r.want.join("; ")}`, r.set && `Надетое закрывает ${Math.round(r.set.done * 100)}% того, что набору нужно от этого места. Проценты это прогноз по примеру, а не проверенная вещь: он верен, только если стихии старой вещи доберёт остальной набор`, strong && "Наш пример средней находки слабее надетого. Вещь лучше на рынке может быть, поиск её покажет", !strong && lost.length && `Взамен: ${lost.join(", ")}`, ...(r.about || []), blind.length && ["bow", "quiver"].includes(slot) && `В урон не входит: ${blind.join(", ")}`].filter(Boolean) };
+      why: [r.want?.length && `Ищи: ${r.want.join("; ")}`, r.set && `Надетое закрывает ${Math.round(r.set.done * 100)}% того, что набору нужно от этого места. Проценты это прогноз по примеру, а не проверенная вещь: он верен, только если стихии старой вещи доберёт остальной набор`, strong && "Наш пример средней находки слабее надетого. Вещь лучше на рынке может быть, поиск её покажет", !strong && lost.length && `Взамен: ${lost.join(", ")}`, ...(r.about || []), blind.length && isWeapon(base.slot) && `В урон не входит: ${blind.join(", ")}`].filter(Boolean) };
   });
   // Пустое место первым: туда подойдёт любая вещь. Непосчитанные в конце.
   const rank = (x) => (!x.worn ? 1e9 : x.score ?? -1e9);

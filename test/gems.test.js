@@ -36,7 +36,7 @@ test("польза старой поддержки не видна или быв
 });
 test("цена замены видна: скорость, снаряды, состояния, мана и условие", () => {
   const g = of(group([held(2, "Rapid Attacks II", 1.12)], [swap(2, "Elemental Focus", 1.3, { Speed: 1.8, ProjectileCount: 1, ShockChance: undefined, ManaPerSecondCost: 90, text: "Every third shot deals more damage." })]));
-  assert.deepEqual(g.options[0].costs, ["скорость атаки −10%", "снарядов 1 вместо 2", "умение больше не накладывает шок", "мана на стрельбу +50%"]);
+  assert.deepEqual(g.options[0].costs, ["скорость атаки −10%", "снарядов 1 вместо 2", "умение больше не накладывает шок", "мана на умение +50%"]);
   assert.ok(g.options[0].when && g.verdict.tone === "doubt");
 });
 test("не хочу терять, нехватка характеристик и малая прибавка: замены нет", () => {

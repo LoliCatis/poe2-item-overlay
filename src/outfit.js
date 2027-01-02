@@ -2,12 +2,11 @@
 // Новый набор: вещи, которые игрок собирает вместо нынешних, даже если уровня для них ещё нет.
 // Хранится по местам: { "Helmet": 12 }, где 12 это номер просмотренной вещи. Пустое место остаётся за надетым.
 const { PLACES, PAIR } = require("./wear");
-const { GUIDES } = require("./build");
 const { weighBoth, gain } = require("./exact");
 const { comfort, bar, thirst } = require("./advice");
 const { arrange, unaided } = require("./order");
 // К чему ведём набор, уже после кампании. Цели общие с поиском на рынке и лежат в гайде.
-const { res, chaos } = GUIDES.farmer?.set || { res: 75, chaos: 30 }, GOALS = { fire: res, cold: res, lightning: res, chaos };
+const res = 75, chaos = 30, GOALS = { fire: res, cold: res, lightning: res, chaos };
 const ELEMENTS = ["fire", "cold", "lightning", "chaos"], NAMES = { fire: "огонь", cold: "холод", lightning: "молния", chaos: "хаос" };
 const fits = (item) => (["jewel", "life_flask", "mana_flask", "charm"].includes(item?.slot) ? [] : PLACES[item?.slot] || []);
 
@@ -57,7 +56,7 @@ function lacks(e) {
   const n = (e.later || e).now, full = n.full || n, { was, now } = e, dry = thirst(e), spirit = Math.round((was.spirit || 0) - (now.spirit || 0));
   return [...ELEMENTS.map((k) => [k, Math.round(k === "chaos" ? n.chaos : full[k])]).filter(([k, v]) => v < GOALS[k]).map(([k, v]) => ({ key: k, name: NAMES[k], have: v, need: GOALS[k] })), ...e.broken.map((t) => ({ key: "attr", name: t })),
     ...(spirit > 0 && !e.broken.some((t) => /духа/.test(t)) ? [{ key: "spirit", name: `духа на ${spirit} меньше` }] : []),
-    ...(dry != null ? [{ key: "mana", name: `маны только на ${dry} с стрельбы` }] : [])];
+    ...(dry != null ? [{ key: "mana", name: `маны только на ${dry} с боя` }] : [])];
 }
 const signed = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
 // Ответ про вещь под курсором: подходит ли она набору. Закрытая дыра в сопротивлениях ценнее пары процентов живучести.

@@ -41,7 +41,7 @@ const number = (n) => Math.round(n).toLocaleString("ru").replace(/\s/g, "\u00a0"
 const exactly = (n, d = 1) => String(Math.round(n * 10 ** d) / 10 ** d).replace(".", ",").replace("-", "−");
 const percent = (n) => { const v = Math.round(n || 0); return v ? `${v > 0 ? "+" : "−"}${Math.abs(v)}%` : "так же"; };
 const trend = (n) => (Math.round(n || 0) > 0 ? "up" : Math.round(n || 0) < 0 ? "down" : "even");
-const signed = (n, d = 0) => `${n > 0 ? "+" : "−"}${d ? exactly(Math.abs(n), d) : number(Math.abs(n))}`;
+const signed = (n, d = 0) => `${n > 0 || !Math.round(Math.abs(n) * 10 ** d) ? "+" : "−"}${d ? exactly(Math.abs(n), d) : number(Math.abs(n))}`;
 
 // --- Вывод ---
 // Он всегда один. Есть совет по вещи, значит крупно он, а качество статов поясняет его мелко.
@@ -68,7 +68,7 @@ function hero(e, small, name = "Урон") {
   const cell = (name, n, a, b) => el("div", trend(n), null, el("span", "", name), el("strong", Math.round(n || 0) ? "" : "none", percent(n)),
     a != null && b != null && !small ? el("small", "", `${number(a)} → ${number(b)}`) : null);
   const damage = cell(name, e.damage, e.was?.damage, e.now?.damage);
-  if (splits(e)) damage.append(el("small", "", `обычный выстрел ${percent(e.hit)}`));
+  if (splits(e)) damage.append(el("small", "", `без временных эффектов ${percent(e.hit)}`));
   return el("div", `hero${small ? " small" : ""}`, null, damage, cell("Живучесть", e.life, e.was?.endure, e.now?.endure));
 }
 // Что изменится, строками: название, было, станет, разница. Урон и живучесть уже показаны крупно.
@@ -85,7 +85,7 @@ function changes(v) {
     whole("life", "Здоровье", was.life, now.life);
     whole("mana", "Мана", was.pool, now.pool);
     whole("spirit", "Дух", was.spirit, now.spirit);
-    if (was.mana && now.mana && Math.abs(now.mana.net - was.mana.net) >= 0.5) add("mana", "Мана при стрельбе", exactly(was.mana.net), exactly(now.mana.net), `${signed(now.mana.net - was.mana.net, 1)}/с`, now.mana.net - was.mana.net);
+    if (was.mana && now.mana && Math.abs(now.mana.net - was.mana.net) >= 0.5) add("mana", "Мана в бою", exactly(was.mana.net), exactly(now.mana.net), `${signed(now.mana.net - was.mana.net, 1)}/с`, now.mana.net - was.mana.net);
     if (was.evade != null && now.evade != null && Math.round(was.evade) !== Math.round(now.evade)) add("evasion", "Шанс уклониться", `${Math.round(was.evade)}%`, `${Math.round(now.evade)}%`, signed(now.evade - was.evade), now.evade - was.evade);
   }
   for (const x of v.resists || []) add(x.key, RESIST[x.key], `${x.from}%`, `${x.to}%`, signed(x.to - x.from), x.to - x.from);
@@ -145,9 +145,13 @@ const BORROWED = "Важностей статов у этого гайда по�
 const puts = (r) => !!r.advice?.go;
 
 // --- Вещи с сайта торговли: общее для окна и карточки поверх сайта ---
-const PLACES = { bow: "Лук", quiver: "Колчан", body_armour: "Нагрудник", helmet: "Шлем", gloves: "Перчатки", boots: "Сапоги", amulet: "Амулет", ring: "Кольцо", belt: "Пояс", jewel: "Самоцветы", life_flask: "Флакон жизни", mana_flask: "Флакон маны", charm: "Оберег" };
+const HANDS = ["sword1", "axe1", "mace1", "spear", "flail", "dagger", "claw", "sword2", "axe2", "mace2", "quarterstaff", "crossbow", "talisman", "bow", "staff", "wand", "sceptre", "quiver", "shield", "focus"], OFFHAND = ["quiver", "shield", "focus"], TWOHAND = ["sword2", "axe2", "mace2", "quarterstaff", "crossbow", "talisman", "staff"];
+const PLACES = { bow: "Лук", crossbow: "Самострел", sword1: "Одноручный меч", sword2: "Двуручный меч", axe1: "Одноручный топор", axe2: "Двуручный топор", mace1: "Одноручная булава", mace2: "Двуручная булава", spear: "Копьё", flail: "Кистень", dagger: "Кинжал", claw: "Коготь", quarterstaff: "Боевой посох", talisman: "Талисман", wand: "Жезл", staff: "Посох", sceptre: "Скипетр",
+  quiver: "Колчан", shield: "Щит", focus: "Фокус", body_armour: "Нагрудник", helmet: "Шлем", gloves: "Перчатки", boots: "Сапоги", amulet: "Амулет", ring: "Кольцо", belt: "Пояс", jewel: "Самоцветы", life_flask: "Флакон жизни", mana_flask: "Флакон маны", charm: "Оберег" };
 const say = (e) => [`урон ${percent(e.damage)}`, `живучесть ${percent(e.life)}`].join(", ");
-const placeName = (slot, place) => (slot === "ring" ? `Кольцо ${place === "Ring 2" ? "справа" : "слева"}` : PLACES[slot]);
+const placeName = (slot, place) => (slot === "ring" ? `Кольцо ${place === "Ring 2" ? "справа" : "слева"}` : PLACES[slot] || (place === "Weapon 2" ? "Вторая рука" : place === "Weapon 1" ? "Оружие" : "Вещь"));
+// Классы и восхождения, как их пишет русская игра.
+const CLASS_NAMES = {"Marauder": "Дикарь", "Witch": "Ведьма", "Ranger": "Охотница", "Duelist": "Дуэлянт", "Shadow": "Тень", "Templar": "Жрец", "Warrior": "Воин", "Sorceress": "Чародейка", "Huntress": "Копейщица", "Mercenary": "Наёмник", "Monk": "Монах", "Druid": "Друид", "Oracle": "Оракул", "Shaman": "Шаман", "Master at Arms": "Мастер оружия", "Knight": "Рыцарь", "Amazon": "Амазонка", "Spirit Walker": "Ходящая среди духов", "Ritualist": "Ритуалист", "Tactician": "Тактик", "Witchhunter": "Охотник на ведьм", "Gemling Legionnaire": "Легионер каменитов", "Martial Artist": "Мастер боевых искусств", "Invoker": "Заклинатель стихий", "Acolyte of Chayula": "Служитель Чаюлы", "Deadeye": "Снайпер", "Pathfinder": "Следопыт", "Assassin": "Убийца", "Infiltrator": "Лазутчик", "Stormweaver": "Ткач бурь", "Chronomancer": "Хрономант", "Disciple of Varashta": "Ученица Варашты", "Titan": "Титан", "Warbringer": "Вестник войны", "Smith of Kitava": "Кузнец Китавы", "Infernalist": "Инферналист", "Blood Mage": "Маг крови", "Lich": "Лич", "Abyssal Lich": "Лич Бездны"};
 const MANY = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? few : many}`;
 const MONEY_NAMES = { exalted: ["экзальт", "экзальта", "экзальтов"], divine: ["дивайн", "дивайна", "дивайнов"], chaos: ["сфера хаоса", "сферы хаоса", "сфер хаоса"] };
 const short = (n) => String(Math.round(n * (n < 10 ? 10 : 1)) / (n < 10 ? 10 : 1)).replace(".", ",");
@@ -165,7 +169,7 @@ function dropsOf(x) {
 // Какую вещь со страницы брать. Выбирает main.js (src/pick.js), здесь только слова. Пока не посчитаны все, победителя не называем.
 function pageAnswer(r, exact) {
   const n = MANY(r.all, "вещи", "вещей", "вещей"), { best, beyond } = r, said = (title, tone, text = "", more = []) => ({ title, tone, text, more });
-  if (!r.done && !r.waiting && !exact.on && !exact.busy) return said("Сравнить пока не могу", "unknown", "Нужен Path of Building рядом с программой и импортированный персонаж.");
+  if (!r.done && !r.waiting && !exact.on && !exact.busy) return said("Сравнить пока не могу", "unknown", "Сначала загрузи персонажа: открой окно, на Главной показано, как.");
   if (r.waiting || (!r.done && r.fits && exact.busy)) return { ...said("Примеряю вещи на тебя", "unknown", `Осталось ${r.waiting || r.fits} из ${r.all}.`), waiting: true };
   const rest = [r.fits > r.done && `Не смог примерить: ${r.fits - r.done}.`, r.dear && `Дороже твоего предела: ${r.dear}.`, r.unpriced && `Без понятной цены: ${r.unpriced}.`].filter(Boolean);
   if (r.none) return said("Пока ничего не бери", "trash", `${r.none}.`, rest);

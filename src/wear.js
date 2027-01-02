@@ -1,6 +1,7 @@
 "use strict";
 // Надетые вещи, которые игрок отметил сам, без Path of Building.
 const { judge, givesOf, sameItem } = require("./judge");
+const { placesFor, settle, isWeapon } = require("./places");
 const PLACES = { ...require("./exact").PLACES, ...require("./flasks").PLACES };
 
 const PAIR = { "Ring 1": "Ring 2", "Ring 2": "Ring 1" };
@@ -30,12 +31,12 @@ function active(marks, build) {
 function mergeWorn(build, marks) {
   const mine = active(marks, build);
   const taken = new Set(mine.map(([place]) => place));
-  return [...build.filter((w) => !taken.has(w.place)), ...mine.map(([place, m]) => ({ ...m.item, place }))];
+  return settle([...build.filter((w) => !taken.has(w.place)), ...mine.map(([place, m]) => ({ ...m.item, place }))], build);
 }
 
 // Куда надеть: свободное место, а если заняты оба кольца, то вместо того, которое советовала карточка.
 function placeFor(item, worn, profile) {
-  const places = PLACES[item.slot] || [];
+  const places = isWeapon(item.slot) ? placesFor(item.slot, worn) : PLACES[item.slot] || [];
   return places.find((p) => !at(worn, p)) || (places.length && judge(item, profile, worn).compare?.place) || null;
 }
 

@@ -7,12 +7,18 @@ const { hitsGain, endured } = require("./aims");
 const THINGS = require("./data/loot.json").things;
 
 // Где бывают гнёзда под руны. Порядок важен: одинаковые руны кладём вместе, начиная с нагрудника.
-const SOCKETED = { body_armour: "Body Armour", helmet: "Helmet", gloves: "Gloves", boots: "Boots", bow: "Weapon 1" };
-const ORDER = Object.values(SOCKETED), BOW = SOCKETED.bow;
+const { MAIN, isMartial, augments } = require("./places");
+const SOCKETED = { body_armour: "Body Armour", helmet: "Helmet", gloves: "Gloves", boots: "Boots", shield: "Weapon 2", focus: "Weapon 2", ...Object.fromEntries(MAIN.map((s) => [s, "Weapon 1"])) };
+const ORDER = ["Body Armour", "Helmet", "Gloves", "Boots", "Weapon 2", "Weapon 1"], AT = { "Body Armour": "body_armour", Helmet: "helmet", Gloves: "gloves", Boots: "boots" };
+// Что у персонажа в руках: от вида оружия зависит, какие руны на него действуют. Пока не сказали, считаем, что лук.
+let hands = {};
+const setHands = (worn) => { hands = Object.fromEntries(worn.filter((w) => /^Weapon/.test(w.place || "")).map((w) => [w.place, w.slot])); };
+const slotAt = (place) => AT[place] || hands[place] || (place === "Weapon 1" ? "bow" : "shield");
+const isArm = (place) => MAIN.includes(slotAt(place)); // оружие, а не доспех: у него свои руны
 const TIERS = { usual: { name: "Обычные", en: "" }, greater: { name: "Большие", en: "Greater " }, perfect: { name: "Безупречные", en: "Perfect " }, lesser: { name: "Малые", en: "Lesser " } };
 // Обычные руны. Ядра душ, идолы и особые руны пробуем отдельно, см. specials.
 const ARMOUR = ["Glacial", "Desert", "Storm", "Iron", "Body", "Robust", "Adept", "Resolve", "Mind", "Vision", "Rebirth"];
-const WEAPON = ["Iron", "Glacial", "Desert", "Storm", "Tempered", "Robust", "Adept", "Resolve", "Vision"];
+const WEAPON = ["Iron", "Glacial", "Desert", "Storm", "Tempered", "Robust", "Adept", "Resolve", "Vision"], MAGIC = ["Mind", "Rebirth", "Body"]; // MAGIC: эти что-то дают только жезлу, посоху и скипетру
 const LOCAL = new Set(["Iron"]); // усиливает только свою вещь, остальным всё равно, в каком они доспехе
 const ruName = (en) => THINGS[en]?.[0] || en;
 
@@ -23,10 +29,10 @@ for (const [, , , by] of Object.values(THINGS).filter((t) => t[1] === "rune" && 
   if (!hit) continue;
   const put = (m) => m.set(hit.ref, (m.get(hit.ref) || new Set()).add(hit.value));
   if (!/^(Armour|Helmet|Body Armour|Gloves|Boots)$/.test(where)) put(VALUES.weapon);
-  if (!/Weapon|Wand|Bow|Spear/.test(where)) put(VALUES.armour);
+  if (!/Weapon|Wand|Staff|Sceptre|Bow|Spear/.test(where)) put(VALUES.armour);
 }
 function countIn(mod, slot) {
-  const ones = [...(VALUES[slot === "bow" ? "weapon" : "armour"].get(mod.ref) || [])];
+  const ones = [...(VALUES[MAIN.includes(slot) ? "weapon" : "armour"].get(mod.ref) || [])];
   let sums = new Set([0]);
   for (let n = 1; n <= 4 && ones.length; n++) {
     sums = new Set([...sums].flatMap((s) => ones.map((v) => s + v)));
@@ -78,7 +84,7 @@ function assign(picks, holes) {
   for (const p of picks.filter((x) => x.at)) { if (!(left[p.at] > 0)) return null; put(p.at, p.rune); }
   for (const p of picks.filter((x) => !x.at).sort((a, b) => a.rune.localeCompare(b.rune))) {
     // Одинаковые вместе: сначала вещь, где гнёзд осталось больше.
-    const place = ORDER.filter((x) => x !== BOW && left[x] > 0).sort((a, b) => left[b] - left[a])[0];
+    const place = ORDER.filter((x) => !isArm(x) && left[x] > 0).sort((a, b) => left[b] - left[a])[0];
     if (!place) return null;
     put(place, p.rune);
   }
@@ -87,15 +93,13 @@ function assign(picks, holes) {
 // Ядра душ, идолы и особые руны. Те, что нельзя потом заменить, не советуем: одна ошибка останется в вещи навсегда.
 const COMMON = /^(Lesser |Greater |Perfect )?(Glacial|Desert|Storm|Iron|Body|Robust|Adept|Resolve|Mind|Vision|Rebirth|Inspiration|Stone|Ward|Charging|Tempered) Rune$/;
 const FOREVER = /нельзя ни извлечь, ни заменить/;
-const KINDS = { Armour: null, Helmet: "Helmet", "Body Armour": "Body Armour", Gloves: "Gloves", Boots: "Boots", "Martial Weapon": BOW, Bow: BOW };
 function specials(holes) {
   const open = Object.keys(holes).filter((p) => holes[p] > 0), out = new Map();
   for (const [rune, [, type, text, by]] of Object.entries(THINGS)) {
     if (type !== "rune" || !by || COMMON.test(rune) || FOREVER.test(text)) continue;
     for (const kind of Object.keys(by)) {
-      if (!(kind in KINDS)) continue;
-      const pick = kind === "Armour" ? (open.some((p) => p !== BOW) ? { rune } : null) : open.includes(KINDS[kind]) ? { rune, at: KINDS[kind] } : null;
-      if (pick) out.set(keyOf([pick]), pick);
+      const picks = kind === "Armour" ? (open.some((p) => !isArm(p)) ? [{ rune }] : []) : open.filter((p) => augments(slotAt(p)).includes(kind)).map((at) => ({ rune, at }));
+      for (const pick of picks) out.set(keyOf([pick]), pick);
     }
   }
   return [...out.values()];
@@ -104,15 +108,15 @@ function specials(holes) {
 function rareIn(worn) {
   const out = new Set();
   for (const w of worn) {
-    const place = SOCKETED[w.slot], mods = !place || w.runes?.length ? [] : (w.mods || []).filter((m) => m.rune); // из файла Path of Building имена известны самому движку
+    const place = SOCKETED[w.slot] && (w.place || SOCKETED[w.slot]), mods = !place || w.runes?.length ? [] : (w.mods || []).filter((m) => m.rune); // из файла Path of Building имена известны самому движку
     if (!mods.length) continue;
     for (const { rune } of specials({ [place]: 1 })) if (linesOf(rune, place).some((l) => { const hit = matchLine(l); return hit && mods.some((m) => m.ref === hit.ref && Math.abs(m.value - hit.value) < 0.01); })) out.add(rune);
   }
   return [...out].sort();
 }
 function choices(holes, tier) {
-  const name = (f) => `${TIERS[tier].en}${f} Rune`, ok = (n) => !!THINGS[n], places = Object.keys(holes).filter((p) => holes[p] > 0), armour = places.filter((p) => p !== BOW);
-  return [...(armour.length ? ARMOUR : []).flatMap((f) => (LOCAL.has(f) ? armour.map((at) => ({ rune: name(f), at })) : [{ rune: name(f) }])), ...(places.includes(BOW) ? WEAPON.map((f) => ({ rune: name(f), at: BOW })) : [])].filter((p) => ok(p.rune));
+  const name = (f) => `${TIERS[tier].en}${f} Rune`, ok = (n) => !!THINGS[n], places = Object.keys(holes).filter((p) => holes[p] > 0), armour = places.filter((p) => !isArm(p)), arms = places.filter(isArm);
+  return [...(armour.length ? ARMOUR : []).flatMap((f) => (LOCAL.has(f) ? armour.map((at) => ({ rune: name(f), at })) : [{ rune: name(f) }])), ...arms.flatMap((at) => [...WEAPON, ...(isMartial(slotAt(at)) ? [] : MAGIC)].map((f) => ({ rune: name(f), at })))].filter((p) => ok(p.rune));
 }
 
 // --- Чем меряем набор ---
@@ -224,8 +228,7 @@ function* fill({ holes, tier, focus, goals = {}, items = [], pick = "", modes = 
 const shown = (runes) => ORDER.filter((p) => runes[p]?.length).map((place) => ({ place, runes: [...new Set(runes[place])].map((en) => ({ name: ruName(en), n: runes[place].filter((x) => x === en).length, en })) }));
 const flat = (runes) => { const all = Object.values(runes).flat(); return [...new Set(all)].map((en) => ({ name: ruName(en), n: all.filter((x) => x === en).length })); };
 // Строки особой руны игрок должен увидеть сам: расчёт понимает в них не всё.
-const KIND_AT = (at) => Object.keys(KINDS).filter((k) => KINDS[k] === at);
-const linesOf = (rune, place) => { const by = THINGS[rune]?.[3] || {}; return KIND_AT(place).concat(place === BOW ? [] : ["Armour"]).flatMap((k) => by[k] || []); };
+const linesOf = (rune, place, slot = slotAt(place)) => { const by = THINGS[rune]?.[3] || {}; return [...augments(slot), "All"].flatMap((k) => by[k] || []); };
 const rareNotes = (runes) => Object.entries(runes).flatMap(([place, list]) => [...new Set(list)].filter((r) => !COMMON.test(r)).map((r) => ({ name: ruName(r), lines: linesOf(r, place), mana: linesOf(r, place).some((l) => /из маны/.test(l)) })));
 
 // --- Польза каждого гнезда ---
@@ -324,4 +327,4 @@ function* mount({ holes, place, tier, focus, goals = {}, pick = "" }, compare) {
 const names = (list) => list.map((r) => (r.n > 1 ? `${r.n} × ${r.name}` : r.name)).join(", ");
 const kindOf = (f, { focus, min }) => weighBoth(f.e, focus, min).kind;
 
-module.exports = { choices, mix, worthOf, MODES, COMMON, linesOf, SOCKETED, TIERS, facts, specials, rareIn, lateOf, hitsGain, empty, ruleOf, forRunes, coresFor, countIn, reserve, assign, fill, plan, fit, mount, names, kindOf, ruName };
+module.exports = { setHands, choices, mix, worthOf, MODES, COMMON, linesOf, SOCKETED, TIERS, facts, specials, rareIn, lateOf, hitsGain, empty, ruleOf, forRunes, coresFor, countIn, reserve, assign, fill, plan, fit, mount, names, kindOf, ruName };

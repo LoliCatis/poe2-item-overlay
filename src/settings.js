@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const FIELDS = { level: "Уровень", str: "Сила", dex: "Ловкость", int: "Интеллект", fire: "Огонь, %", cold: "Холод, %", lightning: "Молния, %", chaos: "Хаос, %" };
 // Ячейка -> [что лежит, место в файле PoB]
 const CELLS = {
-  bow: ["bow"], helmet: ["helmet"], amulet: ["amulet"], quiver: ["quiver"],
+  main: ["weapon", "Weapon 1"], helmet: ["helmet"], amulet: ["amulet"], off: ["weapon", "Weapon 2"],
   r1: ["ring", "Ring 1"], body: ["body_armour"], r2: ["ring", "Ring 2"], r3: ["ring", "Ring 3"],
   gloves: ["gloves"], belt: ["belt"], boots: ["boots"], jewel: ["jewel"],
   f1: ["life_flask", "Flask 1"], c1: ["charm", "Charm 1"], c2: ["charm", "Charm 2"], c3: ["charm", "Charm 3"], f2: ["mana_flask", "Flask 2"],
@@ -15,7 +15,6 @@ const SECTIONS = [["Главная", [["home", "Главная"]]], ["Экипи
 const PAGES = [...SECTIONS.flatMap(([, list]) => list.map(([id]) => id)), "sync"];
 const sectionOf = (id) => SECTIONS.find(([, list]) => list.some(([x]) => x === id));
 const lately = {}; // в каждом разделе помним последнюю страницу
-const ASCENDANCY = { Deadeye: "Снайпер" };
 const FIRST = 3; // столько мест помечаем цифрами на снаряжении
 let last = null, tab = "home", picked = null, pickedId = null, whyOpen = false, hopes = {};
 const filter = { slot: "", kind: "", have: "" };
@@ -34,27 +33,33 @@ function button(text, onClick, cls = "btn") {
   b.addEventListener("click", onClick);
   return b;
 }
-const wornIn = (c, cell) => c.worn.find((w) => w.slot === CELLS[cell][0] && (!CELLS[cell][1] || w.place === CELLS[cell][1]));
-const cellOf = (c, slot) => Object.keys(CELLS).find((k) => CELLS[k][0] === slot && wornIn(c, k)) || Object.keys(CELLS).find((k) => CELLS[k][0] === slot);
+// Руки узнаём по месту: вид оружия у каждого персонажа свой.
+const isHand = (cell) => CELLS[cell][0] === "weapon";
+const wornIn = (c, cell) => c.worn.find((w) => (isHand(cell) || w.slot === CELLS[cell][0]) && (!CELLS[cell][1] || w.place === CELLS[cell][1]));
+const fitsCell = (cell, x) => (isHand(cell) ? HANDS.includes(x.slot) && (x.at?.length ? x.at : [OFFHAND.includes(x.slot) ? "Weapon 2" : "Weapon 1"]).includes(CELLS[cell][1]) : x.slot === CELLS[cell][0]);
+const seenIn = (c, cell) => c.seen.filter((s) => fitsCell(cell, s));
+const cellOf = (c, slot, id) => { const x = (id != null && c.seen.find((s) => s.id === id)) || { slot }, all = Object.keys(CELLS).filter((k) => fitsCell(k, x)); return all.find((k) => wornIn(c, k)) || all[0]; };
+const cellName = (c, cell) => (isHand(cell) ? PLACES[wornIn(c, cell)?.slot] || (cell === "main" ? "Оружие" : "Вторая рука") : PLACES[CELLS[cell][0]]);
 const cellAt = (c, place) => Object.keys(CELLS).find((k) => wornIn(c, k)?.place === place);
 function go(to) { tab = to; const s = sectionOf(to); if (s) lately[s[0]] = to; $("state").textContent = ""; draw(last); steady.reset(); }
 // В слоте сразу открываем то, что стоит надеть, а если такого нет, надетое.
 function choose(cell, id) {
   picked = cell;
-  window.api.look(CELLS[cell]?.[0] || "");
-  pickedId = id ?? last?.seen.find((s) => s.slot === CELLS[cell][0] && puts(s))?.id ?? null;
+  const w = last && CELLS[cell] && wornIn(last, cell);
+  window.api.look(!CELLS[cell] ? "" : isHand(cell) ? w?.slot || last?.seen.find((s) => fitsCell(cell, s))?.slot || "" : CELLS[cell][0]);
+  pickedId = id ?? (last && seenIn(last, cell).find(puts)?.id) ?? null;
 }
-const open = (slot, id) => { choose(cellOf(last, slot), id); go("hero"); };
+const open = (slot, id) => { choose(cellOf(last, slot, id), id); go("hero"); };
 
 // --- Персонаж ---
 function drawDoll(c) {
   const focused = document.activeElement?.dataset?.place;
   const order = (c.room || []).filter((r) => r.gain >= 2).slice(0, FIRST).map((r) => cellAt(c, r.place));
   const cells = Object.entries(CELLS).map(([cell, [slot, place]]) => {
-    const w = c.worn.find((x) => x.slot === slot && (!place || x.place === place));
+    const w = wornIn(c, cell), name = cellName(c, cell), full = cell === "off" && !w && TWOHAND.includes(wornIn(c, "main")?.slot);
     if (cell === "r3" && !w) { const cat = el("img", "crest"); cat.src = "cat.svg"; cat.alt = ""; cat.width = 72; return cat; }
-    const mine = c.seen.filter((s) => s.slot === slot), up = mine.some(puts), live = w || mine.length, n = order.indexOf(cell) + 1;
-    const b = el(live ? "button" : "div", `cell ${w ? `has ${w.grade}` : live ? "has unknown" : ""}`, null, icon(w?.icon || FLASKS[slot] || slot), w?.short ? el("span", "", w.short) : w && slot !== "jewel" ? pips(w.grade) : el("span", "", PLACES[slot]));
+    const mine = seenIn(c, cell), up = !full && mine.some(puts), live = w || (mine.length && !full), n = order.indexOf(cell) + 1;
+    const b = el(live ? "button" : "div", `cell ${w ? `has ${w.grade}` : live ? "has unknown" : ""}`, null, icon(w?.icon || FLASKS[slot] || (isHand(cell) ? w?.slot || (cell === "main" ? "weapon" : "shield") : slot)), full ? el("span", "", "занята двуручным") : w?.short ? el("span", "", w.short) : w && slot !== "jewel" ? pips(w.grade) : el("span", "", name));
     if (slot === "jewel" && w) b.append(el("span", "", `вставлено: ${c.worn.filter((x) => x.slot === slot).length}`));
     if (up) b.append(el("span", "better", slot === "jewel" ? "есть что вставить" : "есть лучше"));
     if (n) b.append(el("span", "first", n));
@@ -62,8 +67,8 @@ function drawDoll(c) {
     b.dataset.place = cell;
     if (live) {
       b.type = "button";
-      b.title = w ? `${PLACES[slot]}: ${w.name}` : PLACES[slot];
-      b.setAttribute("aria-label", `${PLACES[slot]}${w ? ` ${w.name}: ${w.advice.label}` : ""}${up ? ", есть лучше" : ""}${n ? `, менять ${n}-м` : ""}`);
+      b.title = w ? `${name}: ${w.name}` : name;
+      b.setAttribute("aria-label", `${name}${w ? ` ${w.name}: ${w.advice.label}` : ""}${up ? ", есть лучше" : ""}${n ? `, менять ${n}-м` : ""}`);
       b.setAttribute("aria-pressed", String(cell === picked));
       b.addEventListener("click", () => { choose(cell); draw(last); });
     }
@@ -81,10 +86,10 @@ function damageNote({ damage, detail, skillName }) {
   const line = (title, n, text) => el("div", "", null, el("span", "", title), el("b", "", number(n)), el("small", "", text));
   const apart = d.sheet && d.effects?.length && damage > d.sheet * 1.2;
   return el("div", "damage", null,
-    apart ? el("p", "", `Оба числа верные. Окно игры показывает один обычный выстрел, ${number(d.sheet)}. ${number(damage)} выходит, когда одновременно действуют временные эффекты из списка ниже, в окне игры их нет.`) : null,
-    d.sheet ? line("Обычный выстрел, урон в секунду", d.sheet, `${name}. Это число сверяй с окном умения в игре`) : null,
-    line(d.effects?.length ? "Со всеми эффектами, урон в секунду" : "Урон в секунду", damage, `${d.effects?.length ? `Потолок, когда сработало всё: ${d.effects.map((e) => `«${e.name}» ${percent(e.more)}`).join(", ")}. ` : `${name}. `}Обычный враг в 4 метрах`),
-    beam ? line(`${PART[beam.name]}, урон за выстрел`, beam.hit, `Бьёт ${beam.chain ? `ещё до ${beam.chain} целей` : "другие цели"}, в урон выше не входит`) : null);
+    apart ? el("p", "", `Оба числа верные. Окно игры показывает урон без них, ${number(d.sheet)}. ${number(damage)} выходит, когда одновременно действуют временные эффекты из списка ниже, в окне игры их нет.`) : null,
+    d.sheet ? line("Без временных эффектов, урон в секунду", d.sheet, `${name}. Это число сверяй с окном умения в игре`) : null,
+    line(d.effects?.length ? "Со всеми эффектами, урон в секунду" : "Урон в секунду", damage, `${d.effects?.length ? `Потолок, когда сработало всё: ${d.effects.map((e) => `«${e.name}» ${percent(e.more)}`).join(", ")}. ` : `${name}. `}Обычный враг`),
+    beam ? line(`${PART[beam.name]}, урон за раз`, beam.hit, `Бьёт ${beam.chain ? `ещё до ${beam.chain} целей` : "другие цели"}, в урон выше не входит`) : null);
 }
 // «Отчего умер»: игрок выбирает, чем убило, ответ тут же.
 function drawDeath(c) {
@@ -167,7 +172,7 @@ function disagree(c, x) {
 function drawItem(c) {
   if (boxOpen) return;
   if (!picked) return $("item").replaceChildren(el("div", "block", last?.worn.length ? "Нажми на вещь слева или оцени любую в игре." : `Здесь пока пусто. Наведи в игре курсор на надетую вещь и нажми ${c.profile.wearKey}, или загрузи персонажа из Path of Building на вкладке «Настройки».`));
-  const slot = CELLS[picked][0], w = wornIn(c, picked), seen = c.seen.filter((s) => s.slot === slot);
+  const slot = CELLS[picked][0], w = wornIn(c, picked), seen = seenIn(c, picked);
   const cand = seen.find((s) => s.id === pickedId);
   // Самоцветов вставлено несколько, а ячейка одна: выбранный помним по гнезду.
   const gems = slot === "jewel" ? c.worn.filter((x) => x.slot === slot) : [];
@@ -183,10 +188,10 @@ function drawItem(c) {
   // Надетые стоят между теми, что лучше, и остальными.
   const at = rows.filter(([o]) => o < 1).length;
   const worn = gems.length ? gems.map((g) => [0, row(g, "Вставлен", "worn", "", () => { pickedId = g.place; })])
-    : Object.keys(CELLS).filter((k) => CELLS[k][0] === slot && wornIn(c, k)).map((k) => [0, row(wornIn(c, k), "На тебе", "worn", wornIn(c, k).advice.label, () => { picked = k; pickedId = null; })]);
+    : Object.keys(CELLS).filter((k) => (isHand(picked) ? k === picked : CELLS[k][0] === slot) && wornIn(c, k)).map((k) => [0, row(wornIn(c, k), "На тебе", "worn", wornIn(c, k).advice.label, () => { picked = k; pickedId = null; })]);
   rows.splice(at, 0, ...worn);
 
-  const parts = [], title = el("div", "title", null, el("h2", "", PLACES[slot]));
+  const parts = [], title = el("div", "title", null, el("h2", "", cellName(c, picked)));
   // Для колец кнопка на каждую руку: сразу видно, какое ты снял.
   const hands = ["Ring 1", "Ring 2"].map((p) => c.worn.find((g) => g.place === p));
   const put = (place) => () => { pickedId = null; window.api.wear(x.id, place); };
@@ -272,7 +277,7 @@ function shopBar(c) {
   money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
   const choose = (name, list, value, done) => { const s = el("select"); s.append(...list.map(([v, t]) => new Option(t, v))); s.value = value; s.addEventListener("change", () => { tries.clear(); done(s.value); }); return el("label", "", name, s); };
   const how = c.refits ? choose("Покупаю", [["farmer", `весь набор: ${c.refits}`], ["", "по одной вещи"]], c.profile.refit, (v) => save({ refit: v })) : null;
-  if (document.activeElement !== upto) upto.value = c.profile.upto || "";
+  if (document.activeElement !== upto) upto.value = c.profile.upto === null ? c.now.level : c.profile.upto || "";
   const level = el("label", "", "Уровень до", upto);
   return el("div", "purse", null, el("label", "", "Бюджет", purse), money, button("Вставить результаты торговли", shopItem), el("div", "purse-more", null, how, level, c.refit ? button("Начать набор заново", () => { tries.clear(); save({ refitAt: Date.now() }); $("state").textContent = "Всё, что надето сейчас, считаю старым. Новое отмечай F5"; }) : null), el("p", "", `На сайте нажми Ctrl+A, Ctrl+C и ${c.profile.hotkey}: скажу, что купить.`));
 }
@@ -400,13 +405,13 @@ function nextPlate(c) {
   const part = (name, list) => (list.length ? [el("h3", "", name), el("ol", "deeds", null, ...list)] : []);
   return el("section", "plate next", null, el("h2", "", "План улучшений"), modes, lost,
     c.runes.twoStages && c.runes.soon ? el("p", "", "Кампания пройдена? ", button("Считать как после неё", () => save({ stage: "farmer" }), "link")) : null,
-    r?.error ? el("p", "", "План посчитать не вышло, подробности в журнале.") : busy ? el("p", "", "Примеряю вещи вместе с рунами, обычно до минуты…") : !c.exact.on ? el("p", "", "Нужен расчёт Path of Building.") : steps.length ? null : el("p", "", "Сейчас менять нечего: из того, что есть, лучше не станет."),
+    r?.error ? el("p", "", "План посчитать не вышло, подробности в журнале.") : busy ? el("p", "", "Примеряю вещи вместе с рунами, обычно до минуты…") : !c.exact.on ? el("p", "", "Сначала загрузи персонажа: на Главной показано, как.") : steps.length ? null : el("p", "", "Сейчас менять нечего: из того, что есть, лучше не станет."),
     total, steps.length ? el("ol", "deeds", null, ...steps.map(fold)) : null,
     ...(r?.stuck || []).slice(0, 2).map((x) => el("p", "warn", null, `${notYet(x.lack)}. `, button(`«${x.name}»`, () => open(x.slot, x.id), "link"))),
     ...part("С новым уровнем", talents), ...part("Флаконы и обереги", flasks), ...part("Искать", rest));
 }
 function drawPlan(c) {
-  const wait = el("p", "", c.exact.on ? "Считаю…" : c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
+  const wait = el("p", "", c.exact.on ? "Считаю…" : c.exact.busy ? "Запускаю расчёт…" : "Сначала загрузи персонажа: на Главной показано, как.");
   const list = fromPool(c), ready = list.filter(puts), doubt = list.filter((s) => s.advice.label === "Спорная замена");
   const row = (s) => { const b = button(null, () => open(s.slot, s.id), `row-item ${s.advice.tone}`); b.append(el("span", "", s.name, el("small", "", `${PLACES[s.slot]}. ${upper(s.advice.why)}${s.compare?.exact?.now?.spirit < s.compare?.exact?.was?.spirit ? `. Дух ${Math.round(s.compare.exact.was.spirit)} → ${Math.round(s.compare.exact.now.spirit)}` : ""}`)), el("b", "", s.advice.label)); return b; };
   const finds = el("section", "plate", null, el("h2", "", "Из твоих находок"), ready.length || doubt.length ? el("div", "", null, ready.length ? el("div", "finds", null, ...ready.map(row)) : null, doubt.length ? folded("doubt", `Спорные замены: ${doubt.length}`, el("div", "finds", null, ...doubt.map(row))) : null) : el("p", "", c.own ? (c.own.length ? "Среди отмеченных вещей нет ничего лучше надетого." : NOTHING(c)) : "Среди просмотренных вещей нет ничего лучше надетого."),
@@ -437,21 +442,21 @@ function ticks(list, on, change) {
   });
 }
 // Новый набор: что на каждом месте и что выходит вместе. Пустое место занимает надетая вещь.
-const DRAFT = [["bow", "Weapon 1"], ["quiver", "Weapon 2"], ["helmet", "Helmet"], ["body_armour", "Body Armour"], ["gloves", "Gloves"], ["boots", "Boots"], ["belt", "Belt"], ["amulet", "Amulet"], ["ring", "Ring 1"], ["ring", "Ring 2"]];
+const DRAFT = [["weapon", "Weapon 1"], ["weapon", "Weapon 2"], ["helmet", "Helmet"], ["body_armour", "Body Armour"], ["gloves", "Gloves"], ["boots", "Boots"], ["belt", "Belt"], ["amulet", "Amulet"], ["ring", "Ring 1"], ["ring", "Ring 2"]];
 function draftPlate(c) {
   const d = c.draft, hint = el("p", "", `Нажми ${c.profile.haveKey} на вещи в игре, и она встанет в набор. Уровень не важен.`);
   const rows = DRAFT.map(([slot, place]) => {
     const box = el("select"), mine = d.list.find((x) => x.place === place), on = c.worn.find((w) => w.place === place)?.name;
     box.id = `draft-${place}`;
-    box.append(new Option(on ? `На мне: ${on}` : "Пусто", ""), ...d.options.filter((o) => o.slot === slot && (o.id === mine?.id || !d.list.some((x) => x.id === o.id))).map((o) => new Option(`${o.name}${o.ask ? `, ${asked(o.ask)}` : ""}${o.level > c.now.level ? `, с ${o.level} ур.` : ""}`, o.id)));
+    box.append(new Option(on ? `На мне: ${on}` : "Пусто", ""), ...d.options.filter((o) => (slot === "weapon" ? (o.at || []).includes(place) : o.slot === slot) && (o.id === mine?.id || !d.list.some((x) => x.id === o.id))).map((o) => new Option(`${o.name}${o.ask ? `, ${asked(o.ask)}` : ""}${o.level > c.now.level ? `, с ${o.level} ур.` : ""}`, o.id)));
     box.value = mine ? String(mine.id) : "";
     box.addEventListener("change", () => window.api.draft(place, box.value ? Number(box.value) : null));
-    return el("label", mine ? "fresh" : "", null, el("span", "", placeName(slot, place)), box);
+    return el("label", mine ? "fresh" : "", null, el("span", "", slot === "weapon" ? PLACES[c.worn.find((w) => w.place === place)?.slot] || placeName(slot, place) : placeName(slot, place)), box);
   });
   const lack = d.lacks?.map((x) => (x.need ? `${x.name} ${x.have} из ${x.need}%` : x.name)).join(", ");
   const dress = d.stuck?.length || d.order?.length > 1 ? folded("draft-order", d.stuck.length ? "Не всё получится надеть" : "В каком порядке надевать", el("ol", "dress", null, ...[...d.order, ...d.stuck].map((x, n) => { const i = d.list.find((y) => y.place === x.place), note = x.lack ? notYet(x.lack) : onTime(x.off); return el("li", "", null, el("b", "", `${x.lack ? "" : `${n + 1}. `}${i?.name || ""}`), el("small", note ? "warn" : "", note || placeName(i?.slot, x.place))); }))) : null;
   return el("section", "plate next draft", null, el("h2", "", "Новый набор"), d.list.length ? null : hint,
-    !d.list.length ? null : d.failed ? el("p", "warn", "Этот набор посчитать не вышло.") : !d.sum ? el("p", "", c.exact.on || c.exact.busy ? "Считаю набор…" : "Нужен расчёт Path of Building.") : el("div", "", null,
+    !d.list.length ? null : d.failed ? el("p", "warn", "Этот набор посчитать не вышло.") : !d.sum ? el("p", "", c.exact.on || c.exact.busy ? "Считаю набор…" : "Сначала загрузи персонажа: на Главной показано, как.") : el("div", "", null,
       el("p", lack ? "warn" : "", lack ? `Не хватает${d.sum.later ? " после кампании" : ""}: ${lack}` : "Сопротивления и характеристики закрыты"), dress, hero(d.sum), d.level > c.now.level ? el("p", "", `Целиком надевается с ${d.level} уровня.`) : null, stageTable(d.sum, !!d.sum.later)),
     el("div", "places", null, ...rows), d.list.length ? el("div", "buttons", null, button("Очистить набор", () => window.api.draft())) : null);
 }
@@ -463,7 +468,7 @@ function drawSets(c) {
     Math.min(s.e.damage, s.e.life) <= -c.profile.min ? el("p", "warn", `Это размен: ${s.e.damage < 0 ? "урона станет меньше, зато труднее умереть" : "умереть станет легче, зато больше урона"}.`) : null,
     el("ol", "swaps", null, ...s.items.map((i, n) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.lack ? i.name : `${n + 1}. ${i.name}`), el("small", "", `${placeName(i.slot, i.place)}, вместо «${c.worn.find((w) => w.place === i.place)?.name || i.old}»${i.off?.length ? `. ${onTime(i.off)}` : i.lack ? `. ${notYet(i.lack)}` : ""}`))); return el("li", "", null, b); })),
     hero(s.e), s.sure.level === "high" ? null : el("div", "block", null, sureLine(s.sure)), s.price?.length ? el("p", "price", `Цена: ${s.price.join(", ")}`) : null, el("div", "block", null, ...changeTables({ ...s, exact: s.e }), ...warnings({ ...s, exact: s.e })));
-  const found = !c.exact.on ? say(c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.")
+  const found = !c.exact.on ? say(c.exact.busy ? "Запускаю расчёт…" : "Сначала загрузи персонажа: на Главной показано, как.")
     : !r ? say(c.choice.left ? `Сначала считаю сами вещи: осталось ${c.choice.left} из ${c.choice.all}.` : "Примеряю твои находки вместе, это несколько секунд…") : r.error ? say("Посчитать не вышло. Причина записана в log.txt рядом с программой.")
     : !r.list.length ? say(c.own && !c.own.length ? NOTHING(c) : "При этих условиях лучше того, что на тебе, ничего не нашлось. Сними часть условий или посмотри в игре новые вещи.") : r.list.map(one);
   const note = r && !r.error ? [`${c.profile.pool === "own" ? "Отмечено как твои" : "Просмотрено"}, кроме надетого: ${c.choice.all}. В подбор вошли лучшие из них: ${r.from}.`, `${MANY(r.checked, "комплект посчитан", "комплекта посчитано", "комплектов посчитано")} целиком. Это лучшие находки на каждое место, а не все возможные сочетания.`,
@@ -514,7 +519,7 @@ function drawHistory(c) {
   // Похожая запись старше: сферой, которая меняет все числа, или это другая вещь с тем же именем, знает только игрок.
   const twin = (s) => { const o = c.twins[s.id] && all.find((x) => x.id === c.twins[s.id]); return o ? el("p", "twin", "Есть запись с тем же именем и другими числами. Если это одна перекованная вещь, ", button("оставь только эту", () => window.api.mergeItems(s.id, o.id), "link")) : null; };
   const back = c.undo ? el("div", "mass", null, el("span", "", `Отмечено: ${c.undo}.`), button("Вернуть как было", () => window.api.undoHave())) : null;
-  $("page-history").replaceChildren(...[el("div", "filters", null, pick("slot", "Слот", [["", "Все слоты"], ...Object.entries(PLACES)]), pick("kind", "Совет", Object.entries(KINDS)), pick("have", "Наличие", [["", "Любое"], ["none", "Не отмечено"], ["own", "Всё, что есть"], ...Object.entries(c.have)]), el("p", "", `Показано ${list.length} из ${all.length}`)), mass, back,
+  $("page-history").replaceChildren(...[el("div", "filters", null, pick("slot", "Слот", [["", "Все слоты"], ...Object.entries(PLACES).filter(([id]) => id === filter.slot || all.some((s) => s.slot === id))]), pick("kind", "Совет", Object.entries(KINDS)), pick("have", "Наличие", [["", "Любое"], ["none", "Не отмечено"], ["own", "Всё, что есть"], ...Object.entries(c.have)]), el("p", "", `Показано ${list.length} из ${all.length}`)), mass, back,
     el("div", "plate", null, ...(list.length ? list.map((s) => el("div", `log ${s.advice.tone}`, null, icon(s.slot), el("div", "", null, name(s), el("small", "", [PLACES[s.slot], seller(s).toLowerCase(), s.time && when(s.time)].filter(Boolean).join(", "))),
       el("div", "why", null, el("b", "", s.advice.label), el("small", "", upper(s.advice.why))), haveBox(c, s), button("Убрать", () => window.api.forget(s.id)), twin(s))) : [el("div", "block", all.length ? "Под такие условия ничего не подходит." : `Здесь появятся вещи, которые ты оценишь клавишей ${c.profile.hotkey}.`)]))].filter(Boolean));
   if (held) $("page-history").querySelector(`[data-have="${held}"]`)?.focus({ preventScroll: true });
@@ -531,7 +536,7 @@ let treeOpen = false, chartAsked = -1;
 function drawTree(c) {
   const page = $("page-tree"), tell = (text) => page.replaceChildren(el("div", "stack", null, el("section", "plate", null, el("h2", "", "Дерево"), el("p", "", text))));
   const w = c.way;
-  if (!c.exact.on && !w?.ready) return tell(c.exact.busy ? "Запускаю расчёт…" : "Дерево считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
+  if (!c.exact.on && !w?.ready) return tell(c.exact.busy ? "Запускаю расчёт…" : "Сначала загрузи персонажа: на Главной показано, как.");
   if (w.error) return tell("План прокачки посчитать не вышло. Причина записана в log.txt рядом с программой.");
   if (c.exact.on && (!w.ready || w.old)) window.api.way();
   const ways = el("div", "ways", null, ...w.ways.map((x) => { const b = button(x.name, () => window.api.way(x.id), `btn ${x.id === w.way ? "on" : ""}`); b.setAttribute("aria-pressed", x.id === w.way); return b; }));
@@ -596,7 +601,7 @@ function allTalents(c) {
   if (t.error) return note("Посчитать не вышло. Причина записана в log.txt рядом с программой.");
   const part = (name, n) => (n == null ? null : el("span", trend(n), null, `${name} `, el("b", "", percent(n))));
   const row = (x, full) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "", points(x.points))),
-    full ? el("div", "gains", null, part("урон", x.damage), splits(x) ? part("обычным выстрелом", x.hit) : null, part("по боссу", x.boss), part("живучесть", x.life)) : null,
+    full ? el("div", "gains", null, part("урон", x.damage), splits(x) ? part("без временных эффектов", x.hit) : null, part("по боссу", x.boss), part("живучесть", x.life)) : null,
     x.after ? el("small", "", `Дальше по пути за «${x.after}», посчитано сверх него`) : null, x.when ? el("small", "warn", upper(x.when)) : null,
     el("small", "", x.stats.join("; ")), x.odd ? el("small", "warn", "Часть свойств движок не понял, польза может быть больше") : null);
   return el("div", "plan", null,
@@ -615,12 +620,12 @@ function allTalents(c) {
 let gemOpen = false;
 function drawGems(c) {
   const page = $("page-gems"), tell = (text) => page.replaceChildren(el("div", "stack", null, el("section", "plate", null, el("h2", "", "Умения"), el("p", "", text))));
-  if (!c.exact.on) return tell(c.exact.busy ? "Запускаю расчёт…" : "Поддержки считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
+  if (!c.exact.on) return tell(c.exact.busy ? "Запускаю расчёт…" : "Сначала загрузи персонажа: на Главной показано, как.");
   const r = c.gems;
   if (!r) { window.api.gems(); return tell("Пробую подходящие поддержки по одной, обычно это секунд десять…"); }
   if (r.error) return tell("Поддержки посчитать не вышло. Причина записана в log.txt рядом с программой.");
   if (!r.groups.length) return tell("В файле персонажа нет умений с поддержками.");
-  const two = (x) => percent(x.all) + (Math.abs(x.all - x.hit) >= 1.5 ? `, обычным выстрелом ${percent(x.hit)}` : "");
+  const two = (x) => percent(x.all) + (Math.abs(x.all - x.hit) >= 1.5 ? `, без временных эффектов ${percent(x.hit)}` : "");
   const top = Math.max(1, ...r.groups.flatMap((g) => g.held.map((h) => h.all || h.best || 0)));
   const held = (h, judged) => {
     const bar = el("i", h.all == null ? "maybe" : ""), what = h.all != null ? two(h) : h.best ? `до ${percent(h.best)}, когда срабатывает` : judged ? "в уроне не видно" : "";
@@ -705,7 +710,7 @@ function drawRunes(c) {
     el("p", "", "Руны, которые потом нельзя даже заменить, не советую. У особых рун расчёт понимает не все строки, прочитай их сам. Мана и порог оглушения в урон и защиту не входят."));
   const wait = (t) => plate("Какие руны вставить", el("p", "", t));
   const set = c.exact.on && r && !r.error && r.variants.length ? chosenSet(r, q, act) : null;
-  const main = !c.exact.on ? [wait(c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.")]
+  const main = !c.exact.on ? [wait(c.exact.busy ? "Запускаю расчёт…" : "Сначала загрузи персонажа: на Главной показано, как.")]
     : !r ? [wait("Примеряю руны…")] : r.error ? [wait("Посчитать не вышло. Причина записана в log.txt рядом с программой.")]
     : [...(set ? set.top : [wait(q.count ? "Ни одна руна заметно не поднимает урон или защиту." : q.list.some((x) => x.skip) ? "Гнёзда есть только в вещах, которые ты скоро сменишь." : "Вставлять некуда. Ниже посчитано, какую вещь менять первой.")])];
   const then = !r || r.error || !c.exact.on ? [] : [set?.rest || null,
@@ -974,18 +979,23 @@ function render(c) {
   last = c;
   setTalk(c.profile.plain);
   const b = c.build, auto = b && !c.profile.manual;
-  if (fresh) { choose(cellOf(c, fresh.slot), fresh.id); tab = "hero"; }
-  if (!picked || !(wornIn(c, picked) || c.seen.some((s) => s.slot === CELLS[picked][0]))) {
+  if (fresh) { choose(cellOf(c, fresh.slot, fresh.id), fresh.id); tab = "hero"; }
+  if (!picked || !(wornIn(c, picked) || seenIn(c, picked).length)) {
     const start = c.seen.find(puts) || c.worn[0] || c.seen[0];
     picked = null;
-    if (start) choose(c.worn.includes(start) ? Object.keys(CELLS).find((k) => wornIn(c, k) === start) : cellOf(c, start.slot));
+    if (start) choose(c.worn.includes(start) ? Object.keys(CELLS).find((k) => wornIn(c, k) === start) : cellOf(c, start.slot, start.id), start.id);
   }
-  if (first && !picked) tab = "settings";
+  if (first) tab = "home";
 
   $("name").textContent = b ? b.name : "Мой персонаж";
+  // Персонажей несколько: переключаются прямо в шапке, вещи, отметки и условия у каждого свои.
+  const many = c.heroes.length > 1 && !c.start, who = $("who");
+  who.hidden = !many;
+  if (many && document.activeElement !== who) { who.replaceChildren(...c.heroes.map((h) => new Option(`${h.name}, ${heroLine(h)}`, h.file))); who.value = b?.file || ""; }
   // Уровень в шапке ведёт туда, где его меняют: файл отстаёт от игры.
   const reached = button(`${c.now.level} уровень`, () => { go("home"); $("levelNow")?.select(); }, "link"); reached.title = "Указать уровень";
-  $("from").replaceChildren(auto ? reached : `${c.now.level} уровень`, [auto && b.level >= c.now.level ? " по файлу" : "", ...[auto && (ASCENDANCY[b.className] || b.className), c.exact.skillName, c.goalNow ? c.goalNow.name : c.guide.title].filter(Boolean).map((t) => `, ${t}`)].join(""));
+  $("from").replaceChildren(auto ? reached : `${c.now.level} уровень`, [auto && b.level >= c.now.level ? " по файлу" : "", ...[auto && (CLASS_NAMES[b.className] || b.className), c.exact.skillName, c.goalNow ? c.goalNow.name : c.guide.title].filter(Boolean).map((t) => `, ${t}`)].join(""));
+  document.body.classList.toggle("starting", !!c.start && !c.build);
   const waits = toCheck(c).length + (c.sync?.newer ? 1 : 0) + (c.sync?.need || c.sync?.log.reset ? 1 : 0), sync = $("refresh");
   sync.className = `btn ${c.fresh.old || waits ? "old" : ""}`;
   sync.replaceChildren("Обновить", el("small", "", b && !c.profile.manual ? `файл ${ago(c.sync?.changed || b.time)}` : c.profile.manual ? "числа вручную" : "нет персонажа"));
@@ -1068,10 +1078,12 @@ for (const id of ["scale", "opacity", "zoom", "min", "risk"]) {
   $(id).addEventListener("change", (e) => save({ [id]: e.target.valueAsNumber }));
 }
 $("refresh").addEventListener("click", () => go("sync"));
+$("who").addEventListener("change", (e) => { const file = e.target.value; e.target.blur(); picked = pickedId = null; tries.clear(); save({ pobFile: file }); });
 $("addFile").addEventListener("click", () => addBuild({ file: $("newFile").value }));
 $("openFile").addEventListener("click", () => addBuild({ open: true }));
 $("addOwn").addEventListener("click", () => addBuild({}));
 $("pick").addEventListener("click", () => window.api.folder());
+$("pobApp").addEventListener("click", async () => told(await window.api.pobApp()));
 $("clear").addEventListener("click", () => { pickedId = null; window.api.forget("all"); });
 $("form").addEventListener("submit", (e) => {
   e.preventDefault();
