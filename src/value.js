@@ -108,10 +108,11 @@ function worth(item) {
 
   // --- Можно ли ещё улучшить ---
   const limit = item.rarity === "rare" ? (slot === "jewel" ? 2 : 3) : item.rarity === "magic" ? 1 : 0;
-  const sides = item.affixes || null, used = sides ? sides.prefix + sides.suffix : null;
-  const open = sides && !item.corrupted ? Math.max(0, 2 * limit - used) : 0, full = lvl >= (CASTER.includes(slot) ? TOP_CASTER : TOP_LEVEL);
+  // Обычное копирование о префиксах молчит. Свойств не больше, чем строк, поэтому мест свободно как минимум столько.
+  const sides = item.affixes || null, used = sides ? sides.prefix + sides.suffix : mods.length + item.unknown.length;
+  const open = !item.corrupted ? Math.max(0, 2 * limit - used) : 0, full = lvl >= (CASTER.includes(slot) ? TOP_CASTER : TOP_LEVEL);
   const bits = [];
-  if (open && item.rarity === "rare") bits.push(`свободных мест: ${open}`);
+  if (open && item.rarity === "rare") bits.push(`свободных мест: ${sides ? "" : "не меньше "}${open}`);
   if (full && !item.corrupted) bits.push(`уровень предмета ${lvl}: доступны лучшие ступени`);
   const craft = bits.length ? cap(bits.join(", ")) : "";
   const holes = (item.sockets || 0) > (HOLES[slot] || 1) && slot !== "jewel", quality = (item.props.quality || 0) > 20;

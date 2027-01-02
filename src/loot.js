@@ -30,7 +30,9 @@ function readLoot(text) {
   if (thing) return { ...thing, name: thing.ru, stack: stackOf(text) };
   // Остальное, что продают на обмене: ключи, осколки, неогранённые камни. Сказать можем только цену.
   const other = !/^(Rarity|Редкость): (Normal|Magic|Rare|Unique|Обычный|Волшебный|Редкий|Уникальный)\s*$/m.test(text) && names.find(knows);
-  return other ? { kind: "other", name: other, en: other, text: "", stack: stackOf(text) } : null;
+  // У неогранённого камня уровень бывает отдельной строкой, а цена у каждого уровня своя.
+  const level = (text.match(/^(?:Level|Уровень): (\d+)/m) || [])[1], exact = other && level && [`${other} (Level ${level})`, `${other} (уровень ${level})`].find(knows);
+  return other ? { kind: "other", name: exact || other, en: exact || other, text: "", stack: stackOf(text) } : null;
 }
 
 // --- Путевой камень ---

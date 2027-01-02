@@ -93,3 +93,9 @@ test("слова о деньгах", () => {
   const r = { exalted: 400 };
   assert.equal(say(1, r), "1 дивайн"); assert.equal(say(2.5, r), "2,5 дивайна"); assert.equal(say(0.0125, r), "5 экзальтов"); assert.equal(say(0.00001, r), "меньше 0,1 экзальта"); assert.equal(say(0.01, r, 0.02), "4–8 экзальтов");
 });
+test("уровень неогранённого камня отдельной строкой: цена своего уровня", () => {
+  const gem = (name, line) => readLoot(`Item Class: Uncut Skill Gems\nRarity: Currency\n${name}\n--------\n${line}`)?.en;
+  assert.equal(gem("Uncut Skill Gem", "Level: 20"), "Uncut Skill Gem (Level 20)");
+  assert.equal(gem("Неогранённый камень умения", "Уровень: 19"), "Неогранённый камень умения (уровень 19)");
+  assert.equal(gem("Uncut Skill Gem (Level 19)", "x"), "Uncut Skill Gem (Level 19)");
+});

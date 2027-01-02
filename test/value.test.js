@@ -53,3 +53,9 @@ test("у каждого правила есть номер и источник",
   assert.equal(new Set(all.map((x) => x.id)).size, all.length);
   for (const x of all) assert.match(x.src, /^(SRC|HYP)-\d+/);
 });
+test("обычное копирование без строк о префиксах не теряет предупреждение", () => {
+  const w = see("Bows", "Heavy Bow of Testing", ["+5 to Level of all Projectile Skills"], { rarity: "Magic" });
+  assert.equal(w.level, "base"); assert.ok(warn(w));
+  assert.equal(see("Bows", "Heavy Bow", ["+5 to Level of all Projectile Skills", "+20 to Dexterity"]).level, "hope");
+  assert.match(see("Rings", "Iron Ring", ["+6 to Dexterity"]).craft, /не меньше 5/);
+});
