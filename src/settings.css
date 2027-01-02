@@ -39,11 +39,11 @@ main{flex:1;padding-top:12px}
 .plate{border:1px solid var(--line);background:var(--panel)}
 .framed{position:relative}
 /* Снаряжение лежит так же, как в инвентаре игры */
-#doll{display:grid;grid-template:"bow r3 helmet amulet quiver" 112px "bow r1 body r2 quiver" 136px "gloves gloves belt boots boots" 96px "f1 c1 c2 c3 f2" 84px "jewel jewel jewel jewel jewel" 60px/1.15fr 1fr 1.25fr 1fr 1.15fr;gap:8px;padding:16px;background:var(--panel)}
+#doll{display:grid;grid-template:"main r3 helmet amulet off" 112px "main r1 body r2 off" 136px "gloves gloves belt boots boots" 96px "f1 c1 c2 c3 f2" 84px "jewel jewel jewel jewel jewel" 60px/1.15fr 1fr 1.25fr 1fr 1.15fr;gap:8px;padding:16px;background:var(--panel)}
 #doll::after{content:"";position:absolute;inset:0;pointer-events:none;border:32px solid transparent;border-image:url(frame.svg) 32 stretch}
 .cell{position:relative;border:1px solid var(--line);background:var(--ink);display:grid;place-content:center;justify-items:center;gap:8px;padding:6px;color:#a9a294;line-height:1.1}
 .cell svg{width:48px;height:48px}
-#doll [data-place=bow] svg,#doll [data-place=quiver] svg,#doll [data-place=body] svg{width:72px;height:72px}
+#doll [data-place=main] svg,#doll [data-place=off] svg,#doll [data-place=body] svg{width:72px;height:72px}
 .cell.has{color:var(--c);border-color:color-mix(in srgb,var(--c) 50%,var(--ink));background:color-mix(in srgb,var(--c) 10%,var(--ink))}
 .cell.has:hover{background:color-mix(in srgb,var(--c) 20%,var(--ink))}
 .cell[aria-pressed=true]{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
@@ -343,3 +343,17 @@ details[open]:not(.deed)>summary::before{transform:rotate(45deg)}
 .reward{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px;align-items:stretch;margin-top:5px}.stone{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 8px;background:#c9bfae;color:#231c14;text-align:right;line-height:1.2}
 .marks{display:flex;gap:3px;flex:none}.marks svg{width:22px;height:22px;padding:2px;border:1px solid #8a7d68;background:#ddd3c0;fill:none;stroke:#3a3126;stroke-width:1.6}
 .cost{align-self:center;padding:3px 8px 4px;background:var(--ink);border-left:3px solid var(--text);line-height:1.2}.cost small{display:block;color:var(--dim);font-size:13px}.cost.wait{color:var(--dim)}.best .cost{border-color:#96d274}.best .cost b{color:#96d274}
+
+/* Первый запуск */
+#page-home.first:not([hidden]){display:block}
+.start{max-width:760px;margin:24px auto;padding:28px 32px;display:grid;gap:14px}.start h2{font-size:30px}.start p{font-size:18px}.start .stepno{color:var(--brass);font-size:16px}.start .dim{color:var(--dim);font-size:16px}
+.start .buttons{align-items:center}
+.picture{list-style:none;counter-reset:p;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;padding:0;margin:0}
+.picture li{counter-increment:p;position:relative;display:grid;gap:8px;padding:14px 12px 12px 46px;border:1px solid var(--line);background:var(--ink)}
+.picture li::before{content:counter(p);position:absolute;left:12px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--brass);color:var(--ink);font-weight:700;text-align:center;line-height:24px}
+.picture small{color:var(--dim)}.pobkey{justify-self:start;align-self:start;padding:4px 10px;border:1px solid #8a8a8a;background:#101010;color:#fff;font-size:15px}
+.me{display:grid;gap:2px}.me b{font-size:26px;color:var(--gold)}.me span{color:var(--dim);font-size:18px}
+.heroes{display:grid;gap:8px;margin-top:8px}.hero-pick{display:grid;justify-items:start;padding:10px 14px;border:1px solid var(--line);background:var(--ink);text-align:left}.hero-pick:hover{border-color:var(--gold)}.hero-pick small{color:var(--dim)}
+#who{min-height:40px;max-width:220px;padding:0 10px;border:1px solid var(--bronze);background:var(--raised)}
+#who[hidden]{display:none}
+body.starting #from,body.starting #stages,body.starting #refresh{display:none}

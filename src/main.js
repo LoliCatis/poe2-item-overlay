@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { parseItem, isItem } = require("./item");
 const { judge, inspect, sameItem, asksOf } = require("./judge");
+const { placesFor, groupOf, isWeapon, isMartial } = require("./places");
 const { PLACES, PAIR, mergeWorn, mark, unmark, renew, swap, cleanMarks, active, peakOf, levelled } = require("./wear");
 const stock = require("./stock");
 const { nextSteps, aboutFind } = require("./next");
@@ -54,7 +55,7 @@ const { viewsOf } = require("./views");
 const { WISHES, wishOf, seekOf } = require("./wish");
 const { slotsOf, colsOf, rankOf, reachOf, isStrong } = require("./slots");
 const { sheetOf, afterCampaign, alertsOf, nextOne } = require("./board");
-const { COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
+const { COMFORT, DEFAULT_PROFILE, FRESH, actAt, STAGES, GUIDES } = require("./build");
 
 const GAME = "Path of Exile 2";
 const SELF_TEST = process.argv.includes("--self-test");
@@ -90,7 +91,11 @@ function cleanPrefs(raw) {
   out.mixId = typeof raw?.mixId === "string" && /^m\d+$/.test(raw.mixId) ? raw.mixId : ""; // какой из своих наборов ползунков
   return out;
 }
+// Настройки, которые имеют смысл только для одного персонажа. Остальное (клавиши, вид, цель, кошелёк) у игрока общее.
+const HERS = ["target", "kept", "stage", "skill", "goal", "route", "pins", "locks", "wish", "refit", "refitAt", "upto", "runeSkip", "manual", "numbersAt", ...Object.keys(LIMITS)];
+const hers = (p) => Object.fromEntries(HERS.map((k) => [k, p[k]]));
 function cleanProfile(raw) {
+  if (!raw) raw = { ...FRESH, fresh: true };
   const out = { ...DEFAULT_PROFILE, ...cleanPrefs(raw), ...builder.cleanBuilds(raw, cleanPrefs) };
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
     const v = raw && raw[key];
@@ -106,7 +111,10 @@ function cleanProfile(raw) {
   out.stage = STAGES[raw?.stage] ? raw.stage : DEFAULT_PROFILE.stage;
   out.goal = GUIDES[raw?.goal]?.needs ? raw.goal : "";
   // Новый игрок начинает с того, что у него есть. Кто уже пользовался окном и не выбирал, остаётся на прежнем.
-  out.pool = raw ? (raw.pool === "own" ? "own" : "all") : DEFAULT_PROFILE.pool;
+  out.fresh = raw.fresh === true; // чисел персонажа ещё никто не называл
+  out.whoNow = typeof raw.whoNow === "string" ? raw.whoNow : "";
+  out.who = Object.fromEntries(Object.entries(plainObject(raw.who) ? raw.who : {}).filter(([, x]) => plainObject(x)).slice(-40));
+  out.pool = !raw.fresh || raw.pool ? (raw.pool === "own" ? "own" : "all") : DEFAULT_PROFILE.pool;
   out.full = raw?.full === true;
   // Новый набор у каждого персонажа свой.
   out.drafts = Object.fromEntries(Object.entries(plainObject(raw?.drafts) ? raw.drafts : {}).filter(([, d]) => plainObject(d)).map(([who, d]) => [who, Object.fromEntries(Object.entries(d).filter(([p, id]) => Object.values(PLACES).flat().includes(p) && Number.isInteger(id)))]));
@@ -139,12 +147,13 @@ function cleanProfile(raw) {
   out.refit = raw?.refit === "" ? "" : GUIDES[raw?.refit]?.set ? raw.refit : "farmer";
   out.refitAt = Number.isFinite(raw?.refitAt) ? raw.refitAt : Date.now();
   // Предел уровня вещи. Из импорта не берём: он отстаёт от игры. 78 это старший предмет варианта Early, ноль значит любой.
-  out.upto = Number.isFinite(raw?.upto) ? Math.max(0, Math.min(100, Math.round(raw.upto))) : 78;
+  out.upto = Number.isFinite(raw?.upto) ? Math.max(0, Math.min(100, Math.round(raw.upto))) : raw.upto === null ? null : 78;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
   out.numbersAt = Number.isFinite(raw?.numbersAt) ? raw.numbersAt : untouched ? DEFAULT_PROFILE.numbersAt : 0;
   out.manual = raw?.manual === true;
-  for (const key of ["pobFile", "pobFolder"]) out[key] = typeof raw?.[key] === "string" ? raw[key] : "";
+  out.met = raw.met === true; // игрок подтвердил, что нашли именно его персонажа
+  for (const key of ["pobFile", "pobFolder", "pobApp"]) out[key] = typeof raw?.[key] === "string" ? raw[key] : "";
   const bow = raw?.bow;
   out.bow = bow && typeof bow.name === "string" && [bow.phys, bow.ele, bow.aps].every(Number.isFinite) ? bow : null;
   return mixes.apply(out, raw);
@@ -206,6 +215,18 @@ function saveMarks() {
   allMarks[owner] = marks;
   saveText("worn.json", JSON.stringify({ of: Object.fromEntries(Object.entries(allMarks).filter(([, m]) => Object.keys(m).length)), rewards: Object.fromEntries(Object.entries(told).filter(([, t]) => Object.keys(t).length)), talents: Object.fromEntries(Object.entries(learnt).filter(([, t]) => Object.keys(t).length)) }));
 }
+// Настройки прежнего персонажа откладываем, нового достаём. Впервые увиденный начинает с чистых: чужой гайд и чужие условия ему ни к чему.
+function ownSettings(next, b) {
+  const was = profile.whoNow;
+  if (was === next) return;
+  // Первый персонаж забирает то, что игрок уже настроил.
+  if (was || profile.who[next]) {
+    const start = { ...hers(cleanProfile(null)), target: "me", kept: {}, goal: "", route: "", pins: [], locks: {}, wish: "", runeSkip: {}, skill: "", manual: false, stage: b.level >= GROWN ? "farmer" : "leveling", refitAt: Date.now() };
+    profile = cleanProfile({ ...profile, who: { ...profile.who, ...(was ? { [was]: hers(profile) } : {}) }, ...start, ...profile.who[next], whoNow: next });
+  } else Object.assign(profile, { whoNow: next, ...(profile.fresh && b.level >= GROWN ? { stage: "farmer" } : {}) });
+  store();
+}
+const GROWN = 68; // к этому уровню кампанию почти всегда уже прошли; раньше не угадываем, этап переключают сверху
 // Персонаж сменился: его отметки откладываем и берём отметки нового. Отмеченное до первого файла переходит к нему.
 function changeOwner(b) {
   const next = whose(b);
@@ -218,6 +239,7 @@ function changeOwner(b) {
   owner = next;
   marks = early || allMarks[next] || {};
   worth = null;
+  ownSettings(next, b);
   saveMarks();
 }
 // Сохранённые сборки: у каждого персонажа свои.
@@ -263,7 +285,8 @@ let timing = null; // когда нажали F4 и когда карточка 
 // --- Персонаж из Path of Building ---
 function folders() {
   const root = path.join(folder, ".."), pob = path.join(app.getPath("documents"), "Path of Building (PoE2)");
-  return [...new Set([profile.pobFolder, path.join(root, "Builds"), path.join(pob, "Builds"), ...savePath(pob), ...(app.isPackaged ? buildFolders(root) : [])].filter(Boolean))];
+  const own = engine && !process.env.POB_ENGINE ? [engine.root, path.join(engine.root, "..")].flatMap((d) => [path.join(d, "Builds"), ...savePath(d)]) : []; // переносной держит билды рядом с собой
+  return [...new Set([profile.pobFolder, path.join(root, "Builds"), path.join(pob, "Builds"), ...savePath(pob), ...own, ...(app.isPackaged ? buildFolders(root) : [])].filter(Boolean))];
 }
 const parsed = new Map();
 let newer = null; // файл того же персонажа свежее выбранного, но под другим именем
@@ -281,6 +304,7 @@ function readBuild(entry) {
   return parsed.get(key);
 }
 function refreshBuild() {
+  seekEngine();
   const found = listBuilds(folders());
   // Повторный импорт PoB мог сохранить рядом под почти тем же именем: берём свежий файл того же персонажа.
   const pinned = found.find((b) => b.file === profile.pobFile);
@@ -302,7 +326,7 @@ function refreshBuild() {
   newer = other ? { file: other.file, name: other.name, time: other.time } : null;
   // Без персонажа и так работают вписанные цифры. Когда он появится, возьмём его данные.
   if (!build && profile.manual) { profile.manual = false; store(); }
-  const state = JSON.stringify([emptyBuild, foreignBuild, build?.file, build?.time, builds.map((b) => b.file), newer?.file, newer?.time]);
+  const state = JSON.stringify([!!engine, emptyBuild, foreignBuild, build?.file, build?.time, builds.map((b) => b.file), newer?.file, newer?.time]);
   if (state !== lastState) { lastState = state; pushCharacter(); }
 }
 // Уровень в игре растёт раньше файла: указанный рукой действует, пока файл его не догонит. Сам файл не меняем.
@@ -343,12 +367,18 @@ function followLog() {
   return gamelog.tick();
 }
 let followed = null;
-const guideSet = () => { const g = GUIDES.farmer; return g.set && exact.state().skill === g.skill ? g.set : null; };
+// Гайд на советы влияет, только если игрок сам его выбрал.
+const onGuide = () => [profile.target, profile.goal, profile.refit].includes("farmer");
+const guideSet = () => { const g = GUIDES.farmer; return onGuide() && g.set && exact.state().skill === g.skill ? g.set : null; };
 const aimNow = () => aims.landed(aims.of(profile, !!guideSet()), exact.state().base?.FlightDamage > 0);
 const prefsNow = () => ({ ...profile, focus: aimNow() });
+// «В кампании» у десятого и у шестидесятого уровня разное: игра снимает стихии по главам.
+const tuneAct = () => { STAGES.leveling.penalty = actAt(build && !profile.manual ? levelNow() : 0).penalty; };
+const enough = () => (profile.stage === "leveling" && build && !profile.manual ? actAt(levelNow()).enough : 75);
 function current() {
+  tuneAct();
   const top = peakOf(marks, build?.worn || []), off = STAGES[profile.stage].penalty;
-  const out = { ...profile, focus: aimNow(), worth, mainSkill: exact.state().skill, peak: top && Object.fromEntries(Object.entries(top).map(([k, n]) => [k, n + off])) };
+  const out = { ...profile, unsure: profile.fresh && (!build || profile.manual) && !profile.numbersAt, focus: aimNow(), worth, mainSkill: exact.state().skill, peak: top && Object.fromEntries(Object.entries(top).map(([k, n]) => [k, n + off])) };
   if (build && !profile.manual) {
     // Движок уже посчитал персонажа со всеми отметками. Пока он считает, прикидываем сами.
     const e = exact.state().base;
@@ -381,7 +411,7 @@ const gear = ({ fire, cold, lightning, chaos, str, dex, int }) => ({ fire, cold,
 
 // Урон своего лука в файле PoB не записан: помним его с последней проверки в игре.
 const worn = () => mergeWorn(build?.worn || [], marks).map((w) =>
-  w.slot === "bow" && !w.props.aps && profile.bow?.name === w.name ? { ...w, props: { ...w.props, phys: profile.bow.phys, ele: profile.bow.ele, aps: profile.bow.aps } } : w);
+  isMartial(w.slot) && !w.props.aps && profile.bow?.name === w.name ? { ...w, props: { ...w.props, phys: profile.bow.phys, ele: profile.bow.ele, aps: profile.bow.aps } } : w);
 // Имена в билде английские. Если вещь уже смотрели в игре, показываем её русское имя.
 // Русские названия уникальных вещей и камней известны заранее.
 const gem = (name) => GEMS[name] || name;
@@ -514,7 +544,7 @@ const draftKey = (d, item, extra) => JSON.stringify([Object.entries(d).map(([p, 
 // Итог всего набора для окна.
 function draftShown() {
   const d = draft(), list = Object.entries(d).map(([place, id]) => { const s = seen.find((x) => x.id === id); return { place, id, slot: s.item.slot, name: s.item.name, level: s.item.requires.level || 0 }; });
-  const mine = named(worn()), options = seen.filter((s) => outfit.fits(s.item).length && !mine.some((w) => sameItem(w, s.item)) && !["sold", "gone", "reforged"].includes(s.have)).map((s) => ({ id: s.id, slot: s.item.slot, name: s.item.name, level: s.item.requires.level || 0, time: s.time, ask: s.have === "shop" ? s.ask || null : null })).sort((a, b) => b.time - a.time);
+  const mine = named(worn()), options = seen.filter((s) => outfit.fits(s.item).length && !mine.some((w) => sameItem(w, s.item)) && !["sold", "gone", "reforged"].includes(s.have)).map((s) => ({ id: s.id, slot: s.item.slot, at: outfit.fits(s.item), name: s.item.name, level: s.item.requires.level || 0, time: s.time, ask: s.have === "shop" ? s.ask || null : null })).sort((a, b) => b.time - a.time);
   if (!list.length) return { list, options };
   const key = draftKey(d, null, aimNow().w), items = new Map(list.map((x) => [x.id, itemById(x.id)]));
   exact.askOutfit("sum", key, laterPenalty(), (compare) => outfit.measure({ set: d, order: true, focus: aimNow(), asks: (id) => asksOf(items.get(id)) }, compare), (id) => items.get(id));
@@ -565,6 +595,7 @@ let snapping = false; // считаем, только пока открыта с
 const laterPenalty = () => (STAGES[profile.stage].penalty > STAGES.farmer.penalty ? STAGES.farmer.penalty : null);
 let planned = { pick: "", chain: [] }, plannedFor = ""; // выбранный набор рун и замены поверх него
 function holesNow() {
+  runes.setHands(worn());
   const list = named(worn()).filter((w) => runes.SOCKETED[w.slot]).map((w) => ({ place: w.place, slot: w.slot, name: w.name, empty: emptyIn(w), sockets: looked(w).sockets ?? null, unread: !!looked(w).socketsUnread, altered: !!altered(w), skip: profile.runeSkip[w.place] === w.name }));
   return { list, holes: Object.fromEntries(list.filter((x) => x.empty > 0 && !x.skip).map((x) => [x.place, x.empty])) };
 }
@@ -709,13 +740,13 @@ const later = () => (profile.stage === "leveling" ? STAGES.leveling.penalty - ST
 const refitSet = () => { const g = GUIDES[profile.refit]; return g?.set && exact.state().skill === g.skill ? g.set : null; };
 // Вещи из «Нового набора» считаем уже взятыми: поиск добирает то, чего им не хватает. Без режима «весь набор заново» остальное надетое остаётся.
 const refitGoals = (p) => {
-  const got = Object.entries(draft()).map(([place, id]) => ({ ...itemById(id), place })), all = refitSet(), set = all || (got.length && exact.state().skill === GUIDES.farmer.skill ? GUIDES.farmer.set : null);
+  const got = Object.entries(draft()).map(([place, id]) => ({ ...itemById(id), place })), all = refitSet(), set = all || (got.length ? guideSet() : null);
   return set && trade.fullGoals(set, worn().map((w) => ({ ...w, markedAt: marks[w.place]?.time || 0 })), p, { drop: later(), since: all ? profile.refitAt : 0, got });
 };
 const gearNow = () => { const s = guideSet(); return s && (refitSet() || aimNow().id === "guide") ? s.gear : null; };
 const locksAt = (place, item, worth) => locksOf(profile.locks[place], { slot: item?.slot, item, gear: gearNow(), worth });
 const wishFor = (r, p) => seekOf(profile.wish, { item: worn().find((w) => w.place === r.place), worth: r.worth, level: profile.upto || p.level, vest: !!refitSet() });
-const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { wish: wishFor(r, p), upto: profile.upto, full: refitGoals(p), now: p, focus: aimNow(), rule: aimNow().id === "guide" ? guideSet() : null, keep: profile.keep, locks: locksAt(r.place, worn().find((w) => w.place === r.place), r.worth), drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
+const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { wish: wishFor(r, p), upto: profile.upto ?? p.level, full: refitGoals(p), now: p, focus: aimNow(), rule: aimNow().id === "guide" ? guideSet() : null, keep: profile.keep, locks: locksAt(r.place, worn().find((w) => w.place === r.place), r.worth), drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
 // Чего движок не мерит, а набору нужно, в поиске весит по нашей оценке. Так и говорим.
 const roughly = (refs) => { const names = [...new Set(refs.map(brief).filter(Boolean))]; return names.length ? [`по нашей оценке, а не по расчёту, в поиске весят: ${names.join(", ")}`] : []; };
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
@@ -728,7 +759,7 @@ function character() {
   const seconds = exact.state().base ? exact.numbers(exact.state().base).mana?.seconds ?? null : null;
   const asked = {};
   const room = (exact.room() || []).map((r) => {
-    const w = on.find((x) => x.place === r.place), here = found.filter((s) => s.slot === r.slot && s.compare?.exact), missed = exact.state().wornMissed?.[r.place] || [];
+    const w = on.find((x) => x.place === r.place), here = found.filter((s) => (isWeapon(r.slot) ? s.compare?.place === r.place : s.slot === r.slot) && s.compare?.exact), missed = exact.state().wornMissed?.[r.place] || [];
     // hidden: чего движок не считает на надетом. Без этого прибавка к нему выглядит больше, чем есть.
     const more = { ...r, gain: gain(r, aimNow()), seen: here.length, better: here.some((s) => s.advice.go), hidden: w && missed.length ? linesOf(seen.find((s) => sameItem(s.item, w))?.item || w, missed) : [] };
     const shop = asked[r.place] = tradeFor(r, p);
@@ -741,10 +772,11 @@ function character() {
   }).sort((a, b) => b.score - a.score);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: levelNow(), now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
+  for (const x of found) if (isWeapon(x.slot)) x.at = placesFor(x.slot, on);
   const out = {
     shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, stall: !!s.stall, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, aimNow()) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pageChoice(p, on, rates, goods), buys: refitSet() ? setBuys(goods) : buysShown(p),
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
-    reasons: REASONS, draft: draftShown(), profile: { ...profile, focus: profile.aim }, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), refit: refitSet()?.title || "", small: refitSet()?.small.map(({ name, type }) => ({ name, type })) || [], refits: GUIDES.farmer.skill === exact.state().skill ? GUIDES.farmer.set.title : "", othersBusy: others.state().busy, focuses: aims.AIMS.map(({ id, name }) => ({ id, name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
+    start: startStep(), heroes: heroes(), reasons: REASONS, draft: draftShown(), profile: { ...profile, focus: profile.aim }, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), refit: refitSet()?.title || "", small: refitSet()?.small.map(({ name, type }) => ({ name, type })) || [], refits: GUIDES.farmer.skill === exact.state().skill ? GUIDES.farmer.set.title : "", othersBusy: others.state().busy, focuses: aims.AIMS.map(({ id, name }) => ({ id, name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, level: build.level, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
@@ -753,7 +785,7 @@ function character() {
       detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), aimNow(), p.level), way: planShown(), gems: adviseGems(exact.gems(), profile.keep),
   };
   out.full = fullShown(c, own || found);
-  out.next = nextSteps({ sum: out.full?.sum, list: own || found, runes: out.runes.result?.busy ? null : out.runes.result, holes: out.runes.count, way: out.way, room: out.room, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0,
+  out.next = nextSteps({ enough: enough(), sum: out.full?.sum, list: own || found, runes: out.runes.result?.busy ? null : out.runes.result, holes: out.runes.count, way: out.way, room: out.room, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0,
     check: (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length });
   const sum = out.full?.sum;
   const base = exact.state().base, numbers = base && !profile.manual ? exact.numbers(base) : null, off = new Set((out.full?.steps || []).filter((x) => x.kind === "wear").map((x) => x.place));
@@ -780,7 +812,7 @@ function character() {
   const sheet = sheetOf(numbers || { life: p.life, pool: p.mana, fire: p.fire, cold: p.cold, lightning: p.lightning, chaos: p.chaos, cap: p.caps });
   out.sheet = sheet && { now: sheet, later: afterCampaign(sheet, later()), plan: sum ? sheetOf(sum.now) : null };
   out.plant = build && !profile.manual ? treeNow() : null;
-  out.alerts = alertsOf({ now: sheet, later: out.sheet?.later, needs: p.needs, attrs: p, stale: !profile.manual && out.fresh?.old, tree: out.plant, check: (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length });
+  out.alerts = alertsOf({ enough: enough(), now: sheet, later: out.sheet?.later, needs: p.needs, attrs: p, stale: !profile.manual && out.fresh?.old, tree: out.plant, check: (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length });
   out.nextOne = nextOne({ full: out.full, next: out.next, worth: (e) => gain(e, aim), min: profile.min });
   out.death = deathShown(found, seen, named(on));
   out.settled = exact.settled();
@@ -852,6 +884,7 @@ let recent = ""; // место последней вещи, на которую 
 
 // --- Точный расчёт движком Path of Building ---
 const exact = createExact({
+  worn: () => worn(),
   boss: () => aimNow().w.boss > 0,
   // Поле item: вещь под карточкой, slot: открытое в окне место.
   // need: вещи, от которых зависят комплект и руны.
@@ -902,8 +935,7 @@ function skillsNow() {
 }
 function updateExact() {
   if (!build || profile.manual) return exact.update(null);
-  // Ищем PoB не чаще раза в минуту: его могли поставить, пока окно открыто.
-  if (!engine && Date.now() - engineAt > 60e3) { engineAt = Date.now(); engine = findEngine(engineFolders()); }
+  tuneAct();
   const { file, time } = build, put = {};
   for (const [place, m] of active(marks, build.worn)) {
     if (isFlask(m.item.slot)) continue;
@@ -912,11 +944,32 @@ function updateExact() {
   }
   exact.update(engine, { file, time, penalty: STAGES[profile.stage].penalty, worn: put, skills: skillsNow(), rewards: forEngine(told[owner] || {}, build.talents), talents: activeTalents(learnt[owner], build.talents), read: () => fs.readFileSync(file, "utf8") }, live().map((s) => s.item).filter((i) => !isFlask(i.slot)));
 }
+// Ищем PoB не чаще раза в десять секунд: его могли поставить, пока окно открыто.
+function seekEngine() { if (!engine && Date.now() - engineAt > 10e3) { engineAt = Date.now(); engine = findEngine(engineFolders()); } }
+// Первый запуск: чего не хватает, чтобы окно заработало. Один шаг за раз.
+// hero спрашиваем только у нового игрока и только раз: кого нашли, тот ли это.
+function startStep() {
+  if (profile.manual || (!profile.fresh && (build || profile.numbersAt))) return null; // кто пользовался окном раньше, того не останавливаем
+  if (!build) return { step: engine ? "hero" : "pob", pob: !!pobExe(), lone: foreignBuild || "", bare: emptyBuild || "" };
+  return !engine ? { step: "pob", have: true } : profile.fresh && !profile.met ? { step: "me" } : null;
+}
+// Персонажи из сохранённых файлов: у каждого самый свежий файл. Чужие гайды сюда не попадают.
+function heroes() {
+  const out = new Map();
+  for (const entry of builds) {
+    const b = readBuild(entry), key = b && whose(b);
+    if (!b?.worn.length || (!b.imported && b.file !== build?.file) || profile.own.some((o) => o.file === b.file) || (out.has(key) && b.file !== build?.file)) continue;
+    out.set(key, { file: b.file, name: b.name, level: b.level, className: b.className, time: b.time, on: b.file === build?.file });
+  }
+  return [...out.values()];
+}
 function engineFolders() {
   if (process.env.POB_ENGINE) return [process.env.POB_ENGINE];
   const inside = (dir) => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)); } catch { return []; } };
-  return [...inside(path.join(folder, "..")), ...inside(app.getPath("appData")).filter((d) => /Path of Building/i.test(d)),
-    ...[process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean).flatMap(inside).filter((d) => /Path of Building/i.test(d))];
+  const named = (dir) => inside(dir).filter((d) => /Path.?of.?Building/i.test(path.basename(d))), at = (name) => { try { return app.getPath(name); } catch { return ""; } };
+  return [...(profile.pobApp ? [profile.pobApp, ...inside(profile.pobApp)] : []), ...inside(path.join(folder, "..")), ...inside(app.getPath("appData")).filter((d) => /Path of Building/i.test(d)),
+    ...[process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean).flatMap(inside).filter((d) => /Path of Building/i.test(d)),
+    ...[process.env.LOCALAPPDATA, at("documents"), at("downloads"), at("desktop"), ...(win ? "DEFGHIJKLMNOPQRSTUVWXYZ".split("").map((d) => `${d}:\\`) : [])].filter(Boolean).flatMap(named)];
 }
 function setMarks(next, numbers) {
   marks = next;
@@ -932,9 +985,9 @@ function bareSums() {
 // Куда встанет вещь, если её сейчас отметить надетой.
 function spotFor(item, place = null) {
   // Второе новое кольцо встаёт туда, куда его положили в набор, а без набора на место старого: купленное только что не снимаем.
-  const old = (PLACES[item.slot] || []).filter((p) => PAIR[p] && !bought().includes(p));
+  const at = isWeapon(item.slot) ? placesFor(item.slot, worn()) : PLACES[item.slot] || [], old = at.filter((p) => PAIR[p] && !bought().includes(p));
   place ||= Object.entries(draft()).find(([, id]) => sameItem(itemById(id), item))?.[0] || (old.length === 1 ? old[0] : null);
-  const now = worn(), busyBoth = (PLACES[item.slot] || []).every((p) => now.some((w) => w.place === p));
+  const now = worn(), busyBoth = at.every((p) => now.some((w) => w.place === p));
   const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, known(), exact.get)[0]?.compare?.place : null;
   return place || shown;
 }
@@ -1212,7 +1265,7 @@ function noteForge(item) {
 // Старый и новый вид движок примеряет на одно и то же место, поэтому неважно, надета вещь или нет.
 function forgeShown(item, at) {
   if (forged?.item !== item) return null;
-  const place = (forged.place ||= at || (PLACES[item.slot] || [])[0]), { old, change } = forged;
+  const place = (forged.place ||= at || (isWeapon(item.slot) ? placesFor(item.slot, worn()) : PLACES[item.slot] || [])[0]), { old, change } = forged;
   if (!place || isFlask(item.slot)) return { change };
   if (!exact.state().ready) return { change, waiting: exact.state().busy };
   const key = JSON.stringify([idOf(old), idOf(item), place, laterPenalty()]);
@@ -1226,7 +1279,7 @@ async function judgeItem(item) {
   if (took !== item) took = null;
   renewWorn(item);
   const result = judge(item, current(), named(worn()));
-  if (item?.slot === "bow" && item.props.aps && result.compare?.text === "Это сейчас на тебе") {
+  if (isMartial(item?.slot) && item.props.aps && result.compare?.text === "Это сейчас на тебе") {
     const { phys = 0, ele = 0, aps } = item.props;
     profile.bow = { name: (worn().find((w) => sameItem(w, item)) || item).name, phys, ele, aps };
     store();
@@ -1260,7 +1313,7 @@ function redraw() {
 function draw(item) {
   // Вещи других мест на этот ответ не влияют, незачем пересчитывать и их.
   again = redraw;
-  const near = judged(live().filter((s) => s.item.slot === item.slot)), found = near.find((x) => seen.find((s) => s.id === x.id)?.item === item);
+  const group = groupOf(item.slot, worn()), near = judged(live().filter((s) => groupOf(s.item.slot, worn()) === group)), found = near.find((x) => seen.find((s) => s.id === x.id)?.item === item);
   const on = named(worn()).find((w) => sameItem(w, item));
   const result = { ...(found || (on ? wornCard(on, item, near) : judge(item, current(), named(worn())))), wearKey: profile.wearKey, fresh: freshness() };
   // Надетую вещь с новыми рунами соперницей самой себе не считаем.
@@ -1486,7 +1539,7 @@ ipcMain.handle("save", (_, raw) => {
   disarm();
   failed.clear();
   // Сохранил цифры, значит сверил их.
-  const checked = raw && Object.keys(LIMITS).some((k) => k in raw) ? { numbersAt: Date.now() } : null;
+  const checked = raw && Object.keys(LIMITS).some((k) => k in raw) ? { numbersAt: Date.now(), fresh: false } : null;
   const before = profile.stage;
   if (owner && raw && "levelNow" in raw) { const { levelNow, ...rest } = raw, n = Math.round(Number(levelNow)); raw = { ...rest, levels: { ...profile.levels, [owner]: n >= 1 && n <= 100 ? n : 0 } }; if (n < logged()) setGrown({ no: profile.grown[owner].level }); } // слово игрока главнее журнала
   // Сначала меняем билд: остальное в этой же просьбе относится уже к нему.
@@ -1726,6 +1779,19 @@ ipcMain.handle("gameLog", async (_, op = {}) => {
   pushCharacter();
 });
 ipcMain.handle("openPob", async () => { const exe = pobExe(); return exe ? !(await shell.openPath(exe)) : false; });
+// Сама программа Path of Building: её папку показывают, если мы не нашли.
+ipcMain.handle("pobApp", async (_, get) => {
+  if (get) return void shell.openExternal("https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest");
+  const r = await dialog.showOpenDialog(settings, { title: "Папка, где стоит Path of Building", properties: ["openDirectory"] });
+  if (r.canceled) return { ok: true };
+  const dir = r.filePaths[0], found = findEngine([dir, path.join(dir, ".."), ...(() => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name)); } catch { return []; } })()]);
+  if (!found) return { ok: false, error: "В этой папке нет Path of Building для Path of Exile 2" };
+  profile.pobApp = dir; engine = found;
+  store();
+  refreshBuild();
+  pushCharacter();
+  return { ok: true };
+});
 ipcMain.handle("folder", async () => {
   const r = await dialog.showOpenDialog(settings, { title: "Папка с билдами Path of Building", properties: ["openDirectory"] });
   if (r.canceled) return;

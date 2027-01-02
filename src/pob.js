@@ -3,10 +3,11 @@
 // Формат сверен с настоящим файлом PoB, см. test/pob-sample.xml.
 const fs = require("fs");
 const path = require("path");
-const BOWS = require("./data/bows.json");
+const WEAPONS = require("./data/weapons.json");
+const { isMartial } = require("./places");
 const { takeMod, slotOf, jewelBase, RARITY } = require("./item");
 
-const BOW_NAMES = Object.keys(BOWS).sort((a, b) => b.length - a.length);
+const WEAPON_NAMES = Object.keys(WEAPONS).sort((a, b) => b.length - a.length);
 
 const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 const decode = (s) => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, d, h, n) =>
@@ -23,15 +24,16 @@ function plainLine(raw) {
   }).trim();
 }
 
-// Урона лука в файле нет, считаем его так же, как сам PoB: основа, свойства лука и качество.
-function bowProps(base, mods, quality) {
-  const b = BOWS[base];
+// Урона оружия в файле нет, считаем его так же, как сам PoB: основа, его свойства и качество.
+function weaponProps(base, mods, quality) {
+  const b = WEAPONS[base];
   if (!b) return {};
   const sum = (ref, i) => mods.filter((m) => m.ref === ref).reduce((n, m) => n + (i == null ? m.value : m.values[i] ?? m.value), 0);
   const pair = (kind, [lo, hi] = [0, 0], scale = 1) => (Math.round((lo + sum(`Adds # to # ${kind} Damage`, 0)) * scale) + Math.round((hi + sum(`Adds # to # ${kind} Damage`, 1)) * scale)) / 2;
   return {
     phys: pair("Physical", b.phys, (1 + sum("#% increased Physical Damage") / 100) * (1 + quality / 100)),
     ele: ["Fire", "Cold", "Lightning"].reduce((n, kind) => n + pair(kind), 0) + b.ele.reduce((n, [lo, hi]) => n + (lo + hi) / 2, 0),
+    ...(b.chaos || sum("Adds # to # Chaos Damage") ? { chaos: pair("Chaos", b.chaos) } : {}),
     aps: Math.round(b.aps * (1 + sum("#% increased Attack Speed") / 100) * 100) / 100,
   };
 }
@@ -76,7 +78,7 @@ function parsePobItem(text) {
   item.sockets ||= 0; item.runes ||= [];
   if (quality) item.props.quality = quality;
   // Основу ищем и внутри имени: у волшебных вещей она там.
-  if (item.slot === "bow") Object.assign(item.props, bowProps(BOW_NAMES.find((b) => base.includes(b)), item.mods, quality));
+  if (isMartial(item.slot)) Object.assign(item.props, weaponProps(WEAPON_NAMES.find((b) => base.includes(b)), item.mods, quality));
   return item;
 }
 

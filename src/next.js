@@ -2,13 +2,15 @@
 // «Твои следующие улучшения»: короткий список дел по порядку. Ничего не считает, берёт готовые ответы и говорит, откуда они.
 const { owned, where } = require("./stock");
 const ELEMENTS = [["fire", "огню", "огонь"], ["cold", "холоду", "холод"], ["lightning", "молнии", "молния"]];
-const CAP = 75, MOST = 5;
+const MOST = 5;
 const named = (v) => { const n = new Map(); for (const r of v.places.flatMap((p) => p.runes)) n.set(r.name, (n.get(r.name) || 0) + r.n); return [...n].map(([name, k]) => `${k > 1 ? `${k} × ` : ""}«${name}»`).join(", "); };
 const worth = (e) => (e ? Math.max(0, e.damage || 0) + Math.max(0, e.life || 0) : 0);
 
 // list: вещи, из которых советуем. runes: ответ вкладки «Руны». way: план прокачки. room: чего ждать от находки. now: сопротивления.
 // drop: сколько стихий снимет игра после кампании.
-function nextSteps({ list = [], runes = null, holes = 0, way = null, room = null, sum = null, now = {}, drop = 0, check = 0 }) {
+function nextSteps({ list = [], runes = null, holes = 0, way = null, room = null, sum = null, now = {}, drop = 0, check = 0, enough = 75 }) {
+  const CAP = Math.min(75, enough), early = CAP < 75;
+  if (early) drop = 0; // до конца кампании далеко, вещи ещё сменятся
   const today = [], out = [];
   // Дух держит включённые умения, расчёт их потерю не видит: такую вещь решает сам игрок, в список дел она не идёт.
   const keeps = (e) => !(e.now?.spirit < e.was?.spirit);
@@ -30,8 +32,8 @@ function nextSteps({ list = [], runes = null, holes = 0, way = null, room = null
   // Ниже на вкладке названо нынешнее слабое место. Если руны его поднимут и слабым станет другое, говорим об этом.
   const least = [...all].sort((a, b) => a.own - b.own)[0];
   if (low && low.v - drop < CAP) out.push({ kind: low.k, title: `Ищи сопротивление ${low.name}: не хватает ${CAP - Math.min(CAP, low.v) || drop - (low.v - CAP)}%`, tab: "plan",
-    why: [low.v !== low.own ? `сейчас ${low.own}%, ${sum ? "со всем планом" : "с рунами"} будет ${low.v}%` : `сейчас ${low.v}%, предел ${CAP}%`, low.v >= CAP ? `после кампании игра снимет ещё ${drop}%` : least.k === low.k ? "это самое низкое из трёх стихий" : `сейчас ниже всех ${least.as}, ${least.own}%. ${sum ? "Со всем планом" : "С рунами"} будет ${least.v}%, и ниже всех окажется ${low.as}`] });
-  else if (Number.isFinite(now.chaos) && now.chaos < CAP && low) out.push({ kind: "chaos", title: "Ищи сопротивление хаосу", why: [`сейчас ${Math.round(now.chaos)}%, стихии уже на пределе`] });
+    why: [low.v !== low.own ? `сейчас ${low.own}%, ${sum ? "со всем планом" : "с рунами"} будет ${low.v}%` : `сейчас ${low.v}%, ${early ? `пока хватит ${CAP}%` : `предел ${CAP}%`}`, low.v >= CAP ? `после кампании игра снимет ещё ${drop}%` : least.k === low.k ? "это самое низкое из трёх стихий" : `сейчас ниже всех ${least.as}, ${least.own}%. ${sum ? "Со всем планом" : "С рунами"} будет ${least.v}%, и ниже всех окажется ${low.as}`] });
+  else if (!early && Number.isFinite(now.chaos) && now.chaos < CAP && low) out.push({ kind: "chaos", title: "Ищи сопротивление хаосу", why: [`сейчас ${Math.round(now.chaos)}%, стихии уже на пределе`] });
   const find = (room || []).find((r) => worth(r) >= 2 && !(r.spirit?.now < r.spirit?.was));
   if (find) out.push({ kind: "find", slot: find.slot, place: find.place, title: "", e: find, why: aboutFind(find) });
   return out.slice(0, MOST);

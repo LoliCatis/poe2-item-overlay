@@ -15,7 +15,9 @@ const SITE = "https://www.pathofexile.com/trade2/search/poe2/";
 // Сайт прибавляет к здоровью ещё и силу: одна сила это две единицы здоровья. Проверено на сайте 2027-01-02, кольцо с +26 к силе.
 const LIFE = "# to maximum Life", STR = "# to Strength", PER_STR = 2;
 const LEAGUE = "Conquerors of Wraeclast"; // пока не загрузили цены, своей лиги программа не знает
-const CATEGORY = { ring: "accessory.ring", amulet: "accessory.amulet", belt: "accessory.belt", body_armour: "armour.chest", helmet: "armour.helmet", gloves: "armour.gloves", boots: "armour.boots", quiver: "armour.quiver", bow: "weapon.bow" };
+const CATEGORY = { ring: "accessory.ring", amulet: "accessory.amulet", belt: "accessory.belt", body_armour: "armour.chest", helmet: "armour.helmet", gloves: "armour.gloves", boots: "armour.boots", quiver: "armour.quiver", shield: "armour.shield", focus: "armour.focus", bow: "weapon.bow",
+  sword1: "weapon.onesword", sword2: "weapon.twosword", axe1: "weapon.oneaxe", axe2: "weapon.twoaxe", mace1: "weapon.onemace", mace2: "weapon.twomace", spear: "weapon.spear", flail: "weapon.flail", dagger: "weapon.dagger", claw: "weapon.claw",
+  quarterstaff: "weapon.warstaff", talisman: "weapon.talisman", crossbow: "weapon.crossbow", wand: "weapon.wand", sceptre: "weapon.sceptre", staff: "weapon.staff" };
 // Сайт отказывает слишком тяжёлым запросам: пользы от пятнадцатого свойства всё равно нет.
 const MOST = 14, CAP = 75;
 // Программа не видит, сколько нашёл сайт, поэтому условия ослабляет игрок, по одной ступени за нажатие.
@@ -55,7 +57,7 @@ const round = (n, k) => Math.round(n * k) / k;
 // got: вещи нового набора с местами. Они встают вместо надетых, поэтому надетое на их местах вычитаем, а их строки прибавляем.
 function fullGoals(set, worn, now, { drop = 0, since = 0, got = [] } = {}) {
   const over = (w) => got.some((g) => g.place === w.place), old = worn.filter((w) => FULL.has(w.slot) && (!(w.markedAt >= since) || over(w)));
-  // Лук и колчан старого набора тоже уйдут, и их ловкость с ними. Сколько её просит сам лук, оставляем: новый попросит не меньше.
+  // Оружие старого набора тоже уйдут, и их ловкость с ними. Сколько её просит сам лук, оставляем: новый попросит не меньше.
   const off = [...old, ...worn.filter((w) => !FULL.has(w.slot) && CATEGORY[w.slot] && (!(w.markedAt >= since) || over(w)))], on = got.filter((g) => CATEGORY[g.slot]);
   const bare = (key, ref) => now[key] - off.reduce((n, w) => n + has(w, ref, true), 0) + on.reduce((n, g) => n + has(g, ref, true), 0);
   const need = Object.fromEntries(Object.entries(ELEMENTS).map(([el, ref]) => [el, Math.max(0, (now.caps?.[el] ?? set.res) - (bare(el, ref) - drop))]));
@@ -148,7 +150,7 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   // Уклонение самой вещи сайт считает целиком, вместе с процентами: так в поиск попадает чистое уклонение, а не броня с уклонением.
   const evade = pure ? Math.round((EVADE * level) * (locks.ev ? STEPS[0].evade : how.evade || 0) / 10) * 10 : 0;
   if (evade) { gear.ev = { min: evade }; asks.push({ ref: "ev", min: evade }); notes.push(`уклонение не меньше ${evade}`); }
-  const dps = slot === "bow" && item.props ? bowDps(item) : 0;
+  const dps = item.props ? bowDps(item) : 0;
   if (dps && (how.dps || locks.dps)) { gear.dps = { min: Math.round(dps * (locks.dps ? STEPS[0].dps : how.dps)) }; asks.push({ ref: "dps", min: gear.dps.min }); notes.push(`урон в секунду не меньше ${gear.dps.min}`); }
   // Сумма по отдельным строкам лука об уроне говорит плохо: чистый физический лук набирает мало. Судит урон в секунду.
   const min = gear.dps ? Math.min(low, BOW_MIN) : low;

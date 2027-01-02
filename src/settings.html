@@ -11,6 +11,7 @@
 <header>
 <img src="cat.svg" alt="" width="44" height="44">
 <div><h1 id="name"></h1><p id="from"></p></div>
+<select id="who" aria-label="Другой персонаж" hidden></select>
 <div id="stages" role="group" aria-label="Для какого этапа считать"></div>
 <button class="btn" id="refresh" type="button"></button>
 </header>
@@ -44,7 +45,7 @@
 <section class="plate">
 <h2>Твой персонаж</h2>
 <label>Файл из Path of Building<select id="pobFile"></select></label>
-<div class="buttons"><button class="btn" id="pick" type="button">Выбрать папку с билдами</button></div>
+<div class="buttons"><button class="btn" id="pick" type="button">Выбрать папку с билдами</button><button class="btn" id="pobApp" type="button">Где стоит Path of Building</button></div>
 <p>Надетое, сопротивления и урон всегда берутся отсюда. Выбранный билд их не меняет.</p>
 </section>
 <section class="plate">

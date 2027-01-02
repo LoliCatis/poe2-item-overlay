@@ -152,7 +152,7 @@ test("ману у босса считаем по бою с боссом", () => 
 });
 test("в новом наборе пример не теряет стихии старой вещи: их добирает остальной набор", () => {
   const plan = roomPlan([{ ...gloves, place: "Gloves" }], { level: 66 })[0], each = [...plan.adds.prefix, ...plan.adds.suffix].map((a) => ({ damage: a.refs[0] === "#% increased Attack Speed" ? 9 : 0, life: 0 }));
-  const cold = (points) => bestFind(plan, each, "even", points).mods.flat().filter((l) => /Cold Resistance/.test(l));
+  const cold = (points) => bestFind(plan, each, "even", points).mods.flat().filter((l) => /^\+.*Cold Resistance/.test(l));
   assert.deepEqual([cold(null), cold({})], [[], ["+20% to Cold Resistance"]]);
 });
 test("первым делом не советуем вещь, от которой по цели толку нет", () => {

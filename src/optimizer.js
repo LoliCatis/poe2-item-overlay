@@ -14,7 +14,7 @@ const BUDGET = 2500;  // предел проверок на один подбо�
 const SWAP_COST = 1.5, LEAST = 3; // каждая замена должна окупаться, а весь комплект быть заметным
 const LOSS_COST = 3.5; // замена, которая отнимает скорость атаки, пробивание или особое свойство, должна дать хотя бы 5%
 const ELEMENTS = ["fire", "cold", "lightning"], FULL = 75;
-const HOLD = { resists: "Не опускать сопротивления", mana: "Не терять ману при стрельбе" };
+const HOLD = { resists: "Не опускать сопротивления", mana: "Не терять ману в бою" };
 
 const FAINT = 2.5; // столько должна дать пара, чтобы назвать её хотя бы небольшим выигрышем
 const SLIP = 1, GAP = 2; // на столько процентов и единиц сопротивления в такой паре ещё можно просесть
@@ -78,7 +78,7 @@ function trust(items) {
   const doubt = items.filter((i) => i.sure && i.sure.level !== "high");
   return doubt.length ? { level: doubt.some((i) => i.sure.level === "low") ? "low" : "medium", text: doubt.map((i) => `«${i.name}»: ${i.sure.text}`).join("; ") } : { level: "high", text: "все свойства поняты" };
 }
-// Урон берём меньший из двух: со всеми эффектами и обычным выстрелом.
+// Урон берём меньший из двух: со всеми эффектами и без временных эффектов.
 const careful = (e) => ({ ...e, damage: Math.min(e.damage, e.hit ?? e.damage) });
 // Вещь не помогает надеть саму себя. Движок смотрит на итог, поэтому её прибавку к характеристикам вычитаем.
 const unaided = (items, e) => aided(items.flatMap((i) => i.asks || []), e);
@@ -144,7 +144,7 @@ function* search(list, { keep = [], hold = [], risk = 10, budget = null, aim = "
   // Пара из двух вещей, каждая из которых одна сделала бы хуже. Выигрыш мал для настоящего совета, но сам игрок её не заметит.
   // Такую называем одну и отдельно, и только если она ничего не отнимает.
   const single = new Set(alone.map((x) => `${x.place}=${x.id}`)), rules = { keep, hold, risk }, aims = MODES.filter((m) => ["damage", "life"].includes(m.id));
-  // Размен небольшим выигрышем не называем: не падает ни урон (и по боссу, и обычным выстрелом), ни живучесть, ни здоровье с маной, ни сопротивления.
+  // Размен небольшим выигрышем не называем: не падает ни урон (и по боссу, и без временных эффектов), ни живучесть, ни здоровье с маной, ни сопротивления.
   const whole = ({ was, now, ...e }) => [e.damage, e.hit, e.life].every((n) => n == null || n > -SLIP) && ["boss", "hitBoss", "life", "pool"].every((k) => !(was[k] > 0) || now[k] == null || now[k] > was[k] * (1 - SLIP / 100)) && [...ELEMENTS, "chaos"].every((k) => was[k] == null || now[k] == null || now[k] > was[k] - GAP);
   const worthy = (s) => whole(s.e) && !breach(s.items, s.e, rules) && !(s.e.now.spirit < s.e.was.spirit) && !contest(together(s.items), s.e, { keep }, true);
   const faint = [...known.values()].filter((s) => s.items.length === 2 && s.items.every((x) => !x.dear && single.has(`${x.place}=${x.id}`)) && worthy(s))

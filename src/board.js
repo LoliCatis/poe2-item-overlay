@@ -8,7 +8,7 @@ function sheetOf(n) {
   if (!n) return null;
   const v = (x) => (Number.isFinite(x) ? x : null), res = (k, cap) => { const full = v(n.full?.[k] ?? n[k]); return { v: full == null ? v(n[k]) : Math.min(full, cap), full, cap, over: full == null ? null : Math.max(0, full - cap) }; };
   return { damage: v(n.damage), boss: v(n.boss), hit: v(n.hit), rate: v(n.rate), arrows: v(n.arrows), pierce: v(n.pierce), chain: v(n.chain), flight: v(n.flight), crit: v(n.crit), critMulti: v(n.critMulti), accuracy: v(n.accuracy), loot: v(n.loot),
-    life: v(n.life), pool: v(n.pool), endure: v(n.endure), evade: v(n.evade), evasion: v(n.evasion), run: v(n.run), spirit: v(n.spirit), spiritFree: v(n.spiritFree), mana: n.mana || null, manaRegen: v(n.regen), manaCost: v(n.cost), hits: n.hits || null,
+    life: v(n.life), pool: v(n.pool), endure: v(n.endure), evade: v(n.evade), evasion: v(n.evasion), armour: v(n.armour), es: v(n.es), run: v(n.run), spirit: v(n.spirit), spiritFree: v(n.spiritFree), mana: n.mana || null, manaRegen: v(n.regen), manaCost: v(n.cost), hits: n.hits || null,
     resists: { fire: res("fire", n.cap?.fire ?? 75), cold: res("cold", n.cap?.cold ?? 75), lightning: res("lightning", n.cap?.lightning ?? 75), chaos: res("chaos", 75) } };
 }
 // Сопротивления снимает конец кампании. Остальное от него не зависит, кроме живучести: её после кампании знает только полный расчёт.
@@ -22,21 +22,21 @@ function afterCampaign(sheet, drop) {
 const CHAOS = 30, SLOW = 25;
 const LOW = { fire: "Огонь", cold: "Холод", lightning: "Молния" }, DRY = 30, TIGHT = 60;
 // Что требует внимания, по важности. Текст до 40 знаков, подробность отдельно.
-function alertsOf({ now, later = null, needs = {}, attrs = {}, stale = false, tree = null, check = 0 }) {
+function alertsOf({ now, later = null, needs = {}, attrs = {}, stale = false, tree = null, check = 0, enough = 75 }) {
   const out = [], put = (key, level, text, more, tab) => out.push({ key, level, text, more, tab });
   if (!now) return out;
-  const s = now.mana?.seconds;
-  if (s != null && s < TIGHT) put("mana", s < DRY ? "bad" : "warn", `Маны на ${s} с стрельбы`, `Если стрелять без остановки, уходит ${comma(-now.mana.net)} маны в секунду сверх возврата. Фляги и мана с убийств не посчитаны`, "gems");
+  const s = now.mana?.seconds, early = enough < 75;
+  if (s != null && s < TIGHT) put("mana", s < DRY ? "bad" : "warn", `Маны на ${s} с боя`, `Если бить без остановки, уходит ${comma(-now.mana.net)} маны в секунду сверх возврата. Фляги и мана с убийств не посчитаны`, "gems");
   if (now.spiritFree < 0) put("spirit", "bad", `Не хватает духа: ${Math.ceil(-now.spiritFree)}`, "Одно из постоянных умений выключено", "gems");
   for (const [k, name] of [["str", "силы"], ["dex", "ловкости"], ["int", "интеллекта"]]) { const lack = Math.ceil((needs[k] || 0) - (attrs[k] ?? Infinity)); if (lack > 0) put(k, "bad", `Не хватает ${name}: ${lack}`, "Вещь или камень с этим требованием не работает", "plan"); }
-  const short = (sheet) => Object.keys(LOW).map((k) => [k, sheet?.resists[k]]).filter(([, r]) => r?.full != null && r.full < r.cap), low = short(now);
-  for (const [k, a] of low) { const b = later?.resists[k]; put(k, a.cap - a.full >= 20 ? "bad" : "warn", `${LOW[k]} ${Math.round(a.full)}% из ${a.cap}%`, b ? `После кампании станет ${Math.round(b.full)}%` : "", "runes"); }
+  const short = (sheet) => Object.keys(LOW).map((k) => [k, sheet?.resists[k]]).filter(([, r]) => r?.full != null && r.full < (early ? enough : r.cap)), low = short(now);
+  for (const [k, a] of low) { const b = later?.resists[k]; put(k, (early ? enough : a.cap) - a.full >= 20 ? "bad" : "warn", `${LOW[k]} ${Math.round(a.full)}% ${early ? `, пока хватит ${enough}%` : `из ${a.cap}%`}`.replace(" ,", ","), early ? "" : b ? `После кампании станет ${Math.round(b.full)}%` : "", "runes"); }
   // Сейчас закрыто, а после кампании нет: одной строкой, чтобы три стихии не вытеснили остальное.
-  const soon = short(later).filter(([k]) => !low.some((x) => x[0] === k));
+  const soon = early ? [] : short(later).filter(([k]) => !low.some((x) => x[0] === k));
   if (soon.length) put("later", "warn", `После кампании просядут: ${soon.map(([k]) => LOW[k].toLowerCase()).join(", ")}`, soon.map(([k, r]) => `${LOW[k]} станет ${Math.round(r.full)}%`).join(", "), "runes");
   const chaos = now.resists.chaos.v;
-  if (chaos != null && chaos < CHAOS) put("chaos", "warn", `Хаос всего ${Math.round(chaos)}%`, "", "pick");
-  if (now.run != null && now.run < SLOW) put("run", "warn", `Скорость бега +${Math.round(now.run)}%`, "", "pick");
+  if (!early && chaos != null && chaos < CHAOS) put("chaos", "warn", `Хаос всего ${Math.round(chaos)}%`, "", "pick");
+  if (!early && now.run != null && now.run < SLOW) put("run", "warn", `Скорость бега +${Math.round(now.run)}%`, "", "pick");
   // Дерево и камни берём из файла. Дорос после него, значит новых талантов расчёт не видит.
   if (tree?.behind > 0) put("tree", "warn", `Дерево из файла на ${tree.file} уровне`, `Сейчас ${tree.level}. Талантов, которых расчёт не видит: до ${tree.behind}. Отметь их или импортируй персонажа заново`, "tree");
   if (tree?.reset) put("reset", "warn", "Похоже, таланты сброшены", "В журнале игры есть сброс после сохранения файла. Если это твой персонаж, импортируй его заново", "sync");

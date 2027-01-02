@@ -76,7 +76,7 @@ function prices(view, e, up) {
   if (!was || !now) return out;
   // По боссу берём худший из двух расчётов.
   const [all, hit] = ["boss", "hitBoss"].map((k) => (was[k] > 0 && now[k] != null ? (1 - now[k] / was[k]) * 100 : 0)), boss = Math.max(0, all, hit);
-  if (boss >= 2 && up < boss * 3) out.push(`урон по боссу ${hit > all + 0.05 ? "обычным выстрелом " : ""}${minus(boss)}`);
+  if (boss >= 2 && up < boss * 3) out.push(`урон по боссу ${hit > all + 0.05 ? "без временных эффектов " : ""}${minus(boss)}`);
   // При малой прибавке эти свойства строже проверяет losses.
   if (up >= SMALL_GAIN) for (const x of comfort(view, e)) {
     if (x.id === "speed" && x.drop >= 10 && up < x.drop * 3) out.push(`скорость атаки ${minus(x.drop)}`);
@@ -85,7 +85,7 @@ function prices(view, e, up) {
   const slots = comfort(view, e).find((x) => x.id === "charms" && x.drop > 0);
   if (slots) out.push(`мест под обереги станет ${slots.to} вместо ${slots.from}`);
   const dry = thirst(e);
-  if (dry != null) out.push(`мана при стрельбе кончится за ${dry} с`);
+  if (dry != null) out.push(`мана в бою кончится за ${dry} с`);
   if (was.life > 0 && now.life < was.life * 0.85) out.push(`здоровье −${Math.round(was.life - now.life)}`);
   for (const f of holes(e).falls) out.push(`${f.replace(" ", " упадёт до ")}`);
   if (was.chaos - now.chaos >= 20 && now.chaos < 0) out.push(`хаос упадёт до −${Math.abs(now.chaos)}%`);
@@ -104,7 +104,7 @@ function bar(e) {
   if (now.spirit < was.spirit) return { hard: `потеряешь ${Math.round(was.spirit - now.spirit)} духа`, soft: "" };
   if (e.speed <= -10) return { hard: `бег медленнее на ${Math.round(-e.speed)}%`, soft: "" };
   const dry = thirst(e);
-  if (dry != null) return { hard: `мана кончится за ${dry} с стрельбы`, soft: "" };
+  if (dry != null) return { hard: `мана кончится за ${dry} с боя`, soft: "" };
   // Сопротивление мерим до предела и на обоих этапах: запас сверх 75% терять можно.
   let worst = null;
   for (const x of [e, later]) if (x?.was && x.now) for (const [key, name] of Object.entries(ELEMENTS)) {
@@ -120,7 +120,7 @@ function contest(view, e, profile, openly = false) {
   const pinned = lost.filter((x) => profile.keep?.includes(x.id));
   if (pinned.length) return `упадёт ${pinned.map(name).join(", ")}, а ты просил не терять`;
   const up = Math.max(e.damage || 0, e.life || 0), shot = Math.min(e.damage || 0, e.hit ?? (e.damage || 0));
-  if (view.again > 0 && shot < view.again) return `расчёт не учёл повторный выстрел твоего лука (шанс ${view.again}%), точная прибавка неизвестна. Свой лук пока сохрани`;
+  if (view.again > 0 && shot < view.again) return `расчёт не учёл повтор умения от твоего оружия (шанс ${view.again}%), точная прибавка неизвестна. Своё оружие пока сохрани`;
   const gone = up < SMALL_GAIN ? losses(view, e) : [], price = openly ? [] : prices(view, e, up);
   const said = [gone.length && `потеряешь: ${gone.join(", ")}`, price.join(", ")].filter(Boolean).join("; ");
   return said ? `прибавка ${up < SMALL_GAIN ? "всего " : ""}${show(up)}%, но ${said}` : "";

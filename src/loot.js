@@ -4,6 +4,7 @@
 const DATA = require("./data/loot.json"), GEMS = require("./data/gems.json"), SUPPORTS = require("./data/supports.json");
 const { options, potential } = require("./potential");
 const { judge } = require("./judge");
+const { MARTIAL, NAMES: SLOT, augments, isWeapon } = require("./places");
 const { plural } = require("./words");
 const { knows } = require("./market");
 const { judgeMap, plainNumbers, NAME } = require("./waystone");
@@ -56,8 +57,8 @@ function spend(en, worn, profile) {
   if (/Exalted Orb$/.test(en) && /^(Greater |Perfect )?Exalted/.test(en)) return orb("Сфера возвышения", "Среди надетого не вижу редкой вещи со свободным местом.");
   if (/^(Greater |Perfect )?Regal Orb$/.test(en)) return orb("Сфера царей", "Она делает волшебную вещь редкой, а таких с двумя свойствами на тебе не вижу.");
   if (/^(Greater |Perfect )?Orb of Augmentation$/.test(en)) return orb("Сфера усиления", "Нужна волшебная вещь с одним свойством, на тебе таких не вижу.", false);
-  if (en === "Blacksmith's Whetstone") return quality(["bow"], "Точильный камень");
-  if (en === "Armourer's Scrap") return quality(["body_armour", "helmet", "gloves", "boots"], "Деталь доспеха");
+  if (en === "Blacksmith's Whetstone") return quality(MARTIAL, "Точильный камень");
+  if (en === "Armourer's Scrap") return quality(["body_armour", "helmet", "gloves", "boots", "shield", "focus"], "Деталь доспеха");
   return null;
 }
 const TIPS = [
@@ -91,17 +92,15 @@ function judgeCurrency(t, { worn, profile }) {
 }
 
 // --- Руны и прочие усилители ---
-const FITS = { bow: ["Bow", "Crossbow Bow or Spear", "Martial Weapon", "Martial Weapon Wand or Staff", "Martial Or Caster Weapon"], helmet: ["Helmet", "Armour"], body_armour: ["Body Armour", "Armour"], gloves: ["Gloves", "Armour"], boots: ["Boots", "Armour"] };
-const SLOT = { bow: "Лук", helmet: "Шлем", body_armour: "Нагрудник", gloves: "Перчатки", boots: "Сапоги" };
 const ELEMENT = { fire: /сопротивлению огню/i, cold: /сопротивлению холоду/i, lightning: /сопротивлению молнии/i, chaos: /сопротивлению хаосу/i };
 // Куда и зачем. later: сопротивления в me уже после кампании, before: те, что сейчас. holes: свободные гнёзда надетого, первым то место, которое менять не скоро.
 // plan: места, куда эту руну ставит общий расчёт рун, null: расчёта нет.
 const capped = (v, cap) => Math.min(v, cap), pctOf = (v) => `${Math.round(v)}%`;
-function judgeRune(t, { resists, later = false, before = null, caps, holes = null, plan = null }) {
-  // Места с одинаковым действием сводим в одну строку.
-  const same = new Map(), lineOf = {};
-  for (const [slot, keys] of Object.entries(FITS)) { const text = ["All", ...keys].flatMap((k) => t.runes?.[k] || []).join("; "); if (text) { same.set(text, [...(same.get(text) || []), SLOT[slot]]); lineOf[slot] = text; } }
-  const effects = [...same].map(([text, slots]) => `${slots.map((s, i) => (i ? s.toLowerCase() : s)).join(", ")}: ${text}`), row = (text, label, grade = "unknown") => ({ text, ref: "", weight: 0, grade, label });
+function judgeRune(t, { resists, later = false, before = null, caps, holes = null, plan = null, worn = [] }) {
+  // Места с одинаковым действием сводим в одну строку. Оружие называем только своё, чужое игроку ни к чему.
+  const same = new Map(), lineOf = {}, mine = worn.map((w) => w.slot), armed = mine.some(isWeapon);
+  for (const slot of Object.keys(SLOT).filter((s) => !isWeapon(s) || (armed ? mine.includes(s) : !["quiver", "shield", "focus"].includes(s)))) { const text = ["All", ...augments(slot)].flatMap((k) => t.runes?.[k] || []).join("; "); if (text) { same.set(text, [...(same.get(text) || []), SLOT[slot]]); lineOf[slot] = text; } }
+  const effects = [...same].map(([text, slots]) => `${(slots.length > 6 ? ["Оружие"] : slots).map((s, i) => (i ? s.toLowerCase() : s)).join(", ")}: ${text}`), row = (text, label, grade = "unknown") => ({ text, ref: "", weight: 0, grade, label });
   const base = { name: t.ru, base: "Усилитель в гнездо вещи", icon: "jewel", rarity: "other", lined: true, facts: [], notes: ["Из гнезда её не вынуть, только заменить другой."] };
   if (!effects.length) return { ...base, stats: [], advice: { label: "Тебе не подходит", tone: "trash", why: "она для другого оружия или щита" } };
   const key = Object.keys(ELEMENT).find((k) => Object.values(lineOf).some((l) => ELEMENT[k].test(l))), gives = key && parseInt((Object.values(lineOf).find((l) => ELEMENT[key].test(l)).match(/(\d+)%/) || [])[1], 10), names = { ...NAME, chaos: "хаос" };

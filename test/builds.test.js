@@ -34,7 +34,7 @@ test("непосчитанное не называем ненужным, а ба
   assert.deepEqual([stat(blind).label, blind.score, blind.label], ["Не посчитал", null, "Не посчитал"]);
   assert.equal(rank([{ id: 1, item }], P, [])[0].advice.label, "Недостаточно данных");
   const known = judge(item, { ...P, worth: { ring: { [LIGHT]: { damage: 0, life: 0 } } } });
-  assert.equal(stat(known).label, "Не нужно");
+  assert.equal(stat(known).label, "Не влияет");
   assert.ok(known.score > 0);
 });
 test("гайд без своих важностей не подставляет чужие", () => {

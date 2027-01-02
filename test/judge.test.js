@@ -26,7 +26,7 @@ test("английский лук: DPS и разбор урона", () => {
   assert.equal(item.props.phys, 48.5);
   assert.equal(item.props.ele, 86);
   const r = judge(item, P);
-  assert.ok(r.dps.startsWith("DPS 161"));
+  assert.ok(r.dps.startsWith("урон в секунду 161"));
   assert.equal(stat(r, "#% increased Light Radius").grade, "trash");
 });
 test("кольцо без подробного текста, неизвестный стат не ругаем", () => {

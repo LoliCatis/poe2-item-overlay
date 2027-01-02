@@ -7,10 +7,7 @@ const { toEnglish } = require("./english");
 
 const { gain, terms, axes } = require("./aims");
 
-const PLACES = {
-  bow: ["Weapon 1"], quiver: ["Weapon 2"], helmet: ["Helmet"], body_armour: ["Body Armour"], gloves: ["Gloves"],
-  boots: ["Boots"], amulet: ["Amulet"], belt: ["Belt"], ring: ["Ring 1", "Ring 2"],
-};
+const { PLACES, placesFor, handsFull } = require("./places");
 
 // Папка PoB для PoE 2: рядом с программой или в обычном месте установки.
 function findEngine(folders) {
@@ -59,7 +56,7 @@ function client(spawn, log = () => {}) {
 const pct = (a, b) => (b > 0 && Number.isFinite(a) ? (a / b - 1) * 100 : null);
 // Сверяем вещь, собранную PoB, с числами из игры: не сошлась, значит и итогу верить нельзя.
 function matches(item, own = {}) {
-  return ["phys", "ele", "aps", "evasion", "armour", "es"].every((k) => {
+  return ["phys", "ele", "chaos", "aps", "evasion", "armour", "es"].every((k) => {
     const game = item.props[k] || 0;
     return !game || Math.abs((own[k] || 0) - game) <= Math.max(k === "aps" ? 0.02 : 2, game * 0.03);
   });
@@ -87,12 +84,12 @@ function weigh(e, focus = "even", min = 1) {
   if (e.broken?.length || Math.abs(e.speed || 0) >= RUN || up >= min || kind === "same") return kind;
   return down < min ? "same" : "worse";
 }
-// Урон считаем дважды: со всеми эффектами и обычным выстрелом. Если выводы разные, прямо говорим об этом и решает игрок.
+// Урон считаем дважды: со всеми эффектами и без временных эффектов. Если выводы разные, прямо говорим об этом и решает игрок.
 function weighBoth(e, focus = "even", min = 1) {
   const all = weigh(e, focus, min), hit = e.hit == null ? all : weigh({ ...e, damage: e.hit, boss: pct(e.now?.hitBoss, e.was?.hitBoss) ?? e.hit }, focus, min);
   if (all === hit) return { kind: all, split: "" };
   const digits = Math.round(e.damage) === Math.round(e.hit) ? 1 : 0, show = (n) => { const v = Math.abs(n).toFixed(digits).replace(".", ","); return Number(v.replace(",", ".")) ? `${n > 0 ? "+" : "−"}${v}%` : "так же"; };
-  const split = `обычным выстрелом урон ${show(e.hit)}, со всеми эффектами ${show(e.damage)}${Math.abs(e.life) >= 1 ? `, живучесть ${e.life > 0 ? "+" : "−"}${Math.abs(Math.round(e.life))}%` : ""}`;
+  const split = `без временных эффектов урон ${show(e.hit)}, с ними ${show(e.damage)}${Math.abs(e.life) >= 1 ? `, живучесть ${e.life > 0 ? "+" : "−"}${Math.abs(Math.round(e.life))}%` : ""}`;
   return { kind: [all, hit].every((k) => k === "same" || k === "worse") ? "same" : "trade", split };
 }
 const RUN = 5; // скорость бега меньше этого вывода не меняет
@@ -113,13 +110,13 @@ function mana(o, net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) -
 // Самый сильный удар каждого типа, который персонаж переживёт с полным здоровьем.
 const HITS = { physical: "Physical", fire: "Fire", cold: "Cold", lightning: "Lightning", chaos: "Chaos" };
 const hits = (o) => (o.PhysicalMaximumHitTaken > 0 ? Object.fromEntries(Object.entries(HITS).map(([k, n]) => [k, o[`${n}MaximumHitTaken`]])) : null);
-const numbers = (o) => ({ hits: hits(o), armour: o.Armour, evasion: o.Evasion, damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, full: { fire: o.FireResistTotal, cold: o.ColdResistTotal, lightning: o.LightningResistTotal }, cap: { fire: o.FireResistMax ?? 75, cold: o.ColdResistMax ?? 75, lightning: o.LightningResistMax ?? 75 }, spirit: o.Spirit, spiritFree: o.SpiritUnreserved, regen: o.ManaRegenRecovery, cost: o.ManaPerSecondCost, loot: o.EffectiveLootRarityMod == null ? null : Math.round((o.EffectiveLootRarityMod - 1) * 100), evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, pierce: o.PierceCount, chain: o.ChainMax, flying: o.FlightDamage > 0, flight: o.ProjectileSpeedMod == null ? null : Math.round((o.ProjectileSpeedMod - 1) * 100), crit: o.PreEffectiveCritChance, critMulti: o.CritMultiplier, accuracy: o.AccuracyHitChance, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), manaBoss: o.BossManaNet == null ? null : mana(o, o.BossManaNet), str: o.Str, dex: o.Dex, int: o.Int, fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+const numbers = (o) => ({ hits: hits(o), armour: o.Armour, evasion: o.Evasion, es: o.EnergyShield, damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, full: { fire: o.FireResistTotal, cold: o.ColdResistTotal, lightning: o.LightningResistTotal }, cap: { fire: o.FireResistMax ?? 75, cold: o.ColdResistMax ?? 75, lightning: o.LightningResistMax ?? 75 }, spirit: o.Spirit, spiritFree: o.SpiritUnreserved, regen: o.ManaRegenRecovery, cost: o.ManaPerSecondCost, loot: o.EffectiveLootRarityMod == null ? null : Math.round((o.EffectiveLootRarityMod - 1) * 100), evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, pierce: o.PierceCount, chain: o.ChainMax, flying: o.FlightDamage > 0, flight: o.ProjectileSpeedMod == null ? null : Math.round((o.ProjectileSpeedMod - 1) * 100), crit: o.PreEffectiveCritChance, critMulti: o.CritMultiplier, accuracy: o.AccuracyHitChance, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), manaBoss: o.BossManaNet == null ? null : mana(o, o.BossManaNet), str: o.Str, dex: o.Dex, int: o.Int, fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
 // О чём предупредить даже на короткой карточке.
 function warnings(was, now) {
   const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);
   if (boss != null && boss <= -1 && usual > -1) out.push(`По боссу урон меньше на ${Math.round(-boss)}%`);
   if (now.mana?.seconds != null && now.mana.seconds < 60 && (was.mana?.seconds == null || now.mana.seconds < was.mana.seconds * 0.9)) {
-    out.push(`При стрельбе без фляг мана кончится за ${now.mana.seconds} с${was.mana?.seconds ? `, сейчас за ${was.mana.seconds} с` : ""}`);
+    out.push(`В бою без фляг мана кончится за ${now.mana.seconds} с${was.mana?.seconds ? `, сейчас за ${was.mana.seconds} с` : ""}`);
   }
   return out;
 }
@@ -167,13 +164,13 @@ const ids = new WeakMap();
 const idOf = (item) => { if (!ids.has(item)) ids.set(item, hash(JSON.stringify(item))); return ids.get(item); };
 const hash = (text) => createHash("sha1").update(text).digest("base64");
 // Версия самого движка: после обновления Path of Building прежним числам не верим.
-const SHAPE = 40; // состав чисел в ответе. Поменяли его, и сохранённые ответы прошлых версий уже не подходят
+const SHAPE = 41; // состав чисел в ответе. Поменяли его, и сохранённые ответы прошлых версий уже не подходят
 const engineMark = (root) => { for (const f of [path.join(root, "manifest.xml"), path.join(root, "..", "manifest.xml")]) try { return hash(fs.readFileSync(f)); } catch { /* в другом месте */ } return ""; };
 const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"].map((k) => Math.round((base[k] || 0) * 100) / 100).join();
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 // first: вещь и места, на которые сейчас смотрят, их считаем раньше остальных. saved: { get, put }, память между запусками.
-function createExact({ spawn, log, changed, boss = () => false, first = () => ({}), saved = null }) {
+function createExact({ spawn, log, changed, boss = () => false, first = () => ({}), saved = null, worn = () => null }) {
   let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, plant = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), outfits = {}, wanted = null, room = null, measured = new Map(), roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
   let full = null, fullKey = "";
   let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
@@ -423,13 +420,15 @@ function createExact({ spawn, log, changed, boss = () => false, first = () => ({
         }
         if (!left.length) { store(); if (old) { old = null; changed(); } }
         if (!item) { if (wanted) await nextUpgrade(); else if (quests.length) await nextQuest(quests[0]); else if (roomWanted) await nextRoom(); continue; }
-        const source = toEnglish(item), now = results;
-        const r = source ? await timed(item, "swap", () => c.ask({ cmd: "swap", item: source, slots: PLACES[item.slot] }, 10000)) : { error: "не знаю английского имени основы" };
+        const source = toEnglish(item), now = results, on = worn(), at = PLACES[item.slot] && placesFor(item.slot, on);
+        // В руки её сейчас не взять: вторая рука занята. Без этого движок посчитал бы обе вещи сразу.
+        if (at && !at.length) { results.set(item, { error: handsFull(item.slot, on), hands: true }); changed(item); continue; }
+        const r = source ? await timed(item, "swap", () => c.ask({ cmd: "swap", item: source, slots: at }, 10000)) : { error: "не знаю английского имени основы" };
         let got = { ...readSwap(item, source, r, absent), wornMissed, repeats };
         // Старые записи не хранят качество. Если вещь разошлась с игрой ровно на него, подбираем и проверяем заново.
         const quality = !got.error && !got.exact && !item.v && missingQuality(item, r.own);
         if (quality && base) {
-          const again = readSwap(item, source, await c.ask({ cmd: "swap", item: { ...source, quality }, slots: PLACES[item.slot] }, 10000), absent);
+          const again = readSwap(item, source, await c.ask({ cmd: "swap", item: { ...source, quality }, slots: at }, 10000), absent);
           if (again.exact) got = { ...again, wornMissed, repeats, quality };
         }
         if (now !== results) continue;

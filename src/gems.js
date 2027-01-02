@@ -21,8 +21,8 @@ const SHOCKED = /\b(is|are) electrocuted|electrocuted (enem|target)|when .*elect
 // С такой поддержкой долго не пострелять: мешает условие или кончается запас, а расчёт этого не знает.
 const LIMITED = [
   [/can only be used|cannot be used (until|unless)/i, "с этим камнем нельзя бить без остановки, а расчёт считает, что можно"],
-  [/consume a percentage of your maximum \w+ Flask charges/i, "камень тратит заряды флакона на каждый выстрел, а расчёт считает, что они не кончаются"],
-  [/consume an? (Power|Frenzy|Endurance) Charge|spend Rage to|consume a Corpse/i, "камень тратит накопленное на каждый выстрел, а расчёт считает, что запас не кончается"],
+  [/consume a percentage of your maximum \w+ Flask charges/i, "камень тратит заряды флакона на каждое применение, а расчёт считает, что они не кончаются"],
+  [/consume an? (Power|Frenzy|Endurance) Charge|spend Rage to|consume a Corpse/i, "камень тратит накопленное на каждое применение, а расчёт считает, что запас не кончается"],
 ];
 const needs = (x, lost) => lost.some((a) => a[2].test(x.text || ""));
 function price(now, was) {
@@ -38,7 +38,7 @@ function price(now, was) {
   if (less("TotalEHP", 1)) out.push(`живучесть −${Math.round(-ratio(now.TotalEHP, was.TotalEHP))}%`);
   const lost = gone(now, was).map((x) => x[1]);
   if (lost.length) out.push(`умение больше не накладывает ${lost.join(", ")}`);
-  if (was.ManaPerSecondCost > 0 && ratio(now.ManaPerSecondCost || 0, was.ManaPerSecondCost) >= 5) out.push(`мана на стрельбу +${Math.round(ratio(now.ManaPerSecondCost, was.ManaPerSecondCost))}%`);
+  if (was.ManaPerSecondCost > 0 && ratio(now.ManaPerSecondCost || 0, was.ManaPerSecondCost) >= 5) out.push(`мана на умение +${Math.round(ratio(now.ManaPerSecondCost, was.ManaPerSecondCost))}%`);
   return out;
 }
 // Требование растёт от самих поддержек: по пять единиц характеристики на каждую своего цвета. Сколько их всего, считает движок.
@@ -83,7 +83,7 @@ function option(t, g, held, raw) {
 const HELD = { speed: "Speed", flight: "ProjectileSpeedMod", arrows: "ProjectileCount", pierce: "PierceCount" };
 const robs = (t, was, keep) => keep.some((k) => HELD[k] && (was[HELD[k]] || 0) - (t[HELD[k]] || 0) > (was[HELD[k]] || 0) * 0.005);
 function verdict(g, options, blind) {
-  if (!g.judged) return { tone: "calm", text: g.helps != null ? `Нужно ради усиления главного умения: с ним его урон больше на ${Math.round(g.helps)}%. По собственному урону его не сужу.` : g.attack ? "Обычный выстрел без умения. Советов по нему не даю." : g.herald ? "Урон этого вестника расчёт не видит: он срабатывает от убийств. Поэтому пользу поддержек сравнить не могу." : "Урона не наносит, поэтому пользу поддержек расчётом не сравнить." };
+  if (!g.judged) return { tone: "calm", text: g.helps != null ? `Нужно ради усиления главного умения: с ним его урон больше на ${Math.round(g.helps)}%. По собственному урону его не сужу.` : g.attack ? "Обычный удар без умения. Советов по нему не даю." : g.herald ? "Урон этого вестника расчёт не видит: он срабатывает от убийств. Поэтому пользу поддержек сравнить не могу." : "Урона не наносит, поэтому пользу поддержек расчётом не сравнить." };
   const best = options[0];
   if (!best) return { tone: "good", text: blind.length ? "Уверенно менять нечего. Ниже есть замены, которые сравнить нельзя." : "Менять нечего: среди доступных поддержек заметно лучше нет." };
   if (best.clean) return { tone: "go", text: `Замени «${best.instead}» на «${best.name}»: урон больше на ${Math.round(best.sure)}%, потерь в расчёте не видно.` };

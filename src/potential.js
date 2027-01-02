@@ -9,10 +9,11 @@ const { toEnglish, lines } = require("./english");
 const { gain, weigh } = require("./exact");
 const { russian } = require("./item");
 const { isFlask } = require("./flasks");
+const { MARTIAL } = require("./places");
 const { plural: count } = require("./words");
 
 const ORB = { augment: "Сфера усиления", regal: "Сфера царей", exalt: "Сфера возвышения" };
-const QUALITY = { bow: "Точильный камень", body_armour: "Деталь доспеха", helmet: "Деталь доспеха", gloves: "Деталь доспеха", boots: "Деталь доспеха" };
+const QUALITY = { ...Object.fromEntries(MARTIAL.map((s) => [s, "Точильный камень"])), shield: "Деталь доспеха", focus: "Деталь доспеха", body_armour: "Деталь доспеха", helmet: "Деталь доспеха", gloves: "Деталь доспеха", boots: "Деталь доспеха" };
 const FULL_QUALITY = 20, SMALL = 2, ANY = 0.3;
 
 // Что можно сделать с вещью и какие свойства могут выпасть.

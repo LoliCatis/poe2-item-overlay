@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld("api", {
   forget: (id) => ipcRenderer.invoke("forget", id),
   gameLog: (op) => ipcRenderer.invoke("gameLog", op),
   openPob: () => ipcRenderer.invoke("openPob"),
+  pobApp: (get) => ipcRenderer.invoke("pobApp", get),
   folder: () => ipcRenderer.invoke("folder"),
   addBuild: (b) => ipcRenderer.invoke("addBuild", b),
   renameBuild: (id, name) => ipcRenderer.invoke("renameBuild", id, name),

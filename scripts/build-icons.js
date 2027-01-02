@@ -4,6 +4,8 @@ const fs = require("fs");
 const path = require("path");
 const { icons } = JSON.parse(fs.readFileSync(process.argv[2] || require.resolve("@iconify-json/game-icons/icons.json"), "utf8"));
 const NAMES = {
+  sword1: "broadsword", sword2: "two-handed-sword", axe1: "sharp-axe", axe2: "battle-axe", mace1: "flanged-mace", mace2: "warhammer", spear: "stone-spear", flail: "flail", dagger: "plain-dagger", claw: "claws", quarterstaff: "bo",
+  crossbow: "crossbow", talisman: "tribal-mask", wand: "crystal-wand", sceptre: "winged-scepter", staff: "wizard-staff", focus: "crystal-ball", shield: "checked-shield", weapon: "crossed-swords",
   bow: "pocket-bow", quiver: "quiver", helmet: "visored-helm", body_armour: "leather-armor", gloves: "gauntlet", boots: "leather-boot",
   ring: "power-ring", amulet: "gem-pendant", belt: "belt", jewel: "cut-diamond",
   life: "hearts", mana: "water-drop", spirit: "spark-spirit", fire: "flame", cold: "snowflake-2", lightning: "focused-lightning", chaos: "death-skull",

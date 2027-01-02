@@ -61,7 +61,7 @@ test("русский лук со скриншота разбирается це�
   assert.equal((await run([[20, "\ufeff" + bow]])).reason, "item");
   const item = parseItem("\ufeff" + bow);
   assert.deepEqual([item.slot, item.name, item.base, item.unknown], ["bow", "Штормовая дуга", "Лук с двойными плечами", []]);
-  assert.equal(judge(item, DEFAULT_PROFILE).dps, "DPS 206");
+  assert.equal(judge(item, DEFAULT_PROFILE).dps, "урон в секунду 206");
 });
 
 test("ушёл в другое окно, пока ждали: буфер не читаем", async () => {

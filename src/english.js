@@ -12,7 +12,8 @@ for (const [text, [ref, sign]] of Object.entries(LINES.en)) {
   (sign ? e.minus : e.plus).push(text);
   EN.set(ref, e);
 }
-const QUALITY = new Set(["bow", "body_armour", "helmet", "gloves", "boots"]);
+const { MARTIAL } = require("./places");
+const QUALITY = new Set([...MARTIAL, "wand", "staff", "sceptre", "focus", "shield", "body_armour", "helmet", "gloves", "boots"]);
 const RARITY = { normal: "Normal", magic: "Magic", rare: "Rare", unique: "Unique" };
 
 function lines(mod) {
@@ -29,7 +30,9 @@ function lines(mod) {
     let i = 0;
     return t.replace(/([+-]?)#/g, (_, sign) => `${!sign && i === 0 && /^#%? to /.test(t) && values[0] > 0 ? "+" : sign}${values[i++] ?? 0}`);
   });
-  return [...new Set([...all, ...all.filter((t) => /^\d/.test(t)).map((t) => `+${t}`), ...all.filter((t) => / have \d/.test(t)).map((t) => t.replace(/ have (\d)/, " have +$1"))])];
+  // Где у числа стоит плюс, словарь не помнит, а PoB без него строку не узнаёт: пробуем и с ним, и без него у каждого числа.
+  const signs = (t) => [...t.matchAll(/(?<![\w.+-])\d/g)].slice(0, 4).map((m) => `${t.slice(0, m.index)}+${t.slice(m.index)}`);
+  return [...new Set([...all, ...all.flatMap(signs), ...all.map((t) => t.replace(/^\+/, ""))])];
 }
 // Русское имя основы для вещей из импорта: там оно английское.
 const RU = new Map(Object.entries(NAMES).map(([ru, en]) => [en, ru]));
@@ -51,14 +54,15 @@ function toEnglish(item) {
   const named = item.rarity === "rare" || item.rarity === "unique";
   const head = [`Rarity: ${RARITY[item.rarity]}`, ...(named ? [english(item.name) || "Item"] : []), base, "--------"];
   head.push(`Item Level: ${item.props.ilvl || 1}`, "--------");
-  const missed = [...item.unknown];
+  // Английскую строку, которой нет в нашем словаре, отдаём движку как есть: он может её знать, а если нет, сам об этом скажет.
+  const raw = item.unknown.filter((t) => /^[\x20-\x7e]+$/.test(t)), missed = item.unknown.filter((t) => !raw.includes(t));
   if (jewel) {
     if (item.props.radius) head.push(`Radius: ${item.props.radius}`);
     else if (base.startsWith("Time-Lost")) missed.push("Радиус");
     // Эти два перестраивают само дерево, заменой вещи их не посчитать.
     if (base === "Timeless Jewel" || named && english(item.name) === "From Nothing") missed.push("меняет таланты дерева");
   }
-  return { head, mods: item.mods.map((m) => { const l = lines(m).map((x) => x.replace(/\n/g, " ")); return l.length ? l : [m.text]; }), missed, ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
+  return { head, mods: item.mods.map((m) => { const l = lines(m).map((x) => x.replace(/\n/g, " ")); return l.length ? l : [m.text]; }).concat(raw.map((t) => [t])), missed, ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
 }
 
 // Имя уникальной вещи только дословно: похожее имя это другая вещь и другая цена.

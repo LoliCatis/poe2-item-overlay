@@ -196,6 +196,7 @@ local function own(item)
 	if w then
 		out.aps = w.AttackRate
 		out.phys = ((w.PhysicalMin or 0) + (w.PhysicalMax or 0)) / 2
+		out.chaos = ((w.ChaosMin or 0) + (w.ChaosMax or 0)) / 2
 		out.ele = 0
 		for _, kind in ipairs({ "Fire", "Cold", "Lightning" }) do out.ele = out.ele + ((w[kind .. "Min"] or 0) + (w[kind .. "Max"] or 0)) / 2 end
 	end
@@ -250,6 +251,45 @@ local function plainly(f)
 	if not ok then error(r, 0) end
 	return r
 end
+-- Оружие примеряем в тот набор, который включён в билде. Наружу места всегда зовём «Weapon 1» и «Weapon 2».
+local SETS = { [2] = " Swap", [3] = " Set 3" }
+local function spot(slot)
+	return slot:match("^Weapon %d$") and slot .. (SETS[build.itemsTab.activeItemSet.weaponSet] or "") or slot
+end
+-- PoB не следит, помещаются ли вещи в руки: с двуручным мечом он посчитал бы и щит. Лишнее из второй руки убираем сами.
+-- native: пара из самого билда. Её разрешили таланты, её не трогаем.
+local native
+local function kindAt(slot, over)
+	local item = over and over.repSlotName == slot and over.repItem or build.itemsTab.items[build.itemsTab.slots[slot].selItemId]
+	return item and item.base and item.base.type
+end
+local function fitsHands(main, off)
+	if not main or not off or main .. "|" .. off == native then return true end
+	if off == "Quiver" or main == "Bow" then return off == "Quiver" and main == "Bow" end
+	local info = data.weaponTypeInfo[main]
+	if info and not info.oneHand then return false end
+	return off ~= "Spear" and (off == "Shield" or off == "Focus" or off == "Sceptre" or not (main == "Wand" or main == "Sceptre"))
+end
+local function handling(over, f)
+	local m, o = spot("Weapon 1"), spot("Weapon 2")
+	if fitsHands(kindAt(m, over), kindAt(o, over)) then return f() end
+	local slot = build.itemsTab.slots[o]
+	local was = slot.selItemId
+	slot.selItemId = 0
+	local ok, r = pcall(f)
+	slot.selItemId = was
+	if not ok then error(r, 0) end
+	return r
+end
+-- Урон приспешников PoB держит отдельно и на одного. Прибавляем его к урону персонажа, иначе у призывателя любая вещь «урона не меняет».
+local function withMinions(o)
+	local m = o.Minion
+	if not m or o.MinionsIn then return o end
+	local n = math.max(1, o.ActiveMinionLimit or 1)
+	o.MinionsIn = n
+	for _, key in ipairs({ "CombinedDPS", "TotalDPS" }) do o[key] = (o[key] or 0) + (m[key] or 0) * n end
+	return o
+end
 local function against(kind, penalty)
 	local config = build.configTab
 	local set = config.configSets and config.configSets[config.activeConfigSetId] or config
@@ -265,7 +305,12 @@ local function against(kind, penalty)
 	callback("OnFrame")
 	callback("OnFrame")
 	check()
-	e.calc, e.base = build.calcsTab:GetMiscCalculator()
+	local calc
+	calc, e.base = build.calcsTab:GetMiscCalculator()
+	e.calc = function(over, ...)
+		local rest = { ... }
+		return handling(over, function() return withMinions(calc(over, unpack(rest, 1, 3))) end)
+	end
 	return e
 end
 -- Мана за секунду боя. Похищение маны зависит от врага, поэтому у босса число своё.
@@ -333,23 +378,22 @@ end
 local function activeSkills()
 	local list, seen = {}, {}
 	for i, group in ipairs(build.skillsTab.socketGroupList) do
-		local links, names = 0, {}
+		local links, names, far, basic = 0, {}, {}, {}
 		for _, gem in ipairs(group.enabled and group.gemList or {}) do
 			if gem.enabled and gem.gemData then
-				if gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then links = links + 1 else names[#names + 1] = gem.nameSpec end
+				if gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then links = links + 1 else
+					names[#names + 1] = gem.nameSpec
+					local kinds = gem.gemData.grantedEffect and gem.gemData.grantedEffect.skillTypes or {}
+					far[gem.nameSpec] = kinds[SkillType.Projectile] or kinds[SkillType.Spell] or nil
+					basic[gem.nameSpec] = (group.source ~= nil or (gem.gemData.id or gem.gemId or ""):find("PlayerDefault", 1, true) ~= nil) or nil
+				end
 			end
 		end
 		for _, name in ipairs(names) do
-			if not seen[name] then seen[name] = true list[#list + 1] = { name = name, group = i, links = links } end
+			if not seen[name] then seen[name] = true list[#list + 1] = { name = name, group = i, links = links, far = far[name], basic = basic[name] } end
 		end
 	end
 	return list
-end
-
--- Оружие примеряем в тот набор, который включён в билде. Наружу места всегда зовём «Weapon 1» и «Weapon 2».
-local SETS = { [2] = " Swap", [3] = " Set 3" }
-local function spot(slot)
-	return slot:match("^Weapon %d$") and slot .. (SETS[build.itemsTab.activeItemSet.weaponSet] or "") or slot
 end
 
 -- Сколько очков стоит дерево. Талант, взятый для обоих наборов оружия по отдельности, оплачен один раз, так же считает сам PoB.
@@ -438,6 +482,15 @@ local function findAbsent()
 end
 
 local commands = {}
+-- Какие строки понимает сам PoB. Нужно для сверки словаря, персонаж для этого не загружается.
+function commands.parse(q)
+	local out = {}
+	for i, options in ipairs(q.list) do
+		out[i] = false
+		for _, line in ipairs(options) do if understood(line) then out[i] = true break end end
+	end
+	return { list = out }
+end
 -- Разобранные вещи для комплектов: одна и та же встречается в сотнях, держим её до следующей загрузки персонажа.
 local kept = {}
 -- Вещи со вставленными рунами.
@@ -447,9 +500,10 @@ local function strongest(skills)
 	local was, best, most = build.mainSocketGroup, nil, 0
 	local list = {}
 	for i, s in ipairs(skills) do list[i] = s end
-	table.sort(list, function(a, b) if a.links ~= b.links then return a.links > b.links end return a.group < b.group end)
+	-- Удар, который даёт само оружие, главным бывает, только если других умений нет.
+	table.sort(list, function(a, b) if a.basic ~= b.basic then return b.basic == true end if a.links ~= b.links then return a.links > b.links end return a.group < b.group end)
 	for _, s in ipairs(list) do
-		if best and s.links < best.links then break end
+		if best and (s.links < best.links or s.basic and not best.basic) then break end
 		build.mainSocketGroup = s.group
 		findTimed()
 		enter(enemies.usual)
@@ -469,8 +523,7 @@ function commands.load(q)
 	local config = build.configTab
 	local input = config.configSets and config.configSets[config.activeConfigSetId].input or config.input
 	input.resistancePenalty = q.penalty
-	-- Обычно PoB ставит врага в двух метрах, а из лука стреляют издалека.
-	input.enemyDistance = input.enemyDistance or 40
+	local near = input.enemyDistance -- игрок поставил расстояние в самом PoB
 	config:BuildModList()
 	-- Основное умение ищем по имени: после импорта PoB часто выбирает первое попавшееся.
 	-- Сначала выбранное игроком, потом из гайда, потом то, где больше всего поддержек.
@@ -479,13 +532,20 @@ function commands.load(q)
 		for _, s in ipairs(skills) do if not pick_ and s.name == name then pick_ = s end end
 	end
 	local guessed = not pick_
-	for _, s in ipairs(pick_ and {} or skills) do if not pick_ or s.links > pick_.links then pick_ = s end end
+	for _, s in ipairs(pick_ and {} or skills) do if not pick_ or (pick_.basic and not s.basic) or (s.links > pick_.links and not s.basic) then pick_ = s end end
 	local names = {}
 	for i, s in ipairs(skills) do names[i] = s.name end
 	local skill = pick_ and pick_.name
-	if pick_ then build.mainSocketGroup = pick_.group end
+	-- Обычно PoB ставит врага в двух метрах: для удара вблизи верно, а стреляют и колдуют издалека.
+	local function aim(s)
+		if not s then return end
+		build.mainSocketGroup = s.group
+		input.enemyDistance = near or (s.far and 40 or nil)
+	end
+	aim(pick_)
 	local unknown = {}
 	absent = {}
+	native = (kindAt(spot("Weapon 1")) or "") .. "|" .. (kindAt(spot("Weapon 2")) or "")
 	for slot, source in pairs(q.worn or {}) do
 		local item, missed = makeItem(source)
 		build.itemsTab:AddItem(item, true)
@@ -522,7 +582,7 @@ function commands.load(q)
 		local real = strongest(skills)
 		if real and real ~= pick_ then
 			pick_, skill = real, real.name
-			build.mainSocketGroup = real.group
+			aim(real)
 			boss = against("Pinnacle")
 			enemies = { usual = against("None"), boss = boss }
 		end

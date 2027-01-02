@@ -52,8 +52,8 @@ test("выбор движка не хуже полного перебора, и 
 });
 test("мана: запрет тот же, что на карточке, а нынешняя нехватка его не включает", () => {
   const goods = [{ id: 1, place: "Belt", cost: 9, value: 30 }], run = (had, left) => play({ list: baskets(goods, 50), goods, budget: 50 }, (items) => ({ was: { ...FINE, mana: { seconds: had } }, now: { ...FINE, mana: { seconds: items.length ? left : had } }, ...(items.length ? { damage: 48 } : {}) }));
-  assert.equal(run(60, 20).why.text, "мана кончится за 20 с стрельбы");
-  assert.equal(run(null, 29).why.text, "мана кончится за 29 с стрельбы");
+  assert.equal(run(60, 20).why.text, "мана кончится за 20 с боя");
+  assert.equal(run(null, 29).why.text, "мана кончится за 29 с боя");
   for (const [had, left] of [[20, 20], [20, 15], [60, 40]]) assert.equal(run(had, left).best.items[0].id, 1, `${had} → ${left}`);
 });
 test("покупку, которую не надеть, не берём, а нехватку прежних вещей набора на неё не сваливаем", () => {

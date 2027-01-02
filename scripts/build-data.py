@@ -23,12 +23,23 @@ SLOTS = {
     "amulet": ["amulet"],
     "belt": ["belt"],
 }
+# Остальное оружие: те же имена, что в src/value.js. Метки основ взяты из самой игры.
+ONE, TWO = ["one_hand_weapon", "weapon"], ["two_hand_weapon", "weapon"]
+SLOTS.update({f"{kind}{n}": [kind, *tags] for kind in ("sword", "axe", "mace") for n, tags in ((1, ONE), (2, TWO))})
+SLOTS.update({kind: [kind, *ONE] for kind in ("spear", "flail", "dagger", "claw")})
+SLOTS.update({"quarterstaff": ["warstaff", *TWO], "talisman": ["talisman", *TWO], "crossbow": ["crossbow", "ranged", *TWO],
+              "wand": ["wand"], "sceptre": ["sceptre"], "staff": ["staff"], "focus": ["focus", "int_armour", "armour"]})
+for a in ("str", "dex", "str_dex", "str_int"):
+    SLOTS[f"shield:{a}"] = ["shield", f"{a}_shield", f"{a}_armour", "armour", *{"dex": ["buckler"], "str_dex": ["targe"]}.get(a, [])]
 for slot in ("body_armour", "helmet", "gloves", "boots"):
     for a in ARMOUR:
         SLOTS[f"{slot}:{a}"] = [slot, f"{a}_armour", "armour"]
 
 CATEGORY = {"Bow": "bow", "Quiver": "quiver", "Ring": "ring", "Amulet": "amulet", "Belt": "belt",
-            "Body Armour": "body_armour", "Helmet": "helmet", "Gloves": "gloves", "Boots": "boots", "Jewel": "jewel"}
+            "Body Armour": "body_armour", "Helmet": "helmet", "Gloves": "gloves", "Boots": "boots", "Jewel": "jewel",
+            "One Hand Sword": "sword1", "Two Hand Sword": "sword2", "One Hand Axe": "axe1", "Two Hand Axe": "axe2", "One Hand Mace": "mace1", "Two Hand Mace": "mace2",
+            "Spear": "spear", "Flail": "flail", "Dagger": "dagger", "Claw": "claw", "Warstaff": "quarterstaff", "Talisman": "talisman", "Crossbow": "crossbow",
+            "Wand": "wand", "Sceptre": "sceptre", "Staff": "staff", "Focus": "focus", "Shield": "shield", "Buckler": "shield", "Targe": "shield", "CrestShield": "shield"}
 # Самоцветы: своя область свойств и метки у каждой основы. Утерянные и вневременной пропускаем: их свойства на вещи написаны иначе.
 JEWELS = {"Ruby": ["strjewel"], "Emerald": ["dexjewel"], "Sapphire": ["intjewel"], "Diamond": ["strjewel", "dexjewel", "intjewel"]}
 
