@@ -42,8 +42,10 @@ function* measure({ set, extra = null, places = [] }, compare) {
 }
 // Чего набору не хватает до целей. Без этапа после кампании берём нынешний.
 function lacks(e) {
-  const n = (e.later || e).now, full = n.full || n;
-  return [...ELEMENTS.map((k) => [k, Math.round(k === "chaos" ? n.chaos : full[k])]).filter(([k, v]) => v < GOALS[k]).map(([k, v]) => ({ key: k, name: NAMES[k], have: v, need: GOALS[k] })), ...e.broken.map((t) => ({ key: "attr", name: t }))];
+  const n = (e.later || e).now, full = n.full || n, { was, now } = e, dry = now.mana?.seconds, spirit = Math.round((was.spirit || 0) - (now.spirit || 0));
+  return [...ELEMENTS.map((k) => [k, Math.round(k === "chaos" ? n.chaos : full[k])]).filter(([k, v]) => v < GOALS[k]).map(([k, v]) => ({ key: k, name: NAMES[k], have: v, need: GOALS[k] })), ...e.broken.map((t) => ({ key: "attr", name: t })),
+    ...(spirit > 0 && !e.broken.some((t) => /духа/.test(t)) ? [{ key: "spirit", name: `духа на ${spirit} меньше` }] : []),
+    ...(dry != null && dry < 30 && !(was.mana?.seconds <= dry) ? [{ key: "mana", name: `маны только на ${dry} с стрельбы` }] : [])];
 }
 const signed = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
 // Ответ про вещь под курсором: подходит ли она набору. Закрытая дыра в сопротивлениях ценнее пары процентов живучести.

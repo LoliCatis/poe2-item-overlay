@@ -229,7 +229,7 @@ select.have{width:160px}
 #page-runes .pick{border:0;padding:0;background:none;text-align:left;color:var(--text);text-decoration:underline;text-decoration-color:var(--bronze);text-underline-offset:4px}#page-runes .pick:hover,#page-runes .on .pick{color:var(--gold)}#page-runes .on .pick{font-weight:600;text-decoration:none}#page-runes label.check{display:flex;gap:8px;align-items:center}#page-runes ol.talents{padding-left:26px}#page-runes .under{margin-top:16px}
 #page-runes .under>.plate{padding:16px 18px}
 .seek{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}.seek>.btn{margin-right:20px}
-.purse{display:grid;grid-template-columns:minmax(0,1fr) 150px auto;gap:12px;align-items:end;margin-top:14px}.purse p{grid-column:1/-1;margin:0}
+.purse{display:grid;grid-template-columns:minmax(0,1fr) 150px auto;gap:12px;align-items:end;margin-top:14px}.purse p{grid-column:1/-1;margin:0}.purse-more{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px}.purse-more select{max-width:100%}
 .goods{grid-template-columns:36px minmax(0,1.2fr) minmax(0,1fr) 210px 200px}.goods.fresh{background:var(--raised)}.goods .cost{text-align:right}.goods .cost strong{color:var(--gold)}.goods .buttons{margin:0}
 #page-market p{color:var(--dim)}#page-market .winner{border-left:3px solid var(--line)}#page-market .winner.good{border-left-color:#96d274}#page-market .winner p{color:inherit;margin-top:8px}#page-market .winner .sum strong{color:var(--gold);font-size:1.25em;margin-right:8px}#page-market section{padding:18px 20px}#page-market .plate+.plate{margin-top:18px}#page-market .choice{margin-top:14px}
 @media(max-width:960px){.goods{grid-template-columns:36px minmax(0,1fr) auto}.goods .buttons{grid-column:2/-1}}
