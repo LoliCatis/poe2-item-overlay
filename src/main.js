@@ -33,6 +33,7 @@ const sync = require("./sync");
 const { REWARDS, rewards, cleanTold, forEngine, resistOf } = require("./rewards");
 const runes = require("./runes");
 const fullplan = require("./upgrade");
+const farmer = require("./farmer");
 const pricing = require("./market");
 const { appraise, appraiseLoot } = require("./appraise");
 const { candidates, search, HOLD } = require("./optimizer");
@@ -527,19 +528,22 @@ function character() {
   out.full = fullShown(c, own || found);
   out.next = nextSteps({ sum: out.full?.sum, list: own || found, runes: out.runes.result?.busy ? null : out.runes.result, holes: out.runes.count, way: out.way, room: out.room, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0,
     check: (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length });
+  const sum = out.full?.sum;
+  out.farmer = guided() && !profile.manual ? { on: profile.goal === "farmer" || profile.target === "farmer", ...farmer.missing({ level: p.level, now: p, after: sum ? { ...sum.now.full, chaos: sum.now.chaos } : null, drop: later(), worn: worn(), skills: build.skills, spirit: exact.state().base?.Spirit ?? build.spirit, charms: exact.state().base?.CharmLimit ?? null, gem }) } : null;
   out.aims = Object.entries(fullplan.AIMS).map(([id, name]) => ({ id, name }));
   out.settled = exact.settled();
   return out;
 }
 // План прокачки. Пока новый считается, держим прежний: следующий шаг нужен сразу после отметки «взял».
 let wayOld = null;
-const wayNow = () => profile.route || (route.ROUTES[profile.focus] ? profile.focus : "even");
+const guided = () => farmer.suits(build);
+const wayNow = () => (profile.route === "farmer" && !guided() ? "" : profile.route) || (profile.goal === "farmer" && guided() ? "farmer" : "") || (route.ROUTES[profile.focus] ? profile.focus : "even");
 const wayFor = () => JSON.stringify([owner, build?.time, wayNow(), profile.stage]);
 function planShown() {
   if (!build || profile.manual) return null;
   const way = wayNow(), state = exact.state(), found = state.ready ? exact.way(way) : null, around = exact.around();
   if (found && !found.error && around) wayOld = { key: wayFor(), steps: found.steps, chart: around.map.all };
-  return planView({ way, found, old: wayOld?.key === wayFor() ? wayOld : null, chart: around?.map.all, marks: activeTalents(learnt[owner], build.talents), reached: state.ready ? state.marked : null,
+  return planView({ way, guided: guided(), found, old: wayOld?.key === wayFor() ? wayOld : null, chart: around?.map.all, marks: activeTalents(learnt[owner], build.talents), reached: state.ready ? state.marked : null,
     busy: !found, progress: exact.wayProgress(), id: around?.id || 0 });
 }
 // Всё о свежести персонажа для вкладки «Обновление».

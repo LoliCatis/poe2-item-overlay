@@ -80,6 +80,13 @@ function parsePobItem(text) {
   return item;
 }
 
+// Камни включённого набора: умение, его уровень и поддержки. Группа без умения никому не нужна.
+function skillsOf(xml) {
+  const active = (tags(xml, "Skills")[0] || {}).activeSkillSet, sets = [...xml.matchAll(/<SkillSet\b([^>]*)>([\s\S]*?)<\/SkillSet>/g)].map((m) => ({ ...attrs(m[1]), body: m[2] }));
+  const body = (sets.find((s) => s.id === active) || sets[0])?.body || "";
+  return [...body.matchAll(/<Skill\b([^>]*[^/])>([\s\S]*?)<\/Skill>/g)].filter((m) => attrs(m[1]).enabled !== "false").map((m) => tags(m[2], "Gem").filter((g) => g.nameSpec && g.enabled !== "false"))
+    .map(([main, ...rest]) => main && { name: main.nameSpec, level: parseInt(main.level, 10) || 0, supports: rest.map((g) => g.nameSpec) }).filter(Boolean);
+}
 function penaltyOf(xml) {
   const active = (tags(xml, "Config")[0] || {}).activeConfigSet;
   const sets = [...xml.matchAll(/<ConfigSet\b([^>]*)>([\s\S]*?)<\/ConfigSet>/g)].map((m) => ({ ...attrs(m[1]), body: m[2] }));
@@ -136,6 +143,7 @@ function parseBuild(xml) {
     // Кто это. Для импорта это отпечаток имени персонажа, он не зависит от имени и места файла.
     who: hash ? `игрок:${hash}` : "",
     worn, unread,
+    skills: skillsOf(xml),
     // Взятые узлы дерева: по ним видно и награды кампании. picks: что выбрано там, где есть выбор.
     talents: tree ? { tree: tree.treeVersion || "", nodes: (tree.nodes || "").split(",").filter(Boolean).map(Number), picks: Object.fromEntries(tags(tree.body, "VariantOverride").map((v) => [v.nodeId, Number(v.effectId)])) } : null,
   };

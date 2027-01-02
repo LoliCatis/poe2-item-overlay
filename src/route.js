@@ -2,12 +2,14 @@
 // План прокачки: какие таланты брать следующими и в каком порядке.
 // Польза каждого таланта по отдельности даёт черновик, а лучшие наборы целиком и порядок внутри них считает движок.
 const { condition } = require("./tree");
+const { ORDER } = require("./farmer");
 
 const STEPS = 8; // на столько очков вперёд
 const WIDE = 48, LEGS = 90, FINALS = 14; // сколько незаконченных путей держим, сколько продолжений пробуем, сколько наборов считаем точно
 const WORTH = 0.1; // ради меньшей прибавки крюк не делаем
 // Направление целиком решает, что искать: вторая цифра нужна, чтобы из равных путей взять полезный и в другом.
-const ROUTES = { damage: { name: "Урон", damage: 1, life: 0.15 }, life: { name: "Живучесть", damage: 0.15, life: 1 }, even: { name: "Баланс", damage: 1, life: 1 } };
+const ROUTES = { damage: { name: "Урон", damage: 1, life: 0.15 }, life: { name: "Живучесть", damage: 0.15, life: 1 }, even: { name: "Баланс", damage: 1, life: 1 },
+  farmer: { name: "По гайду Farmer", damage: 1, life: 1, order: ORDER } }; // порядок задан, искать нечего
 
 // Прибавки складываем логарифмами: так +10% и +10% дают +21%, как и в игре. Берём худшую из четырёх прибавок урона:
 // обычный враг и главный босс, со всеми эффектами и обычным выстрелом. Иначе план мог бы помочь только против одного врага.
@@ -89,8 +91,17 @@ function order(map, list, gains, way) {
   }
   return out;
 }
+// Идём по готовому порядку. Узел, к которому ещё нет дороги, останавливает план: дальше советовать нечестно.
+function* follow(map, way) {
+  const list = [], at = (n) => map.roots.includes(n) || list.includes(n);
+  for (const id of ROUTES[way].order) { const n = map.all.get(id); if (n?.taken) continue; if (!n || !map.free(n) || !n.links.some(at)) break; list.push(n); }
+  if (!list.length) return { way, steps: [] };
+  const walk = yield { sets: list.map((_, i) => list.slice(0, i + 1).map((n) => n.id)) };
+  return { way, steps: list.map((n, i) => ({ id: n.id, ...walk[i] })) };
+}
 // ask(наборы) отдаёт прибавки движка. Польза узлов от направления не зависит, поэтому gains общий для всех трёх.
 function* search({ map, way, gains, steps = STEPS }) {
+  if (ROUTES[way].order) return yield* follow(map, way);
   const near = reach(map, [], steps, () => 1).list.map((x) => x.end).filter((n) => !gains.has(n.id));
   // Одинаковые мелкие узлы считаем один раз.
   const kinds = new Map();
