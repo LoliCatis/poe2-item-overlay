@@ -11,9 +11,9 @@ const SPEED = ["#% increased Attack Speed"], CRIT = ["#% increased Critical Hit 
 const WISHES = [
   { id: "arrows", name: "Лишний снаряд", by: "arrows", refs: ["Bow Attacks have #% Surpassing chance to fire an additional Projectile"] },
   { id: "rate", name: "Скорость атаки", by: "rate", refs: SPEED },
-  { id: "flight", name: "Дальше и быстрее стрелы", by: "flight", refs: ["#% increased Projectile Speed"] },
-  { id: "mana", name: "Не зависеть от флакона маны", by: "manaGain", refs: ["#% increased Mana Regeneration Rate", "# to maximum Mana", "#% increased maximum Mana"], blind: ["Gain # Mana per enemy killed"] },
-  { id: "loot", name: "Больше редкости", by: "loot", refs: ["#% increased Rarity of Items found in Map"] },
+  { id: "flight", name: "Скорость и дальность стрел", by: "flight", refs: ["#% increased Projectile Speed"] },
+  { id: "mana", name: "Мана без флакона", by: "manaGain", refs: ["#% increased Mana Regeneration Rate", "# to maximum Mana", "#% increased maximum Mana"], blind: ["Gain # Mana per enemy killed"] },
+  { id: "loot", name: "Редкость находок", by: "loot", refs: ["#% increased Rarity of Items found in Map"] },
   { id: "crit", name: "Шанс крита", by: "crit", refs: CRIT },
 ];
 const clean = (id) => (WISHES.some((w) => w.id === id) ? id : "");

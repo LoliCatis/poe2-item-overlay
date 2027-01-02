@@ -72,3 +72,12 @@ test("поиск просит желаемое на каждой ступени,
   assert.equal(seekOf("", { item: gloves, level: 69 }), null); assert.equal(seekOf("flight", { item: gloves, level: 69 }), null);
   for (const w of WISHES) for (const ref of [...w.refs, ...(w.blind || [])]) assert.ok(Object.keys(TIERS.slots).some((k) => mostOf(k, ref, 80) > 0), `${ref} бывает на вещах`);
 });
+test("«Хочу больше» не меняет, сколько гайда закрыто надетым", () => {
+  const { guideShare, wantsOf } = require("../src/wants"), { parseItem } = require("../src/item");
+  const item = parseItem(["Item Class: Gloves", "Rarity: Rare", "Grip", "Fine Bracers", "--------", "Item Level: 70", "--------", "+50 to maximum Life", "+89 to maximum Mana"].join("\n"));
+  const share = (wish, min) => guideShare("gloves", wantsOf({ slot: "gloves", item, r: { worth: {} }, gear: { gloves: [["# to maximum Life", 100], ["#% to Fire Resistance", 30]] }, guideFirst: true, search: { asks: wish ? [{ ref: wish, min }] : [], wish } }));
+  const was = share(null);
+  assert.equal(was, 0.25);
+  assert.equal(share("# to maximum Mana", 100), was, "маны гайд не просит");
+  assert.equal(share("# to maximum Life", 60), was, "цель гайда прежняя, хотя поиск просит меньше");
+});
