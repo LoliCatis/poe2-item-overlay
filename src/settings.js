@@ -795,12 +795,27 @@ function gamePlate(c) {
     r.text ? el("small", "", r.text) : null,
     r.add ? el("small", "warn", `Ровно столько даёт «${r.add.name}», а она не отмечена.`) : r.drop ? el("small", "warn", `Ровно столько даёт отмеченная «${r.drop.name}». Возможно, в игре её ещё нет.`) : null, k.stage ? null : fix(r));
   const other = c.stages.find((x) => x.id !== c.profile.stage), off = k?.rows.some((r) => r.state === "off" && !r.add && !r.drop);
-  return plate("Сверь с игрой", el("p", "", "Игру программа не читает. Открой окно персонажа и впиши сопротивления сам, хватит и одного."), form,
+  return plate("Сверь с игрой", el("p", "", "Сопротивления сам узнать не могу. Открой окно персонажа и впиши их сам, хватит и одного."), form,
     !k ? null : k.stale ? el("p", "warn", `Сверка от ${when(k.at)} устарела: с тех пор сменились файл, вещи или этап. Впиши числа заново.`)
       : el("div", "", null, el("p", k.ok ? "good" : "warn", k.full ? `Всё сходится с игрой, сверено ${when(k.at)}.` : k.ok ? `Вписанное сходится, сверено ${when(k.at)}.` : k.capped ? `Проверить не вышло: ${k.rows.filter((r) => r.state === "capped").map((r) => r.name.toLowerCase()).join(" и ")} на пределе.` : `Есть расхождения, сверено ${when(k.at)}.`), el("ul", "talents rewards", null, ...k.rows.map(line)),
         k.stage && other ? el("p", "warn", "Огонь, холод и молния разошлись ровно на 10. Так бывает, когда выбран не тот этап: после кампании штраф больше.") : null,
         k.stage && other ? el("div", "buttons", null, button(`Выбрать этап «${other.name}»`, () => save({ stage: other.id }))) : null,
         off && !k.stage ? el("p", "", "Эту разницу награды не объясняют. Проверь, отмечено ли надетое через F5, или сохрани персонажа заново.") : null));
+}
+// Что окно узнаёт само. Про чтение журнала говорим прямо: игрок должен о нём знать.
+function logPlate(s) {
+  const g = s.log, off = button(g.on ? "Не читать журнал" : "Читать журнал игры", () => window.api.gameLog({ on: !g.on })), find = button("Указать файл", () => window.api.gameLog({ pick: true }), "link");
+  return plate("Само из игры",
+    el("p", !g.able || (g.on && !g.found) ? "warn" : "", !g.able ? "Уровень обновляется сам только у персонажа, импортированного из игры." : !g.on ? "Уровень впиши на Главной или обнови файл. Могу брать его сам из журнала игры Client.txt, если разрешишь." : g.found ? `Читаю журнал игры Client.txt.${g.level ? ` Последний уровень: ${g.level}.` : " Новых уровней после файла нет."}` : "Журнал игры Client.txt пока не нашёл."),
+    el("p", "", `${g.on ? "Беру" : "Возьму"} только твой уровень, выход на карты и сброс талантов. Чат и чужие имена не сохраняю, никуда ничего не отправляю.`),
+    g.able ? el("div", "buttons", null, off, g.on && !g.found ? find : null) : null);
+}
+// Таланты, камни и награды отдаёт только импорт в Path of Building. Кнопки названы так, как там написано.
+function importPlate(s) {
+  const why = s.log.reset ? "Похоже, таланты сброшены: расчёт видит старое дерево." : s.need ? `Пора: расчёт не видит до ${MANY(s.need, "таланта", "талантов", "талантов")}.` : "Сейчас не обязательно.";
+  return plate("Таланты, камни и награды", el("p", s.log.reset || s.need ? "warn" : "good", why), el("p", "", "Их отдаёт только импорт в Path of Building. Заодно придут и все надетые вещи."),
+    s.pob ? el("div", "buttons", null, button("Открыть Path of Building", () => window.api.openPob(), "btn main")) : null,
+    el("ol", "talents rewards", null, ...["Import/Export Build, затем Start", "Passive Tree and Jewels и Import", "Items and Skills", "Ctrl+S. Дальше окно подхватит само"].map((t) => el("li", "", t))));
 }
 function drawSync(c) {
   const page = $("syncbody"), s = c.sync;
@@ -808,8 +823,8 @@ function drawSync(c) {
   if (page.contains(document.activeElement) && document.activeElement.tagName === "INPUT" && typed) return; // числа ещё вписывают
   const list = (rows, draw) => el("ul", "talents rewards", null, ...rows.map(draw)), check = toCheck(c), denied = (c.rewards?.list || []).filter((x) => x.denied), d = s.diff;
   const row = (name, side, note, ...more) => el("li", "", null, el("div", "talent", null, el("b", "", name), el("span", "bonus", side || "")), note ? el("small", "", note) : null, ...more);
-  const undo = (e) => (e.kind === "reward" ? () => window.api.reward(e.id, null) : () => window.api.unwear(e.place));
-  const state = check.length ? ["warn", `Нужно проверить: ${MANY(check.length, "награда", "награды", "наград")}.`] : s.edits.length ? ["good", "Персонаж из файла вместе с твоими правками."] : s.old ? ["warn", "Файлу больше трёх дней. Если персонаж изменился, сохрани его заново."] : ["good", "Персонаж взят из файла, правок сверху нет."];
+  const undo = (e) => (e.kind === "level" || e.kind === "stage" ? () => window.api.gameLog({ undo: e.kind }) : e.kind === "reward" ? () => window.api.reward(e.id, null) : () => window.api.unwear(e.place));
+  const state = check.length ? ["warn", `Нужно проверить: ${MANY(check.length, "награда", "награды", "наград")}.`] : s.edits.length ? ["good", "Персонаж из файла вместе с правками после него."] : s.old ? ["warn", "Файлу больше трёх дней. Если персонаж изменился, сохрани его заново."] : ["good", "Персонаж взят из файла, правок сверху нет."];
   const plus = (r) => `${r.from}${r.unit} → ${r.to}${r.unit}`, same = d && !d.rows.length && !d.items.length && !d.rewards.length && !d.talents.added && !d.talents.removed;
   page.replaceChildren(el("div", "plan", null,
     el("div", "stack", null,
@@ -817,23 +832,21 @@ function drawSync(c) {
       plate("Данные о персонаже", el("p", "big", `Сохранён ${when(s.changed)}, ${ago(s.changed)}`), el("p", state[0], state[1]),
         el("p", "", `Файл «${s.file}».${s.saved !== s.changed ? ` Его пересохранили ${when(s.saved)}, но персонаж в нём не изменился.` : ""}${s.imported ? " Время самого импорта Path of Building не записывает, поэтому показано время сохранения." : " Этот билд собран руками, а не взят из игры."}`),
         el("p", "", s.busy ? "Path of Building сейчас пересчитывает персонажа." : s.engine ? "Path of Building посчитал персонажа с этими данными." : "Path of Building не отвечает, числа здесь приблизительные.")),
-      plate("Твои правки после файла", s.edits.length ? null : el("p", "", "Правок сверху нет. Сюда попадут награды, которые ты отметишь, и вещи, отмеченные через F5."),
-        s.edits.length ? list(s.edits, (e) => row(e.name, e.text || placeName(e.slot, e.place), e.at ? `Отмечено ${when(e.at)}` : "", el("div", "buttons", null, button("Отменить", undo(e))))) : null,
+      plate("Изменилось после файла", s.edits.length ? null : el("p", "", "Пока ничего. Сюда попадут вещи, отмеченные через F5, и награды, которые ты отметишь."),
+        s.edits.length ? list(s.edits, (e) => row(e.name, e.text || placeName(e.slot, e.place), e.at ? `${e.kind === "level" ? "Получен" : e.kind === "stage" ? "Переключено" : "Отмечено"} ${when(e.at)}` : "", el("div", "buttons", null, button("Отменить", undo(e))))) : null,
         s.closed.length ? el("details", "", null, el("summary", "", `Уже не нужны: ${MANY(s.closed.length, "отметка", "отметки", "отметок")}`), list(s.closed, (x) => row(x.name, "", x.text))) : null),
       check.length ? plate("Проверь сам", el("p", "", sayRewards(check)), list(check, askRow)) : null,
       denied.length ? plate("Ещё не взято", list(denied, askRow)) : null),
     el("div", "stack", null,
+      logPlate(s),
+      importPlate(s),
       gamePlate(c),
       plate("Что изменилось в файле", !d ? el("p", "", "Сравнивать пока не с чем. Когда сохранишь персонажа заново, здесь будет, что было и что стало.")
         : el("p", "", `Было в файле от ${when(d.from)}, стало в файле от ${when(d.to)}.${same ? " Заметных перемен нет." : ""}`),
         d?.rows.length ? list(d.rows, (r) => row(r.name, plus(r))) : null,
         d?.rewards.length ? list(d.rewards, (n) => row(n, "есть в файле")) : null,
         d?.items.length ? list(d.items, (i) => row(placeName(i.slot, i.place), "", `${i.from || "пусто"} → ${i.to || "пусто"}`)) : null,
-        d?.talents.added || d?.talents.removed ? el("p", "", `Таланты: добавлено ${d.talents.added}, убрано ${d.talents.removed}.`) : null),
-      plate("Как обновить персонажа", el("ol", "talents rewards", null,
-        el("li", "", "Открой персонажа в Path of Building, зайди в Import/Export и загрузи таланты и вещи заново."),
-        el("li", "", "Сохрани под тем же именем. Окно подхватит файл само, обычно за несколько секунд.")),
-        el("p", "", "Импорт не работает? Отметь награды кнопками выше, а вещи через F5: расчёт их учтёт. Вход в аккаунт этой программе не нужен.")))));
+        d?.talents.added || d?.talents.removed ? el("p", "", `Таланты: добавлено ${d.talents.added}, убрано ${d.talents.removed}.`) : null))));
 }
 
 // --- Билды ---
@@ -973,7 +986,7 @@ function render(c) {
   // Уровень в шапке ведёт туда, где его меняют: файл отстаёт от игры.
   const reached = button(`${c.now.level} уровень`, () => { go("home"); $("levelNow")?.select(); }, "link"); reached.title = "Указать уровень";
   $("from").replaceChildren(auto ? reached : `${c.now.level} уровень`, [auto && b.level >= c.now.level ? " по файлу" : "", ...[auto && (ASCENDANCY[b.className] || b.className), c.exact.skillName, c.goalNow ? c.goalNow.name : c.guide.title].filter(Boolean).map((t) => `, ${t}`)].join(""));
-  const waits = toCheck(c).length + (c.sync?.newer ? 1 : 0), sync = $("refresh");
+  const waits = toCheck(c).length + (c.sync?.newer ? 1 : 0) + (c.sync?.need || c.sync?.log.reset ? 1 : 0), sync = $("refresh");
   sync.className = `btn ${c.fresh.old || waits ? "old" : ""}`;
   sync.replaceChildren("Обновить", el("small", "", b && !c.profile.manual ? `файл ${ago(c.sync?.changed || b.time)}` : c.profile.manual ? "числа вручную" : "нет персонажа"));
   sync.setAttribute("aria-pressed", String(tab === "sync"));

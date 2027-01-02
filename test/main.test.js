@@ -226,6 +226,41 @@ test("отметки идут за персонажем, когда папку �
   ipc.save({ pobFile: main });
   assert.deepEqual(ipc.character().marked, mine);
 });
+test("уровень и конец кампании берутся из журнала игры, отменяются и не спорят с игроком", async () => {
+  const { print } = require("../src/gamelog"), main = ipc.character().build.file, file = path.join(root, "Builds", "Logged.xml"), log = path.join(root, "Client.txt"), stage = ipc.character().profile.stage;
+  fs.writeFileSync(file, fs.readFileSync(main, "utf8").replace("<Import ", `<Import lastCharacterHash="${print("Testerka")}" `));
+  ipc.save({ pobFile: file, stage: "leveling" });
+  const day = new Date(Date.now() + 864e5), two = (n) => String(n).padStart(2, "0"), line = (text) => `${day.getFullYear()}/${two(day.getMonth() + 1)}/${two(day.getDate())} 10:00:00 1 a [INFO Client 1] ${text}\n`;
+  const up = (n) => line(`: Testerka (Снайпер) достигает ${n} уровня`), see = () => { const c = ipc.character(); return [c.now.level, c.profile.stage]; };
+  fs.writeFileSync(log, line('Generating level 60 area "G6_2" with seed 1') + line(": Drugoj (Снайпер) достигает 99 уровня") + up(70));
+  electron.dialog.showOpenDialog = async () => ({ filePaths: [log] });
+  await ipc.gameLog({ pick: true });
+  assert.ok(see()[0] < 70 && !ipc.character().sync.log.found); // без разрешения файл игры не открываем
+  await ipc.gameLog({ on: true });
+  assert.deepEqual(see(), [70, "leveling"]);
+  assert.ok(ipc.character().sync.edits.some((e) => e.kind === "level") && ipc.character().plant.behind > 0);
+  fs.appendFileSync(log, line('Generating level 68 area "MapSeepage" with seed 1') + up(71));
+  await ipc.gameLog({ on: true });
+  assert.deepEqual(see(), [71, "farmer"]);
+  await ipc.gameLog({ undo: "stage" });
+  fs.appendFileSync(log, up(72));
+  await ipc.gameLog({ on: true });
+  assert.deepEqual(see(), [72, "leveling"]); // отменил: сами больше не переключаем
+  await ipc.gameLog({ undo: "level" });
+  assert.ok(see()[0] < 70);
+  fs.appendFileSync(log, up(73) + line(": Ваши пассивные умения были возвращены."));
+  await ipc.gameLog({ on: true });
+  assert.equal(see()[0], 73);
+  assert.ok(ipc.character().alerts.some((a) => a.key === "reset") || ipc.character().sync.log.reset);
+  ipc.save({ levelNow: 71 });
+  assert.equal(see()[0], 71);
+  await ipc.gameLog({ on: false });
+  assert.equal(ipc.character().sync.log.on, false);
+  const saved = fs.readFileSync(path.join(home, "profile.json"), "utf8") + fs.readFileSync(path.join(home, "log.txt"), "utf8");
+  assert.ok(!/Testerka|Drugoj/.test(saved)); // имён не храним
+  ipc.save({ pobFile: main, stage });
+  assert.ok(see()[0] < 70); // у другого персонажа свой уровень
+});
 test("награда, отмеченная взятой, попадает в расчёт, сохраняется и снимается", async () => {
   ipc.save({ pobFile: path.join(root, "Builds", "Other.xml") });
   const find = () => ipc.character().rewards.list.find((r) => r.id === 49308);

@@ -37,6 +37,7 @@ const { SPOTS, spotOf, cleanPin } = require("./spot");
 const { wornView } = require("./worn");
 const { goalOf } = require("./goals");
 const sync = require("./sync");
+const { createLog, findLog, cleanGrown } = require("./gamelog");
 const { REWARDS, rewards, cleanTold, forEngine, resistOf } = require("./rewards");
 const runes = require("./runes");
 const fullplan = require("./upgrade");
@@ -112,6 +113,9 @@ function cleanProfile(raw) {
   out.deaths = Object.fromEntries(Object.entries(plainObject(raw?.deaths) ? raw.deaths : {}).map(([who, list]) => [who, death.clean(list)]).filter(([, list]) => list.length));
   // Уровень, который игрок назвал сам: файл билда отстаёт от игры, а менять его нельзя. У каждого персонажа свой.
   out.levels = Object.fromEntries(Object.entries(plainObject(raw?.levels) ? raw.levels : {}).filter(([, n]) => Number.isInteger(n) && n >= 1 && n <= 100));
+  out.grown = cleanGrown(raw?.grown);
+  out.readLog = raw?.readLog === true; // файл игры: без слова игрока не открываем
+  out.logFile = typeof raw?.logFile === "string" ? raw.logFile : "";
   out.wish = typeof raw?.wish === "string" ? raw.wish.slice(0, 30) : ""; // «Хочу больше…»: одна характеристика, пусто значит обычный подбор
   out.locks = cleanLocks(raw?.locks, Object.values(PLACES).flat());
   out.route = route.ROUTES[raw?.route] ? raw.route : "";
@@ -303,7 +307,38 @@ function refreshBuild() {
 }
 // Уровень в игре растёт раньше файла: указанный рукой действует, пока файл его не догонит. Сам файл не меняем.
 // Одна цель на рейтинг, поиск, руны, план, комплекты и карточку.
-const levelNow = () => Math.max(build?.level || 0, profile.levels[owner] || 0) || null;
+// Третий источник, журнал игры: его уровню верим, пока игрок не сказал обратного.
+const logged = () => { const g = profile.readLog && build && !profile.manual ? profile.grown[owner] : null; return g && g.level > g.no ? g.level : 0; };
+const levelNow = () => Math.max(build?.level || 0, profile.levels[owner] || 0, logged()) || null;
+let reset = 0; // когда в журнале был сброс талантов после файла
+function setGrown(more) { profile.grown = { ...profile.grown, [owner]: { level: 0, at: 0, no: 0, stay: false, moved: 0, ...profile.grown[owner], ...more } }; }
+// Сменился этап: игра снимает другой процент стихий. Вписанные руками цифры сдвигаем, билд из PoB сдвигает current().
+const shiftStage = (before) => { for (const key of ELEMENTS) profile[key] += STAGES[profile.stage].penalty - STAGES[before].penalty; };
+const gamelog = createLog({
+  locate: () => (win ? findLog("CDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((d) => `${d}:\\`)) : ""),
+  log: (x) => journal(x),
+  found(r) {
+    if (r.reset) { reset = r.reset; return pushCharacter(); }
+    const was = profile.grown[owner] || {}, up = r.level > (was.level || 0), maps = r.map && profile.stage === "leveling" && !was.stay;
+    if (!up && !maps) return;
+    if (up) setGrown({ level: r.level, at: r.at });
+    // Уровень взят на карте, значит кампания пройдена.
+    if (maps) { setGrown({ moved: Date.now() }); profile.stage = "farmer"; shiftStage("leveling"); }
+    journal({ gamelog: { level: r.level, ...(maps ? { stage: "farmer" } : {}) } });
+    store();
+    pushCharacter();
+  },
+});
+// За кем следить: только за импортированным персонажем, имя остальных сверить не с чем. Читаем с того времени, когда сохранён файл.
+function followLog() {
+  const who = profile.readLog && !profile.manual && build?.who.startsWith("игрок:") ? build.who.slice(6).toLowerCase() : "";
+  const next = who ? { who, since: record().now?.changed || build.time, file: profile.logFile } : null;
+  if (!next || next.who !== followed?.who || next.since !== followed?.since) reset = 0;
+  followed = next;
+  gamelog.watch(next);
+  return gamelog.tick();
+}
+let followed = null;
 const guideSet = () => { const g = GUIDES.farmer; return g.set && exact.state().skill === g.skill ? g.set : null; };
 const aimNow = () => aims.landed(aims.of(profile, !!guideSet()), exact.state().base?.FlightDamage > 0);
 const prefsNow = () => ({ ...profile, focus: aimNow() });
@@ -748,7 +783,7 @@ function character() {
 // Насколько дерево из файла отстаёт от персонажа и всё ли в нём движок узнал.
 function treeNow() {
   const plant = exact.state().plant, level = levelNow(), took = activeTalents(learnt[owner], build.talents).length;
-  return { file: build.level, level, behind: build.level ? Math.max(0, level - build.level - took) : 0, lost: plant?.lost || 0, old: !!plant?.latest && plant.version !== plant.latest };
+  return { reset: reset || null, file: build.level, level, behind: build.level ? Math.max(0, level - build.level - took) : 0, lost: plant?.lost || 0, old: !!plant?.latest && plant.version !== plant.latest };
 }
 // План прокачки. Пока новый считается, держим прежний: следующий шаг нужен сразу после отметки «взял».
 let wayOld = null;
@@ -763,6 +798,10 @@ function planShown() {
     busy: !found, progress: exact.wayProgress(), id: around?.id || 0 });
 }
 // Всё о свежести персонажа для вкладки «Обновление».
+function pobExe() {
+  if (!engine) return "";
+  try { const name = fs.readdirSync(engine.root).find((f) => /^Path.?of.?Building.*\.exe$/i.test(f)); return name ? path.join(engine.root, name) : ""; } catch { return ""; }
+}
 function syncView(p, list) {
   if (!build || profile.manual) return null;
   const r = record(), all = list?.list || [], mine = active(marks, build.worn), engine = exact.state(), e = engine.base;
@@ -770,7 +809,9 @@ function syncView(p, list) {
   return {
     file: build.name, saved: build.time, changed: r.now?.changed || build.time, old: freshness().old, imported: build.imported, newer, busy: engine.busy, engine: engine.ready,
     // Что игрок поправил после файла и чего в файле ещё нет.
-    edits: [...all.filter((x) => x.state === "user_confirmed").map((x) => ({ kind: "reward", id: x.id, name: x.name, text: x.bonus, at: r.at[x.id] || null })), ...mine.map(([place, m]) => ({ kind: "item", place, slot: m.item.slot, name: m.item.name, at: m.time || null }))],
+    log: { on: profile.readLog, able: build.who.startsWith("игрок:"), found: !!gamelog.state().file, error: gamelog.state().error, level: logged() || null, at: logged() ? profile.grown[owner].at : null, reset: reset || null },
+    need: treeNow().behind, pob: !!pobExe(),
+    edits: [...(logged() > build.level ? [{ kind: "level", name: `Уровень ${logged()}`, text: "из журнала игры", at: profile.grown[owner].at }] : []), ...(profile.grown[owner]?.moved > (r.now?.changed || build.time) && profile.stage === "farmer" ? [{ kind: "stage", name: STAGES.farmer.name, text: "уровень взят на карте", at: profile.grown[owner].moved }] : []), ...all.filter((x) => x.state === "user_confirmed").map((x) => ({ kind: "reward", id: x.id, name: x.name, text: x.bonus, at: r.at[x.id] || null })), ...mine.map(([place, m]) => ({ kind: "item", place, slot: m.item.slot, name: m.item.name, at: m.time || null }))],
     // Отметки, которые новый файл уже подтвердил или заменил: в расчёт они второй раз не идут.
     closed: [...all.filter((x) => x.closed).map((x) => ({ name: x.name, text: "есть в файле, отметка больше не нужна" })),
       ...Object.entries(marks).filter(([place]) => !mine.some(([q]) => q === place)).map(([, m]) => ({ name: m.item.name, text: build.worn.some((w) => sameItem(w, m.item)) ? "есть в файле, отметка больше не нужна" : "в файле на этом месте уже другая вещь, верю файлу" }))],
@@ -1405,6 +1446,8 @@ function checkBuild() {
 }
 function watch() {
   setInterval(checkBuild, 3000);
+  followLog();
+  setInterval(followLog, 3000);
   market.refresh();
   setInterval(() => market.refresh(), 60e3); // сам решает, пора ли: в сеть ходит раз в час
   if (!win) return;
@@ -1434,14 +1477,14 @@ ipcMain.handle("save", (_, raw) => {
   // Сохранил цифры, значит сверил их.
   const checked = raw && Object.keys(LIMITS).some((k) => k in raw) ? { numbersAt: Date.now() } : null;
   const before = profile.stage;
-  if (owner && raw && "levelNow" in raw) { const { levelNow, ...rest } = raw, n = Math.round(Number(levelNow)); raw = { ...rest, levels: { ...profile.levels, [owner]: n >= 1 && n <= 100 ? n : 0 } }; }
+  if (owner && raw && "levelNow" in raw) { const { levelNow, ...rest } = raw, n = Math.round(Number(levelNow)); raw = { ...rest, levels: { ...profile.levels, [owner]: n >= 1 && n <= 100 ? n : 0 } }; if (n < logged()) setGrown({ no: profile.grown[owner].level }); } // слово игрока главнее журнала
   // Сначала меняем билд: остальное в этой же просьбе относится уже к нему.
   const chosen = builder.choose(profile, raw?.target ?? profile.target);
   if (raw?.mix || raw?.custom) { const { mix, custom, ...rest } = raw, next = mixes.change(chosen, mix || { w: mixes.fromCustom({ ...chosen.custom, ...custom }) }); raw = { ...rest, ...(mix ? next : next && { mixes: next.mixes, mixId: next.mixId }) }; }
   // Прежнее окно меняет «focus». У своей цели приходят только изменённые оси.
   profile = cleanProfile({ ...chosen, ...(raw?.focus && !raw.aim ? { aim: raw.focus } : {}), ...raw, ...(plainObject(raw?.locks) ? { locks: { ...chosen.locks, ...raw.locks } } : {}), ...checked });
-  // После кампании игра снимает ещё 10% стихий. Вписанные руками цифры сдвигаем, билд из PoB сдвигает current().
-  if (profile.stage !== before && !checked) for (const key of ELEMENTS) profile[key] += STAGES[profile.stage].penalty - STAGES[before].penalty;
+  // Этап сменил сам игрок: журнал его больше не трогает.
+  if (profile.stage !== before) { if (!checked) shiftStage(before); if (owner && profile.grown[owner]) setGrown({ stay: profile.stage === "leveling", moved: 0 }); }
   const r = store();
   zoomed();
   refreshBuild();
@@ -1655,6 +1698,22 @@ ipcMain.handle("addBuild", async (_, { name = "", file = "", open = false } = {}
 });
 ipcMain.handle("renameBuild", (_, id, name) => setProfile(builder.rename(profile, id, String(name || ""))));
 ipcMain.handle("removeBuild", (_, id) => setProfile(builder.remove(profile, id)));
+// Журнал игры: читать или нет, где он лежит и отмена того, что из него взято.
+ipcMain.handle("gameLog", async (_, op = {}) => {
+  if (typeof op.on === "boolean") profile.readLog = op.on;
+  else if (op.pick) {
+    const r = await dialog.showOpenDialog(settings, { title: "Журнал игры: logs\\Client.txt в папке Path of Exile 2", properties: ["openFile"], filters: [{ name: "Client.txt", extensions: ["txt"] }] });
+    if (r.canceled) return;
+    profile.logFile = r.filePaths[0];
+  } else if (op.undo === "level" && logged()) setGrown({ no: profile.grown[owner].level });
+  else if (op.undo === "stage" && profile.grown[owner]?.moved) { profile.stage = "leveling"; shiftStage("farmer"); setGrown({ stay: true, moved: 0 }); }
+  else return;
+  store();
+  pushCharacter();
+  await followLog();
+  pushCharacter();
+});
+ipcMain.handle("openPob", async () => { const exe = pobExe(); return exe ? !(await shell.openPath(exe)) : false; });
 ipcMain.handle("folder", async () => {
   const r = await dialog.showOpenDialog(settings, { title: "Папка с билдами Path of Building", properties: ["openDirectory"] });
   if (r.canceled) return;
