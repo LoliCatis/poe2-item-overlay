@@ -48,6 +48,10 @@ function answer(r, c) {
     return { label: r.worn === "new" ? "Запомнил" : "Уже знаю", tone: "good", why };
   }
   if (!r.advice) return { label: r.label, tone: r.grade, why: "" };
+  const d = !r.mine && !r.loot && r.draft;
+  if (d?.waiting) return { label: "Считаю…", why: "Примеряю к новому набору", tone: "unknown" };
+  if (d?.inIt) return { label: "В новом наборе", why: d.why, tone: "good" };
+  if (d) return { label: d.yes ? "Бери" : "Не бери", why: `${d.why}${d.level ? `. Надевается с ${d.level} уровня` : ""}`, tone: d.yes ? "top" : "trash" };
   const firm = !r.mine && !r.loot && !r.waiting && decide(r, c);
   if (firm) return firm;
   const bare = NUMBERS.test(r.advice.why), e = c?.exact;
@@ -152,7 +156,7 @@ const nextBlock = (x) => el("div", "block hope", null, el("b", "good", "След
 const danger = (stats) => { const bad = stats.filter((s) => ["trash", "mid"].includes(s.grade) || s.label === "Не распознал"); return bad.length ? bad : stats; };
 function keys(r, full) {
   const key = (k, text) => (k ? el("span", "key", null, el("kbd", "", k), text) : null), idle = r.worn || r.error || r.moving;
-  return el("div", "keys", null, key(r.mine || idle || r.loot ? "" : r.wearKey, r.slot === "jewel" ? "он вставлен" : "она на мне"), idle ? null : key(r.viewKey, full ? "короче" : "подробнее"));
+  return el("div", "keys", null, key(r.mine || idle || r.loot ? "" : r.wearKey, r.slot === "jewel" ? "он вставлен" : "она на мне"), idle || r.mine || r.loot || r.draft?.inIt || !r.slot || r.meters || r.slot === "jewel" ? null : key(r.haveKey, "в набор"), idle ? null : key(r.viewKey, full ? "короче" : "подробнее"));
 }
 function drawCard(card, r) {
   setTalk(r.plain);
@@ -161,7 +165,7 @@ function drawCard(card, r) {
   layout.append(a, b);
   if (r.moving) layout.before(el("div", "drag", "Тащи меня мышью, потом нажми «Готово» в окне"));
   if (r.error) { a.append(el("div", "error", r.error), ...[marketBlock(r, false)].filter(Boolean)); return; }
-  const full = !!r.full && !r.worn, c = !r.worn && !r.mine && r.compare;
+  const full = !!r.full && !r.worn, c = !r.worn && !r.mine && !r.draft?.inIt && r.compare;
   const add = (to, ...list) => to.append(...list.filter(Boolean));
   const said = answer(r, c);
   add(a, head(r), verdictBox(r.icon || r.slot, said));
@@ -170,7 +174,7 @@ function drawCard(card, r) {
   if (c?.exact) add(a, hero(c.exact, false, c.again && c.exact.damage > 0 ? "Урон по расчёту" : undefined), againBlock(c, full));
   if (r.meters) add(a, meterBlock(r.meters));
   if (r.worn === "new") add(a, el("div", "block", r.left && r.instead && !r.both ? `Снял «${r.left}»? Нажми ${r.wearKey} и на «${r.instead}»` : "Отменить можно в окне «Мой персонаж»"));
-  if (r.need && !r.worn && r.advice?.why !== r.need.toLowerCase()) add(a, el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
+  if (r.need && !r.worn && !r.draft && r.advice?.why !== r.need.toLowerCase()) add(a, el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
   if (c) add(a, compareBlock(c, full, said.why), c.other && full && otherBlock(c.other));
   // Руны к новой вещи нужны коротко, только когда они решают: тогда они уже в причине.
   if (!r.worn && (full || r.holes)) add(a, runesBlock(r));

@@ -228,3 +228,5 @@ select.have{width:160px}
 .goods{grid-template-columns:36px minmax(0,1.2fr) minmax(0,1fr) 210px 200px}.goods.fresh{background:var(--raised)}.goods .cost{text-align:right}.goods .cost strong{color:var(--gold)}.goods .buttons{margin:0}
 #page-market p{color:var(--dim)}#page-market .winner{border-left:3px solid var(--line)}#page-market .winner.good{border-left-color:#96d274}#page-market .winner p{color:inherit;margin-top:8px}#page-market .winner .sum strong{color:var(--gold);font-size:1.25em;margin-right:8px}#page-market section{padding:18px 20px}#page-market .plate+.plate{margin-top:18px}#page-market .choice{margin-top:14px}
 @media(max-width:960px){.goods{grid-template-columns:36px minmax(0,1fr) auto}.goods .buttons{grid-column:2/-1}}
+.draft .places{display:grid;gap:6px;margin-top:12px}.draft .places label{display:grid;grid-template-columns:120px minmax(0,1fr);align-items:center;gap:10px;margin:0}.draft .places select{width:100%;min-width:0}.draft .fresh span{color:var(--gold,#dcb667);font-weight:600}
+.draft p{margin-bottom:12px}.draft>.buttons{margin-top:12px}

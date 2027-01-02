@@ -174,7 +174,7 @@ const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"]
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 // first: вещь и места, на которые сейчас смотрят, их считаем раньше остальных. saved: { get, put }, память между запусками.
 function createExact({ spawn, log, changed, first = () => ({}), saved = null }) {
-  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), outfits = {}, wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
   let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
   // Сколько ушло на каждый этап вещи: по журналу видно, что именно было долгим.
   const timed = async (item, what, f) => { const from = Date.now(), r = await f(); if (item) { const c = cost.get(item) || {}; cost.set(item, { ...c, [what]: (c[what] || 0) + Date.now() - from }); } return r; };
@@ -183,7 +183,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
   const store = () => { if (saved && memory && base && !job && kept !== known()) { kept = known(); saved.put(memory, { proof: proof(base), ...(roomDone() ? { room: { key: roomKey, list: room } } : {}), items: Object.fromEntries([...results].filter(([, r]) => !r.error).map(([i, r]) => [idOf(i), r])), fits: Object.fromEntries([...fits].filter(([, f]) => "value" in f && !f.value?.error).map(([i, f]) => [idOf(i), f])) }); } };
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
-    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map(); ways = null; wayWanted = null;
+    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; outfits = {}; fits = new Map(); runes = null; runesKey = ""; tried = new Map(); ways = null; wayWanted = null;
   }
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
@@ -374,7 +374,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
       while (job || (base && (items.some((s) => !results.has(s)) || wanted || quests.length || setsWanted || roomWanted || treeWanted || gemsWanted || wayWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; tried = new Map(); ways = null; wayWanted = null;
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; outfits = {}; fits = new Map(); runes = null; runesKey = ""; tried = new Map(); ways = null; wayWanted = null;
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -480,10 +480,18 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     cost: (item) => ({ load: loading, ...cost.get(item) }),
     quiet: () => !!base && !job && !quests.length && !wanted,
     fit: (item) => { const f = !job && fits.get(item)?.value; return f && !f.error ? f : null; },
+    // Новый набор. tag: "sum" это итог для окна, "card" это вещь на карточке. Оба идут раньше подбора рун: их ждут.
+    askOutfit(tag, k, later, start, itemOf) {
+      if (!base || job || outfits[tag]?.key === k) return;
+      outfits[tag] = { key: k, old: outfits[tag]?.value || outfits[tag]?.old };
+      quests = [{ tag, later, search: start(against), source: (id) => sourceOf(itemOf(id)), ask: null, done: (value) => { outfits[tag] = { key: k, value }; } }, ...quests.filter((x) => x.tag !== tag)];
+      run();
+    },
+    outfit(tag, k) { const o = !job && outfits[tag]; return !o ? null : o.key === k && o.value ? (o.value.error || o.value.failed ? { failed: true } : o.value) : "wait"; },
     askRunes(k, later, start, itemOf) {
       if (!base || job || runesKey === k) return;
       runesKey = k;
-      quests = [...quests.filter((x) => x.item), { later, search: start(against), source: (id) => sourceOf(itemOf(id)), ask: null, done: (value) => { runes = { key: k, ...value }; } }];
+      quests = [...quests.filter((x) => x.item || x.tag), { later, search: start(against), source: (id) => sourceOf(itemOf(id)), ask: null, done: (value) => { runes = { key: k, ...value }; } }];
       run();
     },
     // Старый ответ держим на экране, пока считается новый: окно об этом знает по busy.
