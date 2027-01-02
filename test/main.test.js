@@ -599,6 +599,7 @@ test("похожую вещь F4 за надетую не принимает, а
   const time = mine().time;
   await press("F4", bow("Strong Horn", 90, [rune], 71));
   assert.equal(mine().item.mods.filter((m) => m.rune).length, 0, "другой уровень предмета: это не она");
+  assert.notEqual(card().advice.label, "Это твоя вещь", "и F5 на ней не просим");
   await press("F4", bow("Strong Horn", 90, [rune]));
   assert.deepEqual([card().have, mine().item.mods.filter((m) => m.rune).length, mine().time], ["Новые руны учтены", 1, time]);
   await loaded(base);
