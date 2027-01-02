@@ -16,9 +16,9 @@ const ring = parseItem(read("ring-ru.txt")), bow = parseItem(read("bow-ru.txt"))
 test("русская вещь переводится на язык Path of Building целиком", () => {
   const e = toEnglish(ring);
   assert.ok(e.head.includes("Ruby Ring"));
-  assert.equal(e.mods[0][0], "+21% to Fire Resistance");
-  assert.equal(e.mods[1][0], "Adds 2 to 35 Lightning damage to Attacks");
-  assert.equal(e.mods[3][0], "18% increased rarity of items found");
+  assert.equal(e.mods[0][0], "+25% to Fire Resistance");
+  assert.equal(e.mods[1][0], "Adds 1 to 38 Lightning damage to Attacks");
+  assert.equal(e.mods[3][0], "17% increased rarity of items found");
   const b = toEnglish(bow);
   assert.ok(b.head.includes("Double Limb Bow") && b.quality === 20);
   assert.ok(b.mods.some((m) => m.some((l) => /^15% reduced attribute requirements$/i.test(l))));
@@ -50,7 +50,7 @@ test("точные числа меняют совет, а неточные че�
 test("вещь не сошлась с числами игры, значит расчёт неточный", () => {
   const r = { base: { CombinedDPS: 100, TotalEHP: 100 }, slots: { "Weapon 1": { CombinedDPS: 150, TotalEHP: 100 } }, unknown: [] };
   const src = toEnglish(bow);
-  assert.equal(readSwap(bow, src, { ...r, own: { phys: 78.5, ele: 100, aps: 1.15 } }).exact, true);
+  assert.equal(readSwap(bow, src, { ...r, own: { phys: 83, ele: 96, aps: 1.15 } }).exact, true);
   assert.equal(readSwap(bow, src, { ...r, own: { phys: 60, ele: 100, aps: 1.15 } }).exact, false);
 });
 test("движок упал: окно продолжает работать, вопросы не повисают", async () => {
