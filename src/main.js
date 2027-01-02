@@ -793,6 +793,15 @@ function bareSums() {
   const b = exact.state().base, off = STAGES[profile.stage].penalty;
   return b?.FireResistTotal == null ? null : { fire: b.FireResistTotal - off, cold: b.ColdResistTotal - off, lightning: b.LightningResistTotal - off };
 }
+// Куда встанет вещь, если её сейчас отметить надетой.
+function spotFor(item, place = null) {
+  // Второе новое кольцо встаёт туда, куда его положили в набор, а без набора на место старого: купленное только что не снимаем.
+  const old = (PLACES[item.slot] || []).filter((p) => PAIR[p] && !bought().includes(p));
+  place ||= Object.entries(draft()).find(([, id]) => sameItem(itemById(id), item))?.[0] || (old.length === 1 ? old[0] : null);
+  const now = worn(), busyBoth = (PLACES[item.slot] || []).every((p) => now.some((w) => w.place === p));
+  const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, known(), exact.get)[0]?.compare?.place : null;
+  return place || shown;
+}
 // Отмечаем вещь надетой. Цифры, вписанные руками, меняем только если знаем, какую вещь она сменила.
 // Место берём то же, что показала карточка: быстрая оценка и точный расчёт могут назвать разные кольца.
 function wear(item, place = null) {
@@ -805,13 +814,8 @@ function wear(item, place = null) {
     if (r.noSocket || r.compare.points) return { why: "В Path of Building нет открытого гнезда под него. Импортируй персонажа ещё раз, и я его увижу" };
     place ||= r.compare.place;
   }
-  // Второе новое кольцо встаёт туда, куда его положили в набор, а без набора на место старого: купленное только что не снимаем.
-  const old = (PLACES[item.slot] || []).filter((p) => PAIR[p] && !bought().includes(p));
-  place ||= Object.entries(draft()).find(([, id]) => sameItem(itemById(id), item))?.[0] || (old.length === 1 ? old[0] : null);
-  const now = worn(), busyBoth = (PLACES[item.slot] || []).every((p) => now.some((w) => w.place === p));
-  const shown = busyBoth && !place ? rank([{ id: 1, item }], current(), now, known(), exact.get)[0]?.compare?.place : null;
   // Место ищем по посчитанной записи, а запоминаем прочитанную только что: в ней новые гнёзда.
-  const r = mark(marks, fresh, build?.worn || [], current(), place || shown);
+  const r = mark(marks, fresh, build?.worn || [], current(), spotFor(item, place));
   if (r) Object.assign(r.marks[r.place], levelled(marks, build?.worn || [], r, fresh, bareSums()));
   journal({ worn: r ? r.place : "уже отмечена", both: r?.both ? true : undefined });
   if (!r) return false;
@@ -1009,7 +1013,31 @@ function slipBack(item) {
   if (kit) { profile.drafts = { ...profile.drafts, [owner]: kit }; store(); }
   updateExact();
   journal({ back: place });
-  show({ ...judge(item, current(), named(worn())), wearKey: profile.wearKey, worn: "back", instead: name });
+  returned = { item, say: `На тебе снова «${name}»` };
+  return judgeItem(item); // вещь под курсором по-прежнему ждёт оценки
+}
+let returned = null;
+// Одно F5 на вещи сильно слабее надетой ничего не меняет: чаще это промах мимо F4. Показываем оценку и ждём второго нажатия.
+// Вещь из нового набора надевают осознанно, её не переспрашиваем.
+const SURE_TIME = 60e3, WAIT_WEAR = 700;
+let doubted = null;
+const doubt = (item) => !!doubted && Date.now() - doubted.at < SURE_TIME && sameItem(doubted.item, item);
+async function weaker(item) {
+  if (item.slot === "jewel" || isFlask(item.slot) || !exact.state().ready) return false;
+  if (named(worn()).some((w) => sameItem(w, item) || sameBody(w, item) || reforged(w, item)) || Object.values(draft()).some((id) => sameItem(itemById(id), item))) return false;
+  let rec = seen.find((s) => sameItem(s.item, item))?.item;
+  if (!rec || !exact.get(rec)) {
+    seen = remember(seen, rec = item);
+    updateExact();
+    if (pending(item)) await hold(item, WAIT_WEAR);
+  }
+  const place = spotFor(rec), r = exact.get(rec), e = place && r?.exact && r.places.find((x) => x.place === place);
+  return !!e && worn().some((w) => w.place === place) && sharp(e.was, e.now).length > 0;
+}
+// Ждём ответ движка про эту вещь, но не дольше ms.
+async function hold(item, ms) {
+  await new Promise((go) => { held = { item, go }; setTimeout(go, ms); });
+  held = null;
 }
 async function judgeItem(item) {
   if (took !== item) took = null;
@@ -1033,8 +1061,7 @@ async function judgeItem(item) {
   recent = item.slot;
   slow = timing && { item, at: timing.at };
   // Одна вещь считается быстро: даём движку мгновение, чтобы карточка появилась сразу с ответом и не мигала.
-  if (exact.state().ready && pending(item)) await new Promise((go) => { held = { item, go }; setTimeout(go, WAIT_ANSWER); });
-  held = null;
+  if (exact.state().ready && pending(item)) await hold(item, WAIT_ANSWER);
   shownAt = screen.getCursorScreenPoint();
   draw(item);
 }
@@ -1068,7 +1095,7 @@ function draw(item) {
   // Сравнили ещё не со всеми соперницами этого места или не посчитали руны: слово может смениться, и это видно.
   if (!on && !result.error && !result.waiting && result.advice && result.compare?.exact && (result.unfitted || near.some((x) => x.waiting))) result.advice = { ...result.advice, early: true };
   const fresh = on || result.error ? null : draftFor(item, seen.find((s) => s.item === item));
-  show({ ...result, ...(fresh?.view ? { compare: fresh.view, runes: null, waiting: false } : {}), draft: fresh, slip: on && slipOn(item) ? { name: slip.name } : null, have: on ? (renewed?.item === item ? renewed.say : "") : mine ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, owned: !!on || ["yes", "stash", "later"].includes(mine), rule: runes.empty(item) ? runes.ruleOf(item) : "", runes: result.runes && { ...result.runes, cost: runesCost(result.runes.put) }, market: valued(item), source: item }, shownAt);
+  show({ ...result, ...(fresh?.view ? { compare: fresh.view, runes: null, waiting: false } : {}), draft: fresh, slip: on && slipOn(item) ? { name: slip.name } : null, ask: !on && doubt(item), sold: !on && !!asks.get(item), have: !on && returned?.item === item ? returned.say : on ? (renewed?.item === item ? renewed.say : "") : mine ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, owned: !!on || ["yes", "stash", "later"].includes(mine), rule: runes.empty(item) ? runes.ruleOf(item) : "", runes: result.runes && { ...result.runes, cost: runesCost(result.runes.put) }, market: valued(item), source: item }, shownAt);
   // В журнал: через сколько после нажатия готовы руны и ответ про улучшение.
   if (slow?.item !== item) return;
   const o = options(item, current()), list = (item.slot === "jewel" || (o && !o.stop)) && place && exact.get(item)?.exact && !exact.get(item).missed.length && variants(item, o);
@@ -1084,7 +1111,8 @@ async function haveItem(item) {
   if (result.error) return show(result);
   seen = remember(seen, item);
   const s = seen.at(-1);
-  if (!stock.owned(s)) seen = stock.put(seen, [s.id], "yes");
+  // Вещь с ценой торговца в набор кладём, но своей не называем: она ещё не куплена.
+  if (!stock.owned(s) && !asks.get(item)) seen = stock.put(seen, [s.id], "yes");
   if (!named(worn()).some((w) => sameItem(w, item))) { profile.drafts = { ...profile.drafts, [owner]: outfit.add(draft(), { id: s.id, item }, bought()) }; store(); }
   undoHave = null;
   took = item;
@@ -1129,11 +1157,16 @@ function hintLoot(thing, at) {
   const resists = { fire: p.fire - drop, cold: p.cold - drop, lightning: p.lightning - drop, chaos: p.chaos };
   show({ ...judgeLoot(thing, { resists, level: p.level, worn: named(worn()), profile: p, gems: adviseGems(exact.gems(), profile.keep) }), market: appraiseLoot(thing, market) }, at);
 }
-function wearItem(item) {
+async function wearItem(item) {
   const result = judge(item, current(), named(worn()));
   if (result.error) return show(result);
   recent = item.slot;
+  // У вещи торговца стоит цена, у надетой её не бывает: показываем оценку, надетое не трогаем.
+  if (asks.get(item) && !named(worn()).some((w) => sameItem(w, item))) { journal({ notWorn: item.slot }); return judgeItem(item); }
   if (slipOn(item)) return slipBack(item);
+  const sureOf = doubt(item);
+  doubted = null;
+  if (!sureOf && await weaker(item)) { doubted = { item, at: Date.now() }; journal({ doubt: item.slot }); return judgeItem(item); }
   const numbers = exact.state().base, kit = profile.drafts[owner], had = holesNow().list, news = renewWorn(item), rec = !news && seen.find((s) => sameItem(s.item, item))?.item;
   const sure = rec && rank([{ id: 1, item: rec }], current(), named(worn()), known(), exact.get)[0]?.compare;
   const before = named(worn()), forged = before.find((w) => reforged(w, item)), done = wear(item, forged?.place);
@@ -1155,6 +1188,8 @@ function wearItem(item) {
   const gone = done && !done.both && before.find((w) => w.place === done.place);
   slip = done && !done.both && !forged && gone && gone.name !== item.name && item.slot !== "jewel" && !isFlask(item.slot) ? { place: done.place, at: Date.now(), name: gone.name, kit, was: numbers ? { damage: numbers.CombinedDPS, endure: numbers.TotalEHP } : null } : null;
   // Ответ карточки F4 уже посчитан: говорим сразу, не дожидаясь перезагрузки персонажа.
+  // Подтвердили вторым нажатием: больше не переспрашиваем.
+  if (sureOf) slip = null;
   const fell = slip && sure?.exact?.was && sure.exact.now && sure.place === done.place ? sharp(sure.exact.was, sure.exact.now) : null;
   if (fell) { slip.was = null; slip.warned = fell.length > 0; }
   show({ ...judge(item, current(), named(worn())), placed: slip?.at, slip: fell?.length ? { name: slip.name, fell } : null, wearKey: profile.wearKey, worn: done || (news && news.what !== "holes") ? "new" : "already", holes: holes ?? undefined, both: done?.both?.name, instead: news ? item.name : gone?.name,

@@ -611,6 +611,19 @@ test("похожую вещь F4 за надетую не принимает, а
   await press("F4", bow("Weak Song", 12));
   assert.equal(card().slip.name, "Strong Horn", "предупреждение видно и по F4");
   await press("F5", bow("Weak Song", 12));
-  assert.deepEqual([card().worn, card().instead, mine().item.name, mine().item.mods.filter((m) => m.rune).length], ["back", "Strong Horn", "Strong Horn", 1]);
-  ipc.unwear("Weapon 1");
+  assert.deepEqual([card().worn, card().have, mine().item.name, mine().item.mods.filter((m) => m.rune).length], [undefined, "На тебе снова «Strong Horn»", "Strong Horn", 1]);
+  await loaded(base);
+  // Движок свободен: слабее надетой, значит одно F5 ничего не меняет, а второе подтверждает.
+  const answers = async (job) => { let on = true; job.finally(() => { on = false; }); while (on) { const q = asked.shift(); if (!q) { await tick(); continue; } if (q.cmd === "load") reply(q, { base, skill: "Bow Shot", skills: ["Bow Shot"], unknown: [] }); else if (q.cmd === "swap") reply(q, { base, own: q.item.own, slots: Object.fromEntries(q.slots.map((s) => [s, numbers(400, 1000)])), unknown: [] }); else reply(q, { error: "не в этом тесте" }); } await job; };
+  await answers(until(() => ipc.character().exact.on));
+  await answers(press("F5", bow("Sad Song", 11)));
+  assert.deepEqual([card().worn, card().ask, mine().item.name], [undefined, true, "Strong Horn"]);
+  // Вещь торговца с ценой не надевается и вторым нажатием, а F6 не называет её твоей.
+  const sold = `${bow("Shop Song", 14)}\n--------\nNote: ~b/o 1 chance`;
+  for (let i = 0; i < 2; i++) { await answers(press("F5", sold)); assert.deepEqual([card().worn, card().ask, mine().item.name], [undefined, false, "Strong Horn"]); }
+  await answers(press("F6", sold));
+  assert.equal(card().have, "");
+  await answers(press("F5", bow("Sad Song", 11)));
+  assert.deepEqual([card().worn, mine().item.name], ["new", "Sad Song"]);
+  ipc.draft(); ipc.unwear("Weapon 1");
 });

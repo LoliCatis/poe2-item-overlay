@@ -7,7 +7,7 @@ const ROWS = 3; // столько плюсов и минусов видно бе
 function head(r) {
   const of = r.meters ? (r.slot === "charm" ? null : "Основа") : r.slot === "jewel" ? null : "Статы", known = of && r.grade !== "unknown" && !r.loot;
   const rank = known && (r.full || !r.compare?.exact) ? el("span", `rank ${r.grade}`, null, pips(r.grade), `${of} ${(r.meters ? BASE_WORD : talk.many)[r.grade]}`) : null;
-  const on = r.mine || (r.worn && r.worn !== "back") ? el("span", "on", r.slot === "jewel" ? "Вставлен" : "Надето") : null;
+  const on = r.mine || r.worn ? el("span", "on", r.slot === "jewel" ? "Вставлен" : "Надето") : null;
   const own = r.have ? el("span", "own", r.have) : null;
   // Насколько верить совету. Почему не полностью, сказано внизу карточки.
   const trust = !r.full || !r.sure || r.waiting || r.worn || r.loot ? null : el("span", `trust ${SURE[r.sure.level][1]}`, SURE[r.sure.level][0]);
@@ -45,7 +45,6 @@ const PER_PERCENT = 10; // экзальтов за один процент пр�
 const shortNumber = (n) => String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).replace(".", ",");
 const stack = (list) => list.map((x) => (x.n > 1 ? `${x.n} × «${x.name}»` : `«${x.name}»`)).join(", ");
 function answer(r, c) {
-  if (r.worn === "back") return { label: "Вернул", tone: "good", why: `На тебе снова «${r.instead}»` };
   if (r.worn && r.slip) return { label: "Проверь", tone: "mid", why: `Теперь на тебе «${r.name}»: ${r.slip.fell.map((x) => `${x.name} ${number(x.from)} → ${number(x.to)}`).join(", ")}` };
   if (r.worn) {
     const what = r.slot === "jewel" ? "он вставлен" : "она на тебе";
@@ -162,7 +161,7 @@ const nextBlock = (x) => el("div", "block hope", null, el("b", "good", "След
 const danger = (stats) => { const bad = stats.filter((s) => ["trash", "mid"].includes(s.grade) || s.label === "Не распознал"); return bad.length ? bad : stats; };
 function keys(r, full) {
   const key = (k, text) => (k ? el("span", "key", null, el("kbd", "", k), text) : null), idle = r.worn || r.error || r.moving;
-  return el("div", "keys", null, key(r.mine || idle || r.loot ? "" : r.wearKey, r.slot === "jewel" ? "он вставлен" : "она на мне"), idle || r.mine || r.loot || r.draft?.inIt || !r.slot || r.meters || r.slot === "jewel" ? null : key(r.haveKey, "в набор"), idle ? null : key(r.viewKey, full ? "короче" : "подробнее"));
+  return el("div", "keys", null, key(r.mine || idle || r.loot || r.sold ? "" : r.wearKey, r.slot === "jewel" ? "он вставлен" : "она на мне"), idle || r.mine || r.loot || r.draft?.inIt || !r.slot || r.meters || r.slot === "jewel" ? null : key(r.haveKey, "в набор"), idle ? null : key(r.viewKey, full ? "короче" : "подробнее"));
 }
 function drawCard(card, r) {
   setTalk(r.plain);
@@ -185,6 +184,7 @@ function drawCard(card, r) {
   if (r.market && (!r.mine || full)) add(a, marketBlock(r, full));
   if (c?.exact) add(a, hero(c.exact, false, c.again && c.exact.damage > 0 ? "Урон по расчёту" : undefined), againBlock(c, full));
   if (r.meters) add(a, meterBlock(r.meters));
+  if (r.ask) add(a, el("div", "block need", null, el("span", "warn", `Она слабее твоей. Если уже на тебе, нажми ${r.wearKey} ещё раз`)));
   if (r.slip) add(a, el("div", "block need", null, el("span", "warn", `Надето по ошибке? Нажми ${r.wearKey}, верну «${r.slip.name}»`)));
   else if (r.worn === "new") add(a, el("div", "block", r.left && r.instead && !r.both ? `Снял «${r.left}»? Нажми ${r.wearKey} и на «${r.instead}»` : "Отменить можно в окне «Мой персонаж»"));
   if (r.need && !r.worn && !r.draft && r.advice?.why !== r.need.toLowerCase()) add(a, el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
