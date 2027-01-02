@@ -5,15 +5,22 @@ const { gain } = require("./exact");
 const { COMFORT } = require("./build");
 const { russian } = require("./item");
 
+const { bar } = require("./advice");
 const NEAR = ["Спорная замена", "Недостаточно данных"];
 // goods: [{ s: запись, cost: цена в экзальтах или null }], judge: оценка списка записей как единственных просмотренных.
-function pickBest(goods, { limit = null, judge, focus = "even" }) {
+function pickBest(goods, { limit = null, judge, focus = "even", forSet = () => null }) {
   if (!goods.length) return null;
   // Предел есть, а цену в экзальтах не знаем: подходящей такую вещь не считаем.
   const fits = limit ? goods.filter((g) => g.cost != null && g.cost <= limit) : goods, rest = goods.filter((g) => !fits.includes(g));
   const look = (list) => {
     const all = judge(list.map((g) => g.s)), done = all.filter((x) => x.compare?.exact).map((x) => ({ ...x, gain: gain(x.compare.exact, focus), cost: list.find((g) => g.s.id === x.id).cost })).sort((a, b) => b.gain - a.gain);
-    const good = done.find((x) => x.advice.go), near = good ? null : done.find((x) => x.gain > 0 && NEAR.includes(x.advice.label));
+    for (const x of done) x.set = forSet(x);
+    // Весь набор меняется: решает сумма целей. Чего персонаж надеть не сможет, того не предлагаем.
+    if (done.some((x) => x.set != null)) {
+      const able = done.filter((x) => x.set > 0 && !x.need).sort((a, b) => b.set - a.set);
+      return { waiting: all.filter((x) => x.waiting).length, done: done.length, best: able[0] || null, sure: !!able.length };
+    }
+    const good = done.find((x) => x.advice.go), near = good ? null : done.find((x) => x.gain > 0 && NEAR.includes(x.advice.label) && !Object.values(bar(x.compare?.exact)).some(Boolean));
     return { waiting: all.filter((x) => x.waiting).length, done: done.length, best: good || near || null, sure: !!good };
   };
   const a = look(fits), out = { all: goods.length, fits: fits.length, ...a, dear: rest.filter((g) => g.cost != null).length, unpriced: rest.filter((g) => g.cost == null).length, beyond: null };

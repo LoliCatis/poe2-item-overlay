@@ -25,6 +25,8 @@ test("кольцо примеряем на свободное место, а е�
 test("чего не хватает, считаем после кампании", () => {
   assert.deepEqual(o.lacks(e(60, 75)).map((x) => [x.key, x.have, x.need]), [["fire", 65, 75]]);
   assert.deepEqual(o.lacks(e(60, 85, { broken: ["5 силы"] })).map((x) => x.name), ["5 силы"]);
+  const e2 = e(85, 85); Object.assign(e2.was, { spirit: 133, mana: { seconds: 46 } }); Object.assign(e2.now, { spirit: 100, mana: { seconds: 9 } });
+  assert.deepEqual(o.lacks(e2).map((x) => x.key), ["spirit", "mana"]);
 });
 test("закрытая дыра в сопротивлениях решает, нехватка характеристик запрещает", () => {
   const p = { focus: "even", min: 3 }, say = (x) => o.verdict([{ place: "Helmet", e: x }], p);
