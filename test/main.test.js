@@ -152,7 +152,7 @@ test("комплект считается по запросу окна, меня
   swap(await question("swap"), 1200, 1100);
   await until(() => row("Fifth").compare?.exact);
   assert.ok(!asked.some((q) => q.cmd === "sets"), "пока вкладка закрыта, движок не нагружаем");
-  const answer = async () => { const q = await question("sets"); reply(q, { list: q.sets.map(() => (q.boss ? { BossDPS: 1200 } : numbers(1200, 1100))) }); return q; };
+  const answer = async () => { const q = await question("sets"); reply(q, { list: q.sets.map(() => (q.final ? { BossDPS: 1200 } : numbers(1200, 1100))) }); return q; };
   ipc.sets();
   while (await until(() => ipc.character().sets || asked.some((q) => q.cmd === "sets")) === true) await answer();
   const first = ipc.character().sets;

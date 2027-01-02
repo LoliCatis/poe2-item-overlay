@@ -25,7 +25,7 @@ function partStats(item, parts, focus) {
   return item.mods.map((m, i) => {
     const p = parts?.[i], group = table[m.ref];
     if (!p || p.error) return { text: m.text, ref: m.ref, grade: "unknown", label: parts ? "Не посчитал" : "Считаю…", weight: 0 };
-    const e = { damage: -(p.damage || 0), life: -(p.life || 0) }, g = gain(e, focus), grade = partGrade(g);
+    const e = { damage: -(p.damage || 0), ...(p.boss != null ? { boss: -p.boss } : {}), life: -(p.life || 0) }, g = gain(e, focus), grade = partGrade(g);
     const top = group && Math.max(...group.tiers.map((t) => t[1][0][1])), roll = top ? m.value / top : 0;
     return { text: m.text, ref: m.ref, grade, tier: null, delta: null, deltaText: "",
       label: Math.abs(g) < TINY ? "Не влияет" : LABEL[grade], weight: g >= 1 ? 6 : g >= TINY ? 3 : 0, gain: g,

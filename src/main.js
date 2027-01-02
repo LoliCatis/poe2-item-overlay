@@ -773,6 +773,7 @@ let recent = ""; // место последней вещи, на которую 
 
 // --- Точный расчёт движком Path of Building ---
 const exact = createExact({
+  boss: () => aimNow().w.boss > 0,
   // Поле item: вещь под карточкой, slot: открытое в окне место.
   // need: вещи, от которых зависят комплект и руны.
   first: () => { const set = new Set(rivals()); return { item: held?.item || (shownAt && last?.source), slots: [recent, eye], need: (item) => set.has(item) }; },
