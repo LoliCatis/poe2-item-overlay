@@ -245,7 +245,7 @@ function shopBar(c, help) {
   const how = c.refits ? choose("Покупаю", [["farmer", `Весь набор заново: ${c.refits}`], ["", "По одной вещи"]], c.profile.refit, (v) => save({ refit: v })) : null;
   if (document.activeElement !== upto) upto.value = c.profile.upto || "";
   const level = el("label", "", "Уровень вещи до", upto);
-  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Найти лучшую на странице", shopItem), el("div", "purse-more", null, how, level), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Там нажми Ctrl+A и Ctrl+C, вернись и нажми «Найти лучшую на странице»: я примерю на тебя все вещи сразу и назову лучшую."));
+  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Найти лучшую на странице", shopItem), el("div", "purse-more", null, how, level, c.refit ? button("Начать набор заново", () => { tries.clear(); save({ refitAt: Date.now() }); $("state").textContent = "Всё, что надето сейчас, считаю старым. Новое отмечай F5"; }) : null), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Там нажми Ctrl+A и Ctrl+C, вернись и нажми «Найти лучшую на странице»: я примерю на тебя все вещи сразу и назову лучшую."));
 }
 
 // Вещи с сайта рядом: сколько каждая даёт тебе и во что это обходится.
@@ -354,7 +354,7 @@ function drawPlan(c) {
       const find = r.shop && (r.shop.full || r.gain >= 2) ? button(shopWord(r.place), () => shop(r.place)) : null;
       find?.setAttribute("aria-label", `Найти на торговле: ${placeName(r.slot, r.place)}`);
       return el("div", "seek", null, b, find);
-    }))] : [wait]));
+    })), c.small.length ? el("div", "buttons", null, ...c.small.map((x) => button(x.name, async () => { const r = await window.api.shop(x.type, 0); $("state").textContent = r.error || "Поиск открыт в браузере"; }))) : null] : [wait]));
   const typing = [purse, upto].find((x) => x === document.activeElement);
   $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), nextPlate(c), weak, finds), el("div", "stack", null, slots)));
   if (typing) typing.focus({ preventScroll: true });

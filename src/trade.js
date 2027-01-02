@@ -76,6 +76,7 @@ function fullWorth(worth, full, focus) {
   return out;
 }
 
+const priceOf = (budget, money, rates) => { const inEx = money === "div" ? (rates?.exalted ? budget * rates.exalted : null) : budget; return budget > 0 ? (inEx ? { max: round(inEx, 10) } : { max: budget, option: "divine" }) : null; };
 // place: строка из exact.room() с пользой каждого свойства. item: что сейчас на этом месте. now: персонаж. drop: сколько стихий снимет игра после кампании.
 function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0, budget = 0, money = "exalted", rates = null, step = 0, upto = now.level, full = null }) {
   if (!CATEGORY[slot] || !item) return null;
@@ -124,8 +125,8 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   const req = upto > 0 && upto < 100 ? { lvl: { max: Math.floor(upto) } } : null;
   const filters = { type_filters: { filters: { category: { option: CATEGORY[slot] }, rarity: { option: "nonunique" } } }, ...(req ? { req_filters: { filters: req } } : {}) };
   // Без валюты сайт сам сравнивает любые цены, считая их в экзальтах.
-  const inEx = money === "div" ? (rates?.exalted ? budget * rates.exalted : null) : budget;
-  if (budget > 0) filters.trade_filters = { filters: { price: inEx ? { max: round(inEx, 10) } : { max: budget, option: "divine" } } };
+  const price = priceOf(budget, money, rates);
+  if (price) filters.trade_filters = { filters: { price } };
   const gear = {};
   // Уклонение самой вещи сайт считает целиком, вместе с процентами: так в поиск попадает чистое уклонение, а не броня с уклонением.
   const evade = pure ? Math.round((EVADE * level) * (how.evade || 0) / 10) * 10 : 0;
@@ -145,9 +146,14 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
     if (how.res) { for (const q of QUIVER.slice(0, 2)) need(...q); notes.push("+1 к уровню умений снарядов", "скорость атаки не меньше 10%"); }
     else { groups.push({ type: "count", value: { min: 2 }, filters: QUIVER.map(([ref, v]) => ({ id: idOf(ref, slot), value: { min: v } })) }); notes.push("хотя бы два сильных свойства"); }
   }
+  // Условия гайда проверяем и при выборе: страницу игрок мог открыть не нашей кнопкой. Бег берём по мягкой ступени.
+  const fits = (x) => !full || ((slot !== "boots" || has(x, RUN) >= full.set.run - 5) && (slot !== "amulet" || has(x, "# to Spirit", true) >= full.set.spirit) && (slot !== "belt" || has(x, "Has # Charm Slot") >= full.set.charms));
   const query = { status: { option: how.any ? "available" : "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : []), ...groups], filters };
-  return { query, min, full: !!full, fresh, sum, worn: Math.round(worn), must: notes, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
+  return { query, min, full: !!full, fresh, sum, fits, worn: Math.round(worn), must: notes, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
 }
+
+// Флакон и обереги гайда: основа и, если важно, одно свойство.
+const smallQuery = ({ type, ref, min }, price) => ({ status: { option: "securable" }, type, stats: [{ type: "and", filters: ref ? [{ id: ref, value: { min } }] : [] }], filters: { type_filters: { filters: { rarity: { option: "nonunique" } } }, ...(price ? { trade_filters: { filters: { price } } } : {}) } });
 
 function encode(query) {
   const z = gzipSync(JSON.stringify(query), { level: 9 });
@@ -183,4 +189,4 @@ function inExalted(ask, rates, priceOf = () => null) {
 }
 // Из одного копирования может прийти и несколько вещей, если игрок собрал их текст вместе.
 const itemsIn = (text) => String(text || "").replace(/^\uFEFF/, "").split(/^(?=\s*(?:Item Class|Класс предмета):\s)/m).filter((t) => /^\s*(?:Item Class|Класс предмета):\s/.test(t));
-module.exports = { searchFor, fullGoals, linkOf, askOf, priceLine, inExalted, itemsIn, MONEY, SITE, CATEGORY, STEPS };
+module.exports = { searchFor, smallQuery, priceOf, fullGoals, linkOf, askOf, priceLine, inExalted, itemsIn, MONEY, SITE, CATEGORY, STEPS };

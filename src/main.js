@@ -529,7 +529,7 @@ function character() {
   const out = {
     shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pagePick(p, on, rates),
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
-    draft: draftShown(), profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), refit: refitSet()?.title || "", refits: GUIDES.farmer.skill === exact.state().skill ? GUIDES.farmer.set.title : "", othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
+    draft: draftShown(), profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), refit: refitSet()?.title || "", small: refitSet()?.small.map(({ name, type }) => ({ name, type })) || [], refits: GUIDES.farmer.skill === exact.state().skill ? GUIDES.farmer.set.title : "", othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
@@ -1046,7 +1046,6 @@ ipcMain.handle("save", (_, raw) => {
   // Сохранил цифры, значит сверил их.
   const checked = raw && Object.keys(LIMITS).some((k) => k in raw) ? { numbersAt: Date.now() } : null;
   const before = profile.stage;
-  if (raw?.refit && !profile.refit) raw = { ...raw, refitAt: Date.now() }; // новый набор считаем с этой минуты
   // Сначала меняем билд: остальное в этой же просьбе относится уже к нему.
   profile = cleanProfile({ ...builder.choose(profile, raw?.target ?? profile.target), ...raw, ...checked });
   // После кампании игра снимает ещё 10% стихий. Вписанные руками цифры сдвигаем, билд из PoB сдвигает current().
@@ -1098,7 +1097,8 @@ ipcMain.handle("checkGame", (_, raw) => {
 ipcMain.handle("moveCard", (_, step, sample) => { if (step === "start") startMoving(sample); else stopMoving(step === "done"); });
 // Адрес собираем здесь сами: окно называет только место, чужую ссылку через него не открыть.
 ipcMain.handle("shop", async (_, place, step) => {
-  const r = (exact.room() || []).find((x) => x.place === place), found = r && tradeFor(r, current(), trade.STEPS[step] ? step : 0);
+  const small = refitSet()?.small.find((x) => x.type === place);
+  const r = (exact.room() || []).find((x) => x.place === place), found = small ? { query: trade.smallQuery(small, trade.priceOf(profile.budget, profile.money, market.rates())) } : r && tradeFor(r, current(), trade.STEPS[step] ? step : 0);
   if (!found) return { error: "Для этого места поиск собрать не из чего: польза свойств ещё не посчитана" };
   try { await shell.openExternal(trade.linkOf(found.query, market.state().league)); } catch (e) { journal({ error: String(e.stack || e) }); return { error: "Браузер не открылся. Проверь, какой браузер выбран в Windows по умолчанию" }; }
   return { ok: true };
@@ -1109,11 +1109,13 @@ let page = []; // что пришло с последней страницы. П
 const priceLimit = (rates) => (profile.budget ? trade.inExalted({ amount: profile.budget, currency: profile.money === "div" ? "divine" : "exalted" }, rates) : null);
 function pagePick(p, on, rates) {
   const goods = seen.filter((s) => s.have === "shop"), now = goods.filter((s) => page.includes(s.id)), list = (now.length ? now : goods).map((s) => ({ s, cost: trade.inExalted(s.ask, rates, market.priceOf) }));
+  // Пользу свойств ещё меряем: старое правило назвало бы одного победителя, а через секунду сменило бы его.
+  if (list.length && refitSet() && !exact.room()) return { all: list.length, fits: list.length, done: 0, waiting: list.length, best: null, sure: false, dear: 0, unpriced: 0, beyond: null };
   // До нужного уровня игрок дорастёт: судим так, будто дорос, а сам уровень покажем.
   const grown = { ...p, level: Math.max(p.level, profile.upto || 100) }, asked = new Map();
   // Новый набор выбираем по тем же целям, по каким искали: сравнение с нынешними вещами хвалило бы одну стихию.
   const search = (place) => { if (!asked.has(place)) { const row = (exact.room() || []).find((x) => x.place === place); asked.set(place, row ? tradeFor(row, p) : null); } return asked.get(place); };
-  const forSet = (x) => { const f = x.compare?.place && search(x.compare.place), item = goods.find((g) => g.id === x.id)?.item, w = on.find((v) => v.place === x.compare?.place); return f?.full && item && w ? f.sum(item) - f.sum(w) : null; };
+  const forSet = (x) => { const f = x.compare?.place && search(x.compare.place), item = goods.find((g) => g.id === x.id)?.item, w = on.find((v) => v.place === x.compare?.place); return f?.full && item && w ? (f.fits(item) ? f.sum(item) - f.sum(w) : -1) : null; };
   const r = pickBest(list, { limit: priceLimit(rates), judge: (items) => judged(items, grown), focus: profile.focus, forSet });
   if (!r?.best) return r;
   const s = seen.find((x) => x.id === r.best.id), w = on.find((x) => x.place === r.best.compare.place), old = w && (seen.find((x) => sameItem(x.item, w))?.item || w);
