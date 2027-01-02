@@ -7,7 +7,7 @@ const { parseItem } = require("../src/item");
 const { searchFor, fullGoals } = require("../src/trade");
 const { roomPlan, bestFind } = require("../src/room");
 const { wantsOf, guideShare, locksOf, cleanLocks } = require("../src/wants");
-const { slotsOf, colsOf, PLACES } = require("../src/slots"), { alertsOf, sheetOf, nextOne } = require("../src/board");
+const { slotsOf, colsOf, reachOf, PLACES } = require("../src/slots"), { alertsOf, sheetOf, nextOne } = require("../src/board");
 const { GUIDES } = require("../src/build");
 
 const SET = GUIDES.farmer.set, make = (cls, base, head, ...mods) => parseItem([`Item Class: ${cls}`, "Rarity: Rare", "Test Thing", base, "--------", ...head, "Item Level: 70", "--------", ...mods].join("\n"));
@@ -84,7 +84,7 @@ test("у каждой цели свои столбцы, не больше чет
   const was = { rate: 2, run: 20, flight: 30, mana: { net: -10, seconds: 30 } }, next = { rate: 2.5, run: 25, flight: 30, mana: null };
   const go = (aim, more) => slotsOf({ worn, aim: aims.resolve(aim), was, ready: true, set: true, room: [row("Weapon 2", "quiver", { now: next, score: 3, ...more })] })[0].cells;
   const farm = go("farm");
-  assert.deepEqual([farm.run.text, farm.rate.text, farm.flight.text, farm.score.text], ["+5%", "+0,5", "", "+3%"]);
+  assert.deepEqual([farm.run.text, farm.rate.text, farm.flight.text, farm.score.text], ["+5%", "+0,5", "", "+3"]);
   assert.deepEqual([go("boss").mana.text, go("boss").drain.text], ["хватит", ""], "секунд нет, число не выдумываем");
   assert.equal(go("guide", { set: { done: 0.58, guide: true } }).done.text, "58%");
 });
@@ -108,4 +108,17 @@ test("предупреждаем об отставшем дереве и неи�
   const sheet = sheetOf({ damage: 1, full: { fire: 80, cold: 80, lightning: 80 }, chaos: 50 }), keys = (tree) => alertsOf({ now: sheet, tree }).map((x) => x.key);
   assert.deepEqual(keys({ file: 66, level: 67, behind: 1, lost: 2, old: true }), ["nodes", "tree", "version"]);
   assert.deepEqual(keys({ file: 66, level: 66, behind: 0, lost: 0, old: false }), []);
+});
+test("шаг плана с живучестью в минус объясняет, что взамен крепче сильный удар", () => {
+  const h = (n) => ({ hits: { physical: n, fire: n } }), s = { kind: "wear", name: "A", old: "B", e: e(0, -4, h(100), h(111)) };
+  assert.deepEqual(nextOne({ full: { steps: [s] } }).why, ["Вместо «B»", "сильный удар +11%"]);
+});
+
+test("зачистка: скорость атаки видна, пустых столбцов нет, охват назван отдельно", () => {
+  const was = { rate: 2, arrows: 2, pierce: 1, flight: 30, run: 20 }, room = [row("Gloves", "gloves", { damage: 20, gain: 20, score: 40, now: { ...was, rate: 2.3 } }), row("Boots", "boots", { gain: 5, score: 5, now: { ...was, run: 30 } })];
+  assert.deepEqual(colsOf(aims.resolve("clear"), true, room, was).map((c) => c.id), ["damage", "rate", "run", "score"]);
+  const list = slotsOf({ worn, aim: aims.resolve("clear"), was, ready: true, set: true, room });
+  for (const id of ["damage", "rate", "run", "score"]) assert.ok(list.some((s) => s.cells[id].text), id);
+  assert.match(reachOf({ ...was, flying: true }), /снарядов 2, пронзают целей: 1, скорость снарядов \+30%, она уже внутри урона/);
+  assert.ok(!/уже внутри/.test(reachOf(was).split(". ")[0])); assert.equal(reachOf(null), "");
 });

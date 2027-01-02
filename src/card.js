@@ -200,14 +200,15 @@ function drawCard(card, r) {
   else if (r.worn === "new") add(a, el("div", "block", r.left && r.instead && !r.both ? `Снял «${r.left}»? Нажми ${r.wearKey} и на «${r.instead}»` : "Отменить можно в окне «Мой персонаж»"));
   if (r.need && !r.worn && !r.draft && r.advice?.why !== r.need.toLowerCase()) add(a, el("div", "block need", null, icon("lock"), el("span", "warn", r.need)));
   if (c) add(a, compareBlock(c, full, said.why), c.other && full && otherBlock(c.other));
+  if (r.checks?.length) add(a, el("div", "block facts", null, el("b", "", "Перед входом проверь"), ...r.checks.map((t) => el("div", "", `☐ ${t}`))));
   // Руны к новой вещи нужны коротко, только когда они решают: тогда они уже в причине.
   if (!r.worn && (full || r.holes)) add(a, runesBlock(r));
   if (full && !r.worn && RULES[r.rule]) add(a, el("div", "block", RULES[r.rule]));
   // У валюты и карт пояснение предупреждает: сфера дорогая, свойство случайное, монстры сильнее тебя. Его не прячем.
   if (r.facts?.length && (full || r.loot)) add(a, factList(r));
   if (r.strip) add(b, statStrip(r.stats));
-  // Камень читают на бегу: одно свойство, одна строка. Почему оно опасно, открывает F7.
-  else if (r.wide && !full) add(b, ...statLines(danger(r.stats)));
+  // Подсказку читают на бегу: одно свойство, одна строка. Что делать перед входом, сказано отдельно, поэтому «Учти» ждёт F7.
+  else if (r.lined && !full) add(b, ...statLines(r.checks?.length ? danger(r.stats).filter((s) => s.grade !== "mid") : r.wide ? danger(r.stats) : r.stats));
   else if ((full && !r.meters) || r.loot) add(b, ...statList(r.loot && !full ? danger(r.stats) : r.stats, !r.mine));
   // В коротком виде статы видны там, где сравнивать не с чем: у надетой, у флакона и без точного расчёта.
   else if (!r.worn && !c?.exact) add(b, ...statLines(r.stats));

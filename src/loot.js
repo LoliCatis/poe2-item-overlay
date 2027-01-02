@@ -14,6 +14,7 @@ const RU_GEM = Object.fromEntries(Object.entries(GEMS).map(([en, ru]) => [ru.toL
 const GEM_CLASS = /^(Skill Gems|Support Gems|Meta Gems|Камни умений|Камни поддержки|Мета-камни)/i;
 const MAP = /^(Waystones|Путевые камни)$/i, MAP_NAME = /(?:Waystone \(Tier |Путевой камень \(Ур\. )(\d+)\)/i;
 
+const upper = (t) => t[0].toUpperCase() + t.slice(1);
 const lines = (text) => text.replace(/\u200b/g, "").trim().split(/\r?\n/).map((l) => l.trim());
 
 // Сколько штук в стопке: «Размер стопки: 5/20».
@@ -93,17 +94,30 @@ function judgeCurrency(t, { worn, profile }) {
 const FITS = { bow: ["Bow", "Crossbow Bow or Spear", "Martial Weapon", "Martial Weapon Wand or Staff", "Martial Or Caster Weapon"], helmet: ["Helmet", "Armour"], body_armour: ["Body Armour", "Armour"], gloves: ["Gloves", "Armour"], boots: ["Boots", "Armour"] };
 const SLOT = { bow: "Лук", helmet: "Шлем", body_armour: "Нагрудник", gloves: "Перчатки", boots: "Сапоги" };
 const ELEMENT = { fire: /сопротивлению огню/i, cold: /сопротивлению холоду/i, lightning: /сопротивлению молнии/i, chaos: /сопротивлению хаосу/i };
-function judgeRune(t, { resists }) {
+// Куда и зачем. later: сопротивления в me уже после кампании, before: те, что сейчас. holes: свободные гнёзда надетого, первым то место, которое менять не скоро.
+// plan: места, куда эту руну ставит общий расчёт рун, null: расчёта нет.
+const capped = (v, cap) => Math.min(v, cap), pctOf = (v) => `${Math.round(v)}%`;
+function judgeRune(t, { resists, later = false, before = null, caps, holes = null, plan = null }) {
   // Места с одинаковым действием сводим в одну строку.
-  const same = new Map();
-  for (const [slot, keys] of Object.entries(FITS)) { const text = ["All", ...keys].flatMap((k) => t.runes?.[k] || []).join("; "); if (text) same.set(text, [...(same.get(text) || []), SLOT[slot]]); }
-  const stats = [...same].map(([text, slots]) => ({ text: `${slots.map((s, i) => (i ? s.toLowerCase() : s)).join(", ")}: ${text}`, ref: "", weight: 0, grade: "unknown", label: "", key: Object.keys(ELEMENT).find((k) => ELEMENT[k].test(text)) }));
-  const base = { name: t.ru, base: "Усилитель в гнездо вещи", icon: "jewel", rarity: "other", stats, facts: [], notes: ["Из гнезда её не вынуть, только заменить другой."] };
-  if (!stats.length) return { ...base, advice: { label: "Тебе не подходит", tone: "trash", why: "она для другого оружия или щита" } };
-  const key = stats.map((s) => s.key).find(Boolean), names = { ...NAME, chaos: "хаос" };
-  if (key && resists[key] < 75) return { ...base, advice: { label: "Пригодится", tone: "good", why: `${names[key]} у тебя ${resists[key]}%, до предела есть куда расти` } };
-  if (key) return { ...base, advice: { label: "Пока не нужна", tone: "mid", why: `${names[key]} у тебя уже ${resists[key]}%` } };
-  return { ...base, advice: { label: "Можно вставить", tone: "good", why: "подходит к твоему снаряжению, эффекты ниже" } };
+  const same = new Map(), lineOf = {};
+  for (const [slot, keys] of Object.entries(FITS)) { const text = ["All", ...keys].flatMap((k) => t.runes?.[k] || []).join("; "); if (text) { same.set(text, [...(same.get(text) || []), SLOT[slot]]); lineOf[slot] = text; } }
+  const effects = [...same].map(([text, slots]) => `${slots.map((s, i) => (i ? s.toLowerCase() : s)).join(", ")}: ${text}`), row = (text, label, grade = "unknown") => ({ text, ref: "", weight: 0, grade, label });
+  const base = { name: t.ru, base: "Усилитель в гнездо вещи", icon: "jewel", rarity: "other", lined: true, facts: [], notes: ["Из гнезда её не вынуть, только заменить другой."] };
+  if (!effects.length) return { ...base, stats: [], advice: { label: "Тебе не подходит", tone: "trash", why: "она для другого оружия или щита" } };
+  const key = Object.keys(ELEMENT).find((k) => Object.values(lineOf).some((l) => ELEMENT[k].test(l))), gives = key && parseInt((Object.values(lineOf).find((l) => ELEMENT[key].test(l)).match(/(\d+)%/) || [])[1], 10), names = { ...NAME, chaos: "хаос" };
+  const open = (holes || []).filter((h) => lineOf[h.slot] && (!key || ELEMENT[key].test(lineOf[h.slot]))).map((h) => SLOT[h.slot]), set = (plan || []).map((s) => SLOT[s]).filter(Boolean);
+  const best = set.length ? set : open, where = !holes ? [] : best.length ? [row(set.length ? "Место по расчёту рун" : "Лучшее место", best[0], "good"), ...(best[1] || open.find((x) => x !== best[0]) ? [row("Запасное", best[1] || open.find((x) => x !== best[0]))] : [])] : [row("Свободных гнёзд под неё нет", "Только замена")];
+  const done = (advice, stats) => ({ ...base, advice, stats: [...stats, ...where], notes: [...effects, ...base.notes] });
+  if (key && gives) {
+    const cap = caps?.[key] ?? 75, step = (v) => ({ from: capped(v, cap), to: capped(v + gives, cap), lost: Math.max(0, v + gives - Math.max(v, cap)) }), then = step(resists[key]), now = later && before ? step(before[key]) : then, up = upper(names[key]);
+    const line = (name, x) => row(name, x.to > x.from ? `${pctOf(x.from)} → ${pctOf(x.to)}` : `${pctOf(x.from)}, предел`, x.to > x.from ? "good" : "mid");
+    const rows = [...(later ? [line(`${up} сейчас`, now), line(`${up} после кампании`, then)] : [line(up, then)]), ...(then.lost && then.to > then.from ? [row("Уйдёт сверх предела", `${Math.round(then.lost)}% из ${gives}%`, "mid")] : [])];
+    if (then.to <= then.from && now.to <= now.from) return done({ label: "Не трать", tone: "mid", why: `${names[key]} и так на пределе${later ? ", и после кампании тоже" : ""}` }, rows);
+    if (now.to <= now.from) return done({ label: "Пригодится на картах", tone: "good", why: `сейчас ${names[key]} на пределе, после кампании добавит ${Math.round(then.to - then.from)}%` }, rows);
+    return done({ label: holes && !best.length ? "Пригодится" : "Вставляй", tone: "good", why: `${names[key]} вырастет на ${Math.round(now.to - now.from)}%${then.lost > gives / 2 ? ", но больше половины уйдёт впустую" : ""}` }, rows);
+  }
+  if (set.length) return done({ label: "Вставляй", tone: "good", why: "она в лучшем наборе рун по расчёту" }, []);
+  return done(plan ? { label: "Придержи", tone: "mid", why: "в лучший набор рун по расчёту не вошла" } : { label: "Подходит", tone: "unknown", why: "насколько поможет, считает вкладка «Руны»" }, effects.map((x) => row(x, "")));
 }
 
 // --- Камни умений ---

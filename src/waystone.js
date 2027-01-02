@@ -11,8 +11,10 @@ const NAME = { fire: "огонь", cold: "холод", lightning: "молния"
 const BLOW = { physical: "физические удары", fire: "удары огнём", cold: "удары холодом", lightning: "удары молнией", chaos: "удары хаосом" };
 const low = (r) => [...ELEMENTS].sort((a, b) => r[a] - r[b])[0];
 const say = (grade, text) => () => [grade, text];
-const against = (key, name) => (r) => (r[key] >= 75 ? ["good", `${name} у тебя ${r[key]}%, сопротивление на пределе`] : [r[key] < 50 ? "trash" : "mid", `${name} у тебя всего ${r[key]}%`]);
-const weakest = (what) => (r) => [r[low(r)] < 75 ? "trash" : "mid", `${what}, а ${NAME[low(r)]} у тебя ${r[low(r)]}%`];
+// Пока идёт кампания, сопротивления на картах ниже тех, что видны в окне: говорим об этом прямо.
+const owns = (name, v, me, only = "") => (me.later ? `после кампании ${name} будет ${v}%` : `${name} у тебя ${only}${v}%`);
+const against = (key, name) => (r, me) => (r[key] >= 75 ? ["good", `${owns(name, r[key], me)}, сопротивление на пределе`] : [r[key] < 50 ? "trash" : "mid", owns(name, r[key], me, "всего ")]);
+const weakest = (what) => (r, me) => [r[low(r)] < 75 ? "trash" : "mid", `${what}, а ${owns(NAME[low(r)], r[low(r)], me)}`];
 // Сколько снимает проклятие карты, в файлах игры не сказано. Берём наименьшее, что Path of Building ставит этому умению. Запас сверх предела спасает.
 const WEAK = 30;
 function cursed(r, caps) {
@@ -22,7 +24,7 @@ function cursed(r, caps) {
 // trash: опасно, mid: учти, good: не страшно. Числа персонажа берём, где они есть, остальное правила самой игры.
 const RULES = {
   MonsterDamageAsFire: against("fire", "огонь"), MonsterDamageAsCold: against("cold", "холод"), MonsterDamageAsLightning: against("lightning", "молния"),
-  MonsterDamageAsChaos: (r) => [r.chaos >= 60 ? "good" : r.chaos < 30 ? "trash" : "mid", `хаос у тебя ${r.chaos}%`],
+  MonsterDamageAsChaos: (r, me) => [r.chaos >= 60 ? "good" : r.chaos < 30 ? "trash" : "mid", owns("хаос", r.chaos, me)],
   MonstersElementalPenetration: weakest("сопротивления станут слабее"), PlayerMaximumResists: weakest("предел сопротивлений упадёт"), PlayerElementalWeakness: (r, me) => cursed(r, me.caps),
   MonsterDamageIncrease: say("mid", "бьют больнее любым уроном"), MonsterSpeedIncrease: say("mid", "от быстрых труднее уйти"), MonsterCritIncrease: say("mid", "бывают внезапные сильные удары"),
   PlayerRecoveryRate: say("mid", "здоровье восстанавливается медленнее"),
@@ -109,6 +111,19 @@ function modLines(map) {
   return list.slice(at + 1).flatMap((p, i) => { const sure = (at >= 0 && !i && !map.plain) || p.some((l) => DATA.maps[norm(l)]);
     return p.map((text) => ({ text, odd: !NOT_MOD.test(text) && (sure || (TALK.test(text) && (at >= 0 || !/: /.test(text)))) })); });
 }
+// --- Что проверить перед входом ---
+// Берём только то, с чем игрок может что-то сделать до входа. charm: оберег, который от этого спасает, надетый второй раз не советуем.
+const READY = [
+  ["PlayerFlaskChargeGain", (me) => (dry(me) ? "флакон маны заряжен" : "флаконы заряжены")], ["MonsterStunBuildup", "оберег от оглушения", "Stone Charm"], ["MonsterBleeding", "оберег от кровотечения", "Staunching Charm"], ["MonsterPoisoning", "оберег от яда", "Antidote Charm"],
+  ["SpreadBurningGround", "оберег от поджога", "Dousing Charm"], ["SpreadChilledGround", "оберег от заморозки", "Thawing Charm"], ["MonsterElementAilmentChance", "оберег от заморозки", "Thawing Charm"], ["SpreadShockedGround", "оберег от шока", "Grounding Charm"],
+  ["PlayerElementalWeakness", "запас стихий сверх предела"], ["PlayerRecoveryRate", "флакон здоровья заряжен"], ["PlayerTemporalChains", "флаконы заряжены"],
+];
+const CHECKS = 3;
+function checksOf(stats, me) {
+  const of = (g) => stats.filter((s) => s.grade === g).map((s) => s.ref), refs = [...of("trash"), ...of("mid")];
+  const all = refs.map((ref) => READY.find(([r]) => r === ref)).filter((x) => x && !(x[2] && me.charms?.includes(x[2]))).map(([, say]) => (typeof say === "function" ? say(me) : say));
+  return [...new Set(all)].slice(0, CHECKS);
+}
 // --- Ради чего идти ---
 // Верхние строки камня: игра складывает их из наград самих свойств. Нет строк в тексте, складываем сами.
 const TOP = { rare: /^(?:Monster Rarity|Редкость монстров): \+?(\d+)%/im, stones: /^(?:Waystone Drop Chance|Шанс выпадения путевого камня): \+?(\d+)%/im, rarity: /^(?:Item Rarity|Редкость предметов): \+?(\d+)%/im,
@@ -149,24 +164,25 @@ function judgeMap(map, me) {
   const thin = b && boss && b.left[b.weak] < boss, slim = thin && b.hold[b.before] < boss;
   // Под проклятием удар босса может стать смертельным, хотя без него запас был.
   const hex = b && boss && !thin && mods.some((m) => m.ref === "PlayerElementalWeakness") ? blows(me, [...mods, { ref: "Curse", value: WEAK }], boss) : null, doom = hex && hex.left[hex.weak] < boss * 0.85;
-  const blow = "сильный удар босса можешь не пережить";
+  const blow = "по прикидке сильный удар босса может убить";
   // На карточке только то, что решает: сколько попыток, ради чего идти, держишь ли босса. Числа и оговорки открывает F7.
   const pay = paid(map.text, mods), lives = map.text.match(LIVES), tries = lives && +lives[1] + 1, tight = b && boss && !thin && b.left[b.weak] < boss * TIGHT;
   const need = tries === 1 ? "Одна попытка: умрёшь, и карта закроется" : "";
-  const facts = [payLine(pay, 0, 2, "Добыча"), tight && "Сильный удар босса держишь впритык.", ahead >= 3 && `Монстры ${area} уровня, это на ${ahead} выше твоего.`, !stats.length && !reward && "Свойств нет: идти безопаснее, но и добычи меньше."].filter(Boolean);
+  const facts = [payLine(pay, 0, 2, "Добыча"), tight && "По прикидке удар босса близок к твоему пределу.", ahead >= 3 && `Монстры ${area} уровня, это на ${ahead} выше твоего.`, !stats.length && !reward && "Свойств нет: идти безопаснее, но и добычи меньше."].filter(Boolean);
   const notes = [tries === 1 ? "После смерти в карту не вернуться: всё, что осталось на земле, пропадёт, а для новой попытки нужен другой камень." : tries && `Попыток на карту: ${tries}.`,
     payLine(pay, 2, 9, "Ещё добыча"), pay.power && `Эффективность монстров +${pay.power}%: они крепче, зато опыта и вещей с них больше.`,
-    b && boss && `По расчёту переживёшь удар до ${round(b.left[b.weak])}${thin && !slim ? `, а без этих свойств до ${round(b.hold[b.before])}` : ""}. Сильный удар босса около ${round(boss)}: это прикидка Path of Building, а не число из игры.`,
+    b && boss && `Прикидка по обычному боссу карты ${64 + map.tier} уровня, не по конкретному бою. Его сильный удар около ${round(boss)}: так Path of Building считает урон монстра этого уровня, ×1,5 за размах и ×4 за босса. Берём худший случай, весь удар одного типа.`,
+    b && boss && `Слабее всего ты держишь ${BLOW[b.weak]}: до ${round(b.left[b.weak])} за раз${b.hold[b.before] - b.left[b.weak] >= 50 ? `, без этих свойств до ${round(b.hold[b.before])}` : ""}. Настоящий удар может быть и сильнее.`,
     hex && doom && `Под проклятием переживёшь до ${round(hex.left[hex.weak])}.`, together.length > 1 && `Ещё: ${together.slice(1).join("; ")}.`,
     stats.length && `Сужу по ${sure ? "защите и мане" : "сопротивлениям"} после кампании. Хватит ли урона, не считаю.`].filter(Boolean);
   const heavy = !b || b.top >= HURT || thin; // пара свойств откладывает карту, только если и удары стали заметно больнее
-  const no = (why) => ({ label: "Отложи", tone: "trash", why }), slow = (why) => ({ label: "Осторожно", tone: "mid", why });
+  const checks = checksOf(stats, me), no = (why) => ({ label: "Не иди", tone: "trash", why }), slow = (why) => ({ label: checks.length ? "Можно с подготовкой" : "Можно, но осторожно", tone: "mid", why });
   const rest = bad.filter((s) => !sure || !COUNTED.has(s.ref)); // посчитанные движком уже внутри общего числа
-  const advice = b?.top >= DEADLY ? no(hurt(b)) : thin && !slim && b.left[b.weak] < boss * 0.85 ? no(blow) : doom ? no("под проклятием сильный удар босса можешь не пережить") : heavy && (together.length > 1 || (together.length && (bad.length || b?.top >= SORE))) ? no(together[0])
+  const advice = b?.top >= DEADLY ? no(hurt(b)) : thin && !slim && b.left[b.weak] < boss * 0.85 ? no(blow) : doom ? no("по прикидке под проклятием сильный удар босса может убить") : heavy && (together.length > 1 || (together.length && (bad.length || b?.top >= SORE))) ? no(together[0])
     : rest.length > 1 ? no(`для тебя опасны ${plural(rest.length, "свойство", "свойства", "свойств")}`) : hard > 2 ? no(`${plural(hard, "тяжёлое свойство", "тяжёлых свойства", "тяжёлых свойств")} сразу, вместе они складываются`)
     : b?.top >= SORE ? slow(hurt(b)) : rest.length ? slow(rest[0].use) : together.length ? slow(together[0]) : thin ? slow(blow) : some > (sure ? 2 : 1) ? slow(`${plural(some, "неприятное свойство", "неприятных свойства", "неприятных свойств")} сразу, вместе они складываются`)
       : strange.length ? { label: "Не уверен", tone: "unknown", why: "понял не все свойства, прочитай их сам" } : ahead >= 3 ? slow("монстры заметно выше уровнем") : { label: "Можно идти", tone: "good", why: "опасного для тебя в свойствах нет" };
-  return { ...base, wide: true, advice, stats, facts, notes, need };
+  return { ...base, wide: true, lined: true, advice, stats, facts, notes, need, checks: advice.tone === "mid" ? checks : [] };
 }
 
 // --- Строка поиска для тайника ---

@@ -20,7 +20,7 @@ const { openCalc } = require("./calc");
 const { remember: recall, clean, rank, sameBody, surely, altered: changedIn, reforged, twins, merge, GO, LOSES } = require("./seen");
 const { createExact, findEngine, gain, idOf } = require("./exact");
 const { toEnglish, russianName } = require("./english");
-const { isFlask, charmHint } = require("./flasks");
+const { isFlask, charmHint, baseOf } = require("./flasks");
 const { copyItem, ERRORS } = require("./copy");
 const { parseBuild, listBuilds, buildFolders, savePath, pickBuild } = require("./pob");
 const { options, variants, potential, print } = require("./potential");
@@ -46,7 +46,7 @@ const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const aims = require("./aims");
 const { wantsOf, guideShare, locksOf, cleanLocks } = require("./wants");
-const { slotsOf, colsOf, rankOf } = require("./slots");
+const { slotsOf, colsOf, rankOf, reachOf } = require("./slots");
 const { sheetOf, afterCampaign, alertsOf, nextOne } = require("./board");
 const { COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
 
@@ -688,11 +688,12 @@ function character() {
   const base = exact.state().base, numbers = base && !profile.manual ? exact.numbers(base) : null, off = new Set((out.full?.steps || []).filter((x) => x.kind === "wear").map((x) => x.place));
   const planned = sum && [...on.filter((w) => !off.has(w.place)), ...(out.full.steps || []).filter((x) => x.kind === "wear").map((x) => ({ ...itemById(x.id), place: x.place }))];
   out.farmer = guided() && !profile.manual ? { on: profile.goal === "farmer" || profile.target === "farmer", ...farmer.missing({ level: p.level, now: p, plan: sum ? { now: { ...sum.now.full, chaos: sum.now.chaos }, worn: planned, charms: sum.now.charms ?? null } : null, drop: later(), worn: on, skills: build.skills, free: numbers?.spiritFree ?? null, charms: numbers?.charms ?? null, gem }) } : null;
-  const aim = aimNow(), names = (ids) => COMFORT.filter((c) => ids.includes(c.id)).map((c) => c.name.toLowerCase());
+  const aim = aimNow(), names = (ids) => COMFORT.filter((c) => ids.includes(c.id) && !(c.id === "flight" && numbers?.flying)).map((c) => c.name.toLowerCase());
   out.aims = aims.AIMS.map((a) => ({ id: a.id, name: a.name, about: a.about, ready: a.id !== "guide" || !!guideSet(), blind: names(a.blind) }));
   out.axes = aims.AXES.map((a) => ({ ...a, max: aims.MOST }));
-  out.cols = colsOf(aim, !!refitSet());
-  out.rank = { ...rankOf(refitSet()?.title || "", aim), busy: exact.roomBusy() }; // сменили цель: пока busy, примеры ещё под прежнюю
+  out.cols = colsOf(aim, !!refitSet(), room, numbers);
+  const ranked = rankOf(refitSet()?.title || "", aim), reach = aim.blind.length ? reachOf(numbers) : "";
+  out.rank = { ...ranked, text: [ranked.text, reach].filter(Boolean).join(". "), busy: exact.roomBusy() }; // сменили цель: пока busy, примеры ещё под прежнюю
   out.goalNow = guideSet() ? { name: guideSet().title, level: farmer.LEVEL } : null;
   const bars = Object.fromEntries(on.map((w) => [w.place, Object.entries(locksAt(w.place, w, room.find((r) => r.place === w.place)?.worth)).filter(([ref]) => ref.includes("#"))]));
   out.slots = slotsOf({ set: !!refitSet(), was: numbers, locked: (place, id) => { const item = bars[place]?.length && itemById(id); return !item || bars[place].every(([ref, v]) => trade.has(item, ref) >= Math.floor(v)); }, room, worn: out.worn, seen: found.map((x) => ({ ...x, gain: x.compare?.exact ? gain(x.compare.exact, aim) : 0 })), aim, ready: !!exact.room() && !exact.roomBusy(), blind: names(aim.blind) });
@@ -1226,7 +1227,7 @@ function toggleView() {
 let mapGroup = 0; // группа уровней последнего прочитанного путевого камня
 function onMaps() {
   const p = current(), e = exact.state().base, drop = profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, n = e && !profile.manual && exact.numbers(e);
-  return { resists: { fire: p.fire - drop, cold: p.cold - drop, lightning: p.lightning - drop, chaos: p.chaos }, level: p.level, caps: p.caps,
+  return { later: drop !== 0, before: { fire: p.fire, cold: p.cold, lightning: p.lightning, chaos: p.chaos }, charms: worn().filter((w) => w.slot === "charm").map(baseOf).filter(Boolean), resists: { fire: p.fire - drop, cold: p.cold - drop, lightning: p.lightning - drop, chaos: p.chaos }, level: p.level, caps: p.caps,
     hits: n?.hits || null, measured: n ? { fire: n.fire, cold: n.cold, lightning: n.lightning, chaos: n.chaos } : null, mana: n?.mana || null, evade: n ? n.evade : null };
 }
 // «Отчего умер». Здесь сопротивления нынешнего этапа: умер он сейчас, а не после кампании.
@@ -1249,12 +1250,19 @@ ipcMain.handle("mapSearch", (_, group, copy) => {
   if (copy && r.line) clipboard.writeText(r.line);
   return r;
 });
+// Куда руне на карточке: свободные гнёзда, первым место, которое менять не скоро, и места, куда её ставит расчёт рун.
+function socketHint(thing) {
+  const { list, holes } = holesNow(), gains = Object.fromEntries((exact.room() || []).map((x) => [x.place, gain(x, aimNow())])), r = runesShown().result, slotAt = Object.fromEntries(list.map((x) => [x.place, x.slot]));
+  const best = r && !r.error && !r.busy && (r.variants || []).find((v) => v.key === r.picked) || null;
+  return { holes: list.filter((x) => holes[x.place]).sort((a, b) => (gains[a.place] || 0) - (gains[b.place] || 0)).map(({ place, slot }) => ({ place, slot })),
+    plan: best ? best.places.filter((x) => x.runes.some((y) => y.name === thing.ru)).map((x) => slotAt[x.place]) : null };
+}
 // Валюта, руны, камни умений и путевые камни: показываем подсказку и нигде не запоминаем.
 function hintLoot(thing, at) {
   again = () => hintLoot(thing, shownAt);
   const p = current(), me = onMaps();
   if (thing.kind === "map" && thing.tier) mapGroup = waystone.groupOf(thing.tier);
-  show({ ...judgeLoot(thing, { ...me, worn: named(worn()), profile: p, gems: adviseGems(exact.gems(), profile.keep) }), market: appraiseLoot(thing, market) }, at);
+  show({ ...judgeLoot(thing, { ...me, ...(thing.kind === "rune" ? socketHint(thing) : {}), worn: named(worn()), profile: p, gems: adviseGems(exact.gems(), profile.keep) }), market: appraiseLoot(thing, market) }, at);
 }
 async function wearItem(item) {
   const result = judge(item, current(), named(worn()));

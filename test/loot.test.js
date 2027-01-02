@@ -20,16 +20,16 @@ test("обычная вещь подсказкой не становится", (
 test("путевой камень: судим по сопротивлениям персонажа, опасное сверху", () => {
   const r = ask(map(["Монстры наносят 20% от их урона в виде дополнительного урона от огня", "Монстры наносят 25(20-29)% от их урона в виде дополнительного урона от холода", "на 12% больше размера групп монстров"]));
   assert.deepEqual(r.stats.map((s) => [s.ref, s.grade]), [["MonsterDamageAsCold", "trash"], ["MonsterDamageAsFire", "good"]]);
-  assert.equal(r.advice.label, "Осторожно");
+  assert.equal(r.advice.tone, "mid");
   assert.match(r.advice.why, /холод у тебя всего 30%/);
   assert.ok(r.loot);
-  assert.equal(ask(map(["Урон монстров пробивает 15% сопротивлений стихиям", "Монстры наносят 25% от их урона в виде дополнительного урона от холода"])).advice.label, "Отложи");
+  assert.equal(ask(map(["Урон монстров пробивает 15% сопротивлений стихиям", "Монстры наносят 25% от их урона в виде дополнительного урона от холода"])).advice.label, "Не иди");
 });
 test("путевой камень: непонятое, неопознанное и слишком высокий уровень не выдаём за безопасное", () => {
   assert.equal(ask(map(["Монстры превращают игроков в 3 лягушек"])).advice.label, "Не уверен");
   assert.equal(ask(map([], 3, "Неопознано\n--------\n")).advice.label, "Сначала опознай");
   assert.equal(ask(map(["на 12% больше размера групп монстров"], 1)).advice.label, "Можно идти");
-  assert.equal(ask(map(["на 12% больше размера групп монстров"], 10)).advice.label, "Осторожно");
+  assert.equal(ask(map(["на 12% больше размера групп монстров"], 10)).advice.tone, "mid");
 });
 test("путевой камень на английском", () => {
   const r = ask("Item Class: Waystones\nRarity: Rare\nDire Road\nWaystone (Tier 2)\n--------\nItem Level: 70\n--------\n30% increased Monster Damage (explicit)".replace(" (explicit)", ""));
@@ -43,14 +43,14 @@ test("валюта: говорим, на что из надетого потра
   assert.equal(ask(coin("Сфера возвышения"), { worn: [{ ...worn, affixes: { prefix: 3, suffix: 3 } }] }).advice.label, "Придержи");
   assert.match(ask(coin("Сфера возвышения"), { worn: [{ ...worn, affixes: undefined }] }).facts.join(), /есть ли свободное место: 1\. Нажми на них F4/);
   assert.equal(ask(coin("Сфера возвышения")).advice.label, "Придержи");
-  assert.equal(ask(coin("Сфера ваал")).advice.label, "Осторожно");
+  assert.equal(ask(coin("Сфера ваал")).advice.tone, "mid");
   assert.ok(!/undefined/.test(JSON.stringify(free)));
 });
 test("руна: к какой вещи подходит и нужна ли, незнакомая валюта без выдуманного совета", () => {
   const all = Object.entries(require("../src/data/loot.json").things), rune = all.find(([, x]) => x[1] === "rune" && Object.values(x[3] || {}).flat().some((l) => /сопротивлению холоду/.test(l)) && x[3].Armour);
   const r = ask(coin(rune[1][0], "Усилители"));
-  assert.equal(r.advice.label, "Пригодится");
-  assert.match(r.advice.why, /холод у тебя 30%/);
+  assert.equal(r.advice.label, "Вставляй");
+  assert.match(r.stats[0].label, /^30% → \d+%$/);
   assert.equal(ask(coin("Искажённое ископаемое")).advice.label, "Для справки");
 });
 test("сущности и сплавы: совет не спорит с описанием из игры", () => {
@@ -74,8 +74,8 @@ test("сфера возвышения: не на слабую вещь, усил
 test("путевой камень: несколько «Учти» вместе уже не безопасны", () => {
   const two = ["25% увеличение урона монстров", "Скорость атаки, сотворения чар и передвижения монстров повышена на 25%"];
   assert.equal(ask(map(two.slice(0, 1))).advice.label, "Можно идти");
-  assert.equal(ask(map(two)).advice.label, "Осторожно");
-  assert.equal(ask(map([...two, "Монстры имеют 300% повышение шанса критического удара"])).advice.label, "Отложи");
+  assert.equal(ask(map(two)).advice.tone, "mid");
+  assert.equal(ask(map([...two, "Монстры имеют 300% повышение шанса критического удара"])).advice.label, "Не иди");
 });
 test("все вещи из игры дают подсказку без пустых мест", () => {
   for (const [en, [ru]] of Object.entries(require("../src/data/loot.json").things)) {
@@ -108,15 +108,15 @@ test("путевой камень: считаем, насколько больн
   assert.equal(c.top, 1);
   assert.equal(ask(map([LIFE]), hero()).advice.label, "Можно идти");
   const r = ask(map([CHAOS, PEN, "20% увеличение урона монстров"], 1), hero());
-  assert.equal(r.advice.label, "Отложи"); assert.match(r.advice.why, /больнее на \d+%/);
+  assert.equal(r.advice.label, "Не иди"); assert.match(r.advice.why, /больнее на \d+%/);
   assert.equal(ask(map([CHAOS, PEN, "20% увеличение урона монстров"], 1), hero({ hits: { physical: 9000, fire: 9000, cold: 9000, lightning: 9000, chaos: 9000 }, resists: { fire: 110, cold: 110, lightning: 110, chaos: 75 }, measured: { fire: 75, cold: 75, lightning: 75, chaos: 75 } })).advice.label, "Можно идти", "запаса с лихвой");
 });
 test("путевой камень: мана и сочетания свойств", () => {
   const poor = hero({ mana: { net: -30, seconds: 20 } });
   assert.equal(ask(map([FLASK, LIFE]), hero()).advice.label, "Можно идти");
   const r = ask(map([FLASK, LIFE]), poor);
-  assert.equal(r.advice.label, "Осторожно"); assert.match(r.advice.why, /маны .*20 с/);
-  assert.equal(ask(map([FLASK, LIFE, CHAOS]), poor).advice.label, "Отложи");
+  assert.equal(r.advice.tone, "mid"); assert.match(r.advice.why, /маны .*20 с/);
+  assert.equal(ask(map([FLASK, LIFE, CHAOS]), poor).advice.label, "Не иди");
   const both = ask(map([CURSE, PEN]), hero());
   assert.match(both.advice.why, /вместе/);
   // Сильный удар босса: на высоком уровне запаса не хватает, говорим числами.
@@ -138,11 +138,11 @@ test("строка поиска: каждый кусок находит толь
 test("проклятие «Уязвимость к стихиям»: 75% от него не спасают, спасает запас сверх предела", () => {
   const all = (n) => ({ fire: n, cold: n, lightning: n, chaos: 75 }), big = (n, hit) => hero({ level: 95, resists: all(n), measured: all(75), hits: { physical: hit, fire: hit, cold: hit, lightning: hit, chaos: hit } });
   const r = ask(map([CURSE], 15), big(75, 9000));
-  assert.equal(r.advice.label, "Осторожно"); assert.match(r.advice.why, /под проклятием огонь 75% станет примерно 45%/);
+  assert.equal(r.advice.tone, "mid"); assert.match(r.advice.why, /под проклятием огонь 75% станет примерно 45%/);
   assert.equal(ask(map([CURSE], 15), big(110, 9000)).advice.label, "Можно идти");
   const dead = ask(map([CURSE], 15), big(75, 3000));
-  assert.equal(dead.advice.label, "Отложи"); assert.match(dead.advice.why, /под проклятием сильный удар босса/);
-  assert.equal(ask(map([CURSE])).advice.label, "Осторожно", "и без чисел движка");
+  assert.equal(dead.advice.label, "Не иди"); assert.match(dead.advice.why, /под проклятием сильный удар босса/);
+  assert.equal(ask(map([CURSE])).advice.tone, "mid", "и без чисел движка");
 });
 test("незнакомое свойство камня не пропускаем молча, а пояснения игры за свойства не принимаем", () => {
   const safe = hero({ level: 95 }), label = (t) => ask(t, safe).advice.label;
@@ -161,14 +161,33 @@ test("путевой камень: попытки и добыча на виду,
   assert.equal(head.facts[0], "Добыча: путевых камней +90%, редких монстров +44%");
   assert.equal(six.facts[0], head.facts[0], "без верхних строк складываем сами и получаем то же");
   assert.match(head.need, /Одна попытка/); assert.equal(six.need, "", "сколько попыток, не сказано: не придумываем");
-  assert.ok(!/\d/.test(head.facts.slice(1).join())); assert.match(head.notes.join(), /прикидка Path of Building/); assert.ok(head.notes.includes("Ещё добыча: монстров в группах +7%, редкость вещей +11%")); assert.match(head.notes.join(), /Эффективность монстров \+28%/);
+  assert.ok(!/\d/.test(head.facts.slice(1).join())); assert.match(head.notes.join(), /так Path of Building считает/); assert.ok(head.notes.includes("Ещё добыча: монстров в группах +7%, редкость вещей +11%")); assert.match(head.notes.join(), /Эффективность монстров \+28%/);
   assert.ok(!head.stats.some((s) => s.grade === "unknown"), "верхние строки за свойства не принимаем");
   const some = ask(map(SIX, 3).replace("--------", "--------\nДоступно возрождений: 2\n--------"), hero());
   assert.equal(some.need, ""); assert.match(some.notes.join(), /Попыток на карту: 3/);
   assert.match(ask("Item Class: Waystones\nRarity: Rare\nDire Road\nWaystone (Tier 2)\n--------\nRevives Available: 0\nMonster Rarity: +25%\n--------\nItem Level: 70\n--------\n9% increased Monster Damage", hero()).need, /Одна попытка/);
 });
-test("усилитель: одинаковое действие одной строкой, описание игры только под F7", () => {
-  const r = ask(coin("Большая руна ледника", "Усилители"));
-  assert.deepEqual(r.stats.map((s) => s.text.split(":")[0]), ["Лук", "Шлем, нагрудник, перчатки, сапоги"]);
+test("усилитель: до и после, место и стоит ли тратить, описание игры под F7", () => {
+  const ICE = coin("Большая руна ледника", "Усилители"), at = (cold) => ({ fire: 75, cold, lightning: 75, chaos: 0 }), rows = (r) => r.stats.map((s) => [s.text, s.label]), holes = [{ place: "Helmet", slot: "helmet" }, { place: "Body Armour", slot: "body_armour" }];
+  const go = (now, then, more) => ask(ICE, { resists: at(then), before: at(now), later: true, caps: { cold: 75 }, holes, ...more });
+  const r = go(79, 69);
+  assert.equal(r.advice.label, "Пригодится на картах");
+  assert.deepEqual(rows(r), [["Холод сейчас", "75%, предел"], ["Холод после кампании", "69% → 75%"], ["Уйдёт сверх предела", "12% из 18%"], ["Лучшее место", "Шлем"], ["Запасное", "Нагрудник"]]);
+  assert.ok(r.notes.some((n) => n.startsWith("Шлем, нагрудник, перчатки, сапоги: +18%")));
+  assert.equal(go(95, 85).advice.label, "Не трать");
+  assert.equal(go(40, 30).advice.label, "Вставляй"); assert.deepEqual(rows(go(40, 30))[1], ["Холод после кампании", "30% → 48%"]);
+  assert.deepEqual(rows(go(40, 30, { holes: [] })).at(-1), ["Свободных гнёзд под неё нет", "Только замена"]); assert.equal(go(40, 30, { holes: [] }).advice.label, "Пригодится");
+  assert.deepEqual(rows(go(40, 30, { holes: [{ place: "Weapon 1", slot: "bow" }] })).at(-1)[1], "Только замена", "в лук холод не идёт");
   const orb = ask(coin("Сфера хаоса")); assert.deepEqual(orb.facts, []); assert.match(orb.notes[0], /случайным свойством/);
+});
+test("камень: решение и что проверить, надетый оберег второй раз не советуем", () => {
+  const poor = hero({ mana: { net: -27, seconds: 29 } }), r = ask(map(SIX, 3), poor);
+  assert.equal(r.advice.label, "Можно с подготовкой");
+  assert.deepEqual(r.checks, ["флакон маны заряжен", "оберег от поджога", "оберег от заморозки"]);
+  assert.ok(!ask(map(SIX, 3), { ...poor, charms: ["Dousing Charm"] }).checks.includes("оберег от поджога"));
+  assert.deepEqual(ask(map([LIFE]), hero()).checks, [], "где идти можно, список не нужен");
+  assert.match(r.notes.join(" "), /не по конкретному бою/);
+});
+test("пока идёт кампания, карточка камня говорит «после кампании», а не спорит с Главной", () => {
+  assert.match(ask(map(["Монстры наносят 25% от их урона в виде дополнительного урона от холода"]), { later: true }).advice.why, /после кампании холод будет 30%/);
 });
