@@ -118,7 +118,7 @@ test("пробивание из списка «не хочу терять» ло
   const q = (name, ...m) => item("Quivers", "Broadhead Quiver", name, ...m), old = { ...q("Old", "+100% Surpassing chance to Pierce a target", "+40 to maximum Life"), place: "Weapon 2" };
   const go = (keep) => rank([{ id: 1, item: q("New", "+60 to maximum Life") }], { ...P, keep }, [old], { unread: [] }, () => ({ exact: true, missed: [], wornMissed: { "Weapon 2": ["+100% Surpassing chance to Pierce a target"] }, places: [place("Weapon 2", { damage: 30 })] }))[0].advice;
   assert.equal(go([]).label, "Вероятно лучше");
-  assert.deepEqual([go(["pierce"]).label, go(["pierce"]).why], ["Спорная замена", "упадёт пробивание целей, а ты просил не терять"]);
+  assert.deepEqual([go(["pierce"]).label, go(["pierce"]).why], ["Спорная замена", "упадёт пронзание целей, а ты просил не терять"]);
 });
 test("уникальная вещь: непонятая строка без чисел замечена, описание нет", () => {
   const q = parseItem("Item Class: Rings\nRarity: Unique\nOdd One\nRuby Ring\n--------\nItem Level: 70\n--------\n+40 to maximum Life\nSomething wholly new\n--------\nA tale of old kings.");

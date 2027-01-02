@@ -137,7 +137,11 @@ local main = mainObject.main
 local build
 
 -- Из нескольких вариантов строки берём тот, который PoB понял целиком.
-local function understood(line)
+local understood
+function understood(line)
+	-- У «в радиусе также дают» PoB сам не говорит, что внутри не понял: спрашиваем про само свойство.
+	local inner = line:match("^%w+ Passive Skills in Radius also grant (.+)$")
+	if inner and not understood(inner) then return false end
 	local mods, extra = modLib.parseMod(line)
 	return mods and not (extra and extra:match("%S"))
 end
@@ -158,7 +162,7 @@ end
 local function plainItem(source)
 	for _, options in ipairs(source.mods) do
 		local low = options[1]:lower()
-		if low:find("grants skill", 1, true) or low:find("trigger", 1, true) or low:find("also affect you", 1, true) then return false end
+		if low:find("grants skill", 1, true) or (low:find("trigger", 1, true) and not low:find("triggered spells deal", 1, true)) or low:find("also affect you", 1, true) then return false end
 	end
 	return true
 end
@@ -202,7 +206,8 @@ local FIELDS = { "CombinedDPS", "TotalDPS", "FullDPS", "TotalEHP", "Life", "Ener
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "EffectiveMovementSpeedMod",
 	"FireResistMax", "ColdResistMax", "LightningResistMax", "FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
 	"Armour", "PhysicalDamageReduction", "DeflectChance", "LifeRegenRecovery", "PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
-	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Speed", "ProjectileCount", "CharmLimit", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
+	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Speed", "ProjectileCount", "CharmLimit", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
+	"EffectiveLootRarityMod", "ProjectileSpeedMod", "PierceCount", "ChainMax", "PreEffectiveCritChance", "CritMultiplier", "AccuracyHitChance" }
 local function pick(output)
 	local out = {}
 	for _, key in ipairs(FIELDS) do
@@ -263,6 +268,8 @@ local function against(kind, penalty)
 	e.calc, e.base = build.calcsTab:GetMiscCalculator()
 	return e
 end
+-- Мана за секунду боя. Похищение маны зависит от врага, поэтому у босса число своё.
+local function manaNet(o) return (o.ManaRegenRecovery or 0) + (o.ManaLeechGainRate or 0) - (o.ManaPerSecondCost or 0) end
 -- Четыре расчёта каждой замены: обычный враг и босс, со всеми эффектами и обычным выстрелом.
 local function measure(list)
 	local out = {}
@@ -270,15 +277,15 @@ local function measure(list)
 		enter(e)
 		for i, over in ipairs(list) do put(i, e.calc(over, nil, nil, not full)) end
 	end
-	local boss, hit, hitBoss = {}, {}, {}
-	each(enemies.boss, false, function(i, o) boss[i] = o.CombinedDPS end)
+	local boss, hit, hitBoss, drain = {}, {}, {}, {}
+	each(enemies.boss, false, function(i, o) boss[i], drain[i] = o.CombinedDPS, manaNet(o) end)
 	plainly(function()
 		each(enemies.boss, false, function(i, o) hitBoss[i] = o.CombinedDPS end)
 		each(enemies.usual, false, function(i, o) hit[i] = o.CombinedDPS end)
 	end)
 	each(enemies.usual, true, function(i, o)
 		out[i] = pick(o)
-		out[i].BossDPS, out[i].HitDPS, out[i].HitBossDPS = boss[i], hit[i], hitBoss[i]
+		out[i].BossDPS, out[i].HitDPS, out[i].HitBossDPS, out[i].BossManaNet = boss[i], hit[i], hitBoss[i], drain[i]
 	end)
 	return out
 end
@@ -349,6 +356,15 @@ end
 local function pointsUsed()
 	local used, _, _, _, a, b, c = build.spec:CountAllocNodes()
 	return used - (a + b + c - math.max(a, b, c))
+end
+-- Дерево из файла: та же ли версия, что у PoB, и сколько узлов он в ней не нашёл. Такие узлы он пропускает молча.
+local function treeState(xml)
+	local nth, lost, n = build.treeTab and build.treeTab.activeSpec or 1, 0, 0
+	for head in xml:gmatch("<Spec[^>]*>") do
+		n = n + 1
+		if n == nth then for id in (head:match('nodes="([^"]*)"') or ""):gmatch("%d+") do if not build.spec.nodes[tonumber(id)] then lost = lost + 1 end end end
+	end
+	return { version = build.spec.treeVersion, latest = latestTreeVersion, lost = lost }
 end
 -- Награды кампании, о которых игрок сказал «уже взял», а импорт о них ещё не знает. В дереве 1.0 это отдельные узлы.
 local function giveRewards(list)
@@ -519,7 +535,10 @@ function commands.load(q)
 	local main = env and env.player and env.player.mainSkill
 	local repeats = nil
 	if main and main.skillTypes then repeats = main.skillTypes[SkillType.Barrageable] and true or false end
-	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, marked = marked, absent = absent }
+	-- Скорость снарядов прибавляет урон только через колчан, поддержку или талант. Тогда она уже внутри него.
+	local mods = main and main.skillModList
+	if mods and (mods:Flag(main.skillCfg, "ProjectileSpeedAppliesToBowDamage") or mods:Flag(main.skillCfg, "ProjectileSpeedAppliesToProjectileDamage")) then now.FlightDamage = 1 end
+	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, marked = marked, absent = absent, plant = treeState(q.xml) }
 end
 -- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
 local REACH = 7
@@ -637,6 +656,18 @@ function commands.plan(q)
 	return { list = measure(sets) }
 end
 
+-- Примерка без полного расчёта. bossy: цель персонажа смотрит на урон по боссу, тогда считаем и его.
+local function quick(over, bossy)
+	enter(enemies.usual)
+	local o = pick(enemies.usual.calc(over))
+	if bossy then
+		enter(enemies.boss)
+		local b = enemies.boss.calc(over, nil, nil, true)
+		o.BossDPS, o.BossManaNet = b.CombinedDPS, manaNet(b)
+		enter(enemies.usual)
+	end
+	return o
+end
 -- Целые комплекты: вещи надеваем по-настоящему, последнюю примеряем, как при одной замене.
 -- final: комплект покажем игроку, поэтому ему нужны ещё босс и обычный выстрел.
 local function wearing(set, f)
@@ -662,9 +693,9 @@ function commands.sets(q)
 	enter(enemies.usual)
 	for i, set in ipairs(q.sets) do
 		out[i] = wearing(set, function(over)
-			if not q.final then return pick(enemies.usual.calc(over)) end
+			if not q.final then return quick(over, q.boss) end
 			local o = measure({ over })[1]
-			return { BossDPS = o.BossDPS, HitDPS = o.HitDPS, HitBossDPS = o.HitBossDPS }
+			return { BossDPS = o.BossDPS, HitDPS = o.HitDPS, HitBossDPS = o.HitBossDPS, BossManaNet = o.BossManaNet }
 		end)
 	end
 	return { list = out }
@@ -756,7 +787,7 @@ function commands.runes(q)
 			if gem then was, shown, level = gem.gemData, gem.displayEffect, gem.level gem.gemData, gem.displayEffect, gem.level = build.data.gems[set.gem.id], nil, 1 end
 			local ok, r = pcall(function()
 				local o
-				if q.final then o = measure({ last })[1] else enter(enemies.usual) o = pick(enemies.usual.calc(last)) end
+				if q.final then o = measure({ last })[1] else o = quick(last, q.boss) end
 				if q.later then enter(enemies.later) o.later = pick(enemies.later.calc(last)) end
 				return o
 			end)
@@ -772,12 +803,16 @@ end
 
 -- Одна вещь в разных видах на одном месте: как есть, с качеством, с новым свойством.
 function commands.variants(q)
-	local out = {}
+	local out, over = {}, {}
 	enter(enemies.usual)
 	for i, source in ipairs(q.items) do
 		local item, unknown = makeItem(source)
-		out[i] = #unknown == 0 and pick(enemies.usual.calc({ repSlotName = spot(q.slot), repItem = item, addNodes = pathOf(q.slot) })) or { bad = true }
+		over[i] = #unknown == 0 and { repSlotName = spot(q.slot), repItem = item, addNodes = pathOf(q.slot) }
+		out[i] = over[i] and pick(enemies.usual.calc(over[i])) or { bad = true }
 	end
+	enter(enemies.boss)
+	for i, x in ipairs(over) do if x then local b = enemies.boss.calc(x, nil, nil, true) out[i].BossDPS, out[i].BossManaNet = b.CombinedDPS, manaNet(b) end end
+	enter(enemies.usual)
 	return { list = out }
 end
 

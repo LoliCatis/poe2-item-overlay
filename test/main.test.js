@@ -16,9 +16,10 @@ fs.copyFileSync(path.join(__dirname, "pob-sample.xml"), path.join(root, "Builds"
 fs.writeFileSync(path.join(home, "profile.json"), JSON.stringify({ pobFile: path.join(root, "Builds", "Sample.xml") }));
 
 const keys = {}, ipc = {}, on = {}, sent = { result: [], character: [] }, asked = [], opened = [];
+const held = new Set(); // какие клавиши заняты прямо сейчас
 let clip = "", stamp = 1, title = "Path of Exile 2";
 class Window {
-  constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)) }; }
+  constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)), on() {}, setZoomFactor() {} }; }
   setAlwaysOnTop() {} setIgnoreMouseEvents() {} loadFile() {} on() {} focus() {} hide() {} showInactive() {} setBounds() {} getBounds() { return { x: 480, y: 520, width: 440, height: 400 }; }
   isVisible() { return true; } isMinimized() { return false; }
 }
@@ -32,7 +33,7 @@ const electron = {
   app: { isPackaged: false, getPath: () => path.join(root, "none"), getVersion: () => "test", requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on() {}, quit() {} },
   BrowserWindow: Window, utilityProcess: { fork: () => engine }, Menu: { buildFromTemplate: () => ({}) },
   Tray: class { setContextMenu() {} on() {} setToolTip() {} displayBalloon() {} },
-  clipboard: { readText: async () => clip }, globalShortcut: { register: (k, f) => { keys[k] = f; return true; }, unregister() {}, unregisterAll() {} },
+  clipboard: { wrote: [], readText: async () => clip, writeText: (t) => { electron.clipboard.wrote.push(t); } }, globalShortcut: { register: (k, f) => { keys[k] = f; held.add(k); return true; }, unregister(k) { held.delete(k); }, unregisterAll() {} },
   shell: { openExternal: async (url) => { opened.push(url); } }, dialog: {}, ipcMain: { on: (name, f) => { on[name] = f; }, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
   screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display, getDisplayMatching: () => display },
 };
@@ -151,7 +152,7 @@ test("комплект считается по запросу окна, меня
   swap(await question("swap"), 1200, 1100);
   await until(() => row("Fifth").compare?.exact);
   assert.ok(!asked.some((q) => q.cmd === "sets"), "пока вкладка закрыта, движок не нагружаем");
-  const answer = async () => { const q = await question("sets"); reply(q, { list: q.sets.map(() => (q.boss ? { BossDPS: 1200 } : numbers(1200, 1100))) }); return q; };
+  const answer = async () => { const q = await question("sets"); reply(q, { list: q.sets.map(() => (q.final ? { BossDPS: 1200 } : numbers(1200, 1100))) }); return q; };
   ipc.sets();
   while (await until(() => ipc.character().sets || asked.some((q) => q.cmd === "sets")) === true) await answer();
   const first = ipc.character().sets;
@@ -183,14 +184,14 @@ test("билд меняет советы, но не персонажа: вещи
   // Доводим предыдущую загрузку до конца.
   for (let i = 0; i < 3 && asked.some((q) => q.cmd === "load"); i++) reply(await question("load"), { base, skill: "Lightning Arrow", skills: [], unknown: [] });
   const before = ipc.character();
-  ipc.save({ focus: "life", keep: ["speed"] });
+  ipc.save({ aim: "life", keep: ["speed"] });
   const { id } = await ipc.addBuild({ name: "Боссы" });
-  ipc.save({ target: id, focus: "damage", keep: [] });
+  ipc.save({ target: id, aim: "boss", keep: [] });
   const c = ipc.character();
-  assert.deepEqual([c.guide.title, c.profile.focus, c.profile.keep], ["Боссы", "damage", []]);
+  assert.deepEqual([c.guide.title, c.profile.aim, c.profile.keep], ["Боссы", "boss", []]);
   assert.deepEqual([c.marked, c.seen.length, c.build.file], [before.marked, before.seen.length, before.build.file]);
   ipc.save({ target: "me" });
-  assert.deepEqual([ipc.character().profile.focus, ipc.character().profile.keep], ["life", ["speed"]]);
+  assert.deepEqual([ipc.character().profile.aim, ipc.character().profile.keep], ["life", ["speed"]]);
   assert.equal((await ipc.addBuild({ file: path.join(home, "profile.json") })).ok, false);
   ipc.removeBuild(id);
   assert.ok(!ipc.character().targets.some((t) => t.id === id));
@@ -224,6 +225,65 @@ test("отметки идут за персонажем, когда папку �
   assert.deepEqual([ipc.character().build.name, ipc.character().marked], ["Новый импорт", his]);
   ipc.save({ pobFile: main });
   assert.deepEqual(ipc.character().marked, mine);
+});
+test("сменили персонажа, пока журнал читается: уровень и этап прежнего ему не достаются", async () => {
+  const { print } = require("../src/gamelog"), main = ipc.character().build.file, log = path.join(root, "Race.txt"), stage = ipc.character().profile.stage;
+  const [one, two] = ["Pervyj", "Vtoroj"].map((name) => { const f = path.join(root, "Builds", `${name}.xml`); fs.writeFileSync(f, fs.readFileSync(main, "utf8").replace("<Import ", `<Import lastCharacterHash="${print(name)}" `)); return f; });
+  const day = `${new Date().getFullYear() + 1}/01/02 10:00:00 1 a [INFO Client 1] `;
+  fs.writeFileSync(log, `${day}Generating level 68 area "MapSeepage" with seed 1\n${day}: Pervyj (Снайпер) достигает 97 уровня\n${day}: Vtoroj (Снайпер) достигает 71 уровня\n`);
+  electron.dialog.showOpenDialog = async () => ({ filePaths: [log] });
+  ipc.save({ pobFile: one, stage: "leveling" });
+  await ipc.gameLog({ pick: true });
+  const reading = ipc.gameLog({ on: true });
+  ipc.save({ pobFile: two });
+  await reading;
+  assert.notEqual(ipc.character().now.level, 97);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, "profile.json"), "utf8")).grown[`игрок:${print("Vtoroj")}`]?.level === 97, false);
+  await ipc.gameLog({ on: true });
+  assert.equal(ipc.character().now.level, 71); // свой уровень при этом не потерян
+  // Указали не тот файл: так и говорим.
+  const other = path.join(root, "notes.txt");
+  fs.writeFileSync(other, "просто заметки\n");
+  electron.dialog.showOpenDialog = async () => ({ filePaths: [other] });
+  await ipc.gameLog({ pick: true });
+  assert.equal(ipc.character().sync.log.odd, true);
+  await ipc.gameLog({ on: false });
+  ipc.save({ pobFile: main, stage });
+});
+test("уровень и конец кампании берутся из журнала игры, отменяются и не спорят с игроком", async () => {
+  const { print } = require("../src/gamelog"), main = ipc.character().build.file, file = path.join(root, "Builds", "Logged.xml"), log = path.join(root, "Client.txt"), stage = ipc.character().profile.stage;
+  fs.writeFileSync(file, fs.readFileSync(main, "utf8").replace("<Import ", `<Import lastCharacterHash="${print("Testerka")}" `));
+  ipc.save({ pobFile: file, stage: "leveling" });
+  const day = new Date(Date.now() + 864e5), two = (n) => String(n).padStart(2, "0"), line = (text) => `${day.getFullYear()}/${two(day.getMonth() + 1)}/${two(day.getDate())} 10:00:00 1 a [INFO Client 1] ${text}\n`;
+  const up = (n) => line(`: Testerka (Снайпер) достигает ${n} уровня`), see = () => { const c = ipc.character(); return [c.now.level, c.profile.stage]; };
+  fs.writeFileSync(log, line('Generating level 60 area "G6_2" with seed 1') + line(": Drugoj (Снайпер) достигает 99 уровня") + up(70));
+  electron.dialog.showOpenDialog = async () => ({ filePaths: [log] });
+  await ipc.gameLog({ pick: true });
+  assert.ok(see()[0] < 70 && !ipc.character().sync.log.found); // без разрешения файл игры не открываем
+  await ipc.gameLog({ on: true });
+  assert.deepEqual(see(), [70, "leveling"]);
+  assert.ok(ipc.character().sync.edits.some((e) => e.kind === "level") && ipc.character().plant.behind > 0);
+  fs.appendFileSync(log, line('Generating level 68 area "MapSeepage" with seed 1') + up(71));
+  await ipc.gameLog({ on: true });
+  assert.deepEqual(see(), [71, "farmer"]);
+  await ipc.gameLog({ undo: "stage" });
+  fs.appendFileSync(log, up(72));
+  await ipc.gameLog({ on: true });
+  assert.deepEqual(see(), [72, "leveling"]); // отменил: сами больше не переключаем
+  await ipc.gameLog({ undo: "level" });
+  assert.ok(see()[0] < 70);
+  fs.appendFileSync(log, up(73) + line(": Ваши пассивные умения были возвращены."));
+  await ipc.gameLog({ on: true });
+  assert.equal(see()[0], 73);
+  assert.ok(ipc.character().alerts.some((a) => a.key === "reset") || ipc.character().sync.log.reset);
+  ipc.save({ levelNow: 71 });
+  assert.equal(see()[0], 71);
+  await ipc.gameLog({ on: false });
+  assert.equal(ipc.character().sync.log.on, false);
+  const saved = fs.readFileSync(path.join(home, "profile.json"), "utf8") + fs.readFileSync(path.join(home, "log.txt"), "utf8");
+  assert.ok(!/Testerka|Drugoj/.test(saved)); // имён не храним
+  ipc.save({ pobFile: main, stage });
+  assert.ok(see()[0] < 70); // у другого персонажа свой уровень
 });
 test("награда, отмеченная взятой, попадает в расчёт, сохраняется и снимается", async () => {
   ipc.save({ pobFile: path.join(root, "Builds", "Other.xml") });
@@ -525,7 +585,7 @@ test("OVR-002: после F5 комплект и руны ждут только 
 });
 test("вещь не для билда: вместо ошибки видно, что её нельзя выбрасывать; следующая ошибка карточку не держит", async () => {
   await press("F4", "Item Class: Wands\nRarity: Rare\nWand\nWithered Wand\n--------\nItem Level: 81\n--------\n+4 to Level of all Chaos Spell Skills\n55% more Spell Damage\n28% increased Cast Speed");
-  assert.equal(card().error, undefined); assert.equal(card().advice.label, "Не для твоего билда"); assert.equal(card().market.warn, "Не продавай торговцу");
+  assert.equal(card().error, undefined); assert.equal(card().advice.label, "Может стоить дорого, проверь"); assert.equal(card().foreign, true); assert.equal(card().market.warn, "Не продавай торговцу");
   await press("F4", "просто текст");
   assert.ok(card().error); assert.equal(card().market, undefined);
 });
@@ -559,7 +619,7 @@ test("F4 на сайте торговли: читает скопированно
   const before = stamp, reads = electron.clipboard.readText;
   let read = 0;
   electron.clipboard.readText = () => { read++; return reads(); };
-  title = "Trade - Path of Exile - Google Chrome";
+  title = "Trade - Path of Exile — Яндекс Браузер";
   try {
     const game = keys.F4;
     await until(() => keys.F4 !== game);
@@ -572,6 +632,9 @@ test("F4 на сайте торговли: читает скопированно
     // Ответ дополняется сам, пока движок считает, без новых чтений.
     await until(() => { const i = asked.findIndex((q) => q.cmd === "swap"); if (i >= 0) swap(asked.splice(i, 1)[0], 1300, 1000); return card().site?.best; });
     assert.match(card().site.best.name, /^Shop/); assert.equal(read, 2);
+    // Видео об игре в том же браузере: клавишу отдаём.
+    title = "Path of Exile 2 гайд - YouTube - Google Chrome";
+    await until(() => !held.has("F4"));
   } finally { title = "Path of Exile 2"; electron.clipboard.readText = reads; }
   const site = keys.F4;
   await until(() => keys.F4 !== site);
@@ -595,6 +658,7 @@ test("похожую вещь F4 за надетую не принимает, а
   const time = mine().time;
   await press("F4", bow("Strong Horn", 90, [rune], 71));
   assert.equal(mine().item.mods.filter((m) => m.rune).length, 0, "другой уровень предмета: это не она");
+  assert.notEqual(card().advice.label, "Это твоя вещь", "и F5 на ней не просим");
   await press("F4", bow("Strong Horn", 90, [rune]));
   assert.deepEqual([card().have, mine().item.mods.filter((m) => m.rune).length, mine().time], ["Новые руны учтены", 1, time]);
   await loaded(base);
@@ -606,6 +670,90 @@ test("похожую вещь F4 за надетую не принимает, а
   await press("F4", bow("Weak Song", 12));
   assert.equal(card().slip.name, "Strong Horn", "предупреждение видно и по F4");
   await press("F5", bow("Weak Song", 12));
-  assert.deepEqual([card().worn, card().instead, mine().item.name, mine().item.mods.filter((m) => m.rune).length], ["back", "Strong Horn", "Strong Horn", 1]);
-  ipc.unwear("Weapon 1");
+  assert.deepEqual([card().worn, card().have, mine().item.name, mine().item.mods.filter((m) => m.rune).length], [undefined, "На тебе снова «Strong Horn»", "Strong Horn", 1]);
+  await loaded(base);
+  // Движок свободен: слабее надетой, значит одно F5 ничего не меняет, а второе подтверждает.
+  const answers = async (job) => { let on = true; job.finally(() => { on = false; }); while (on) { const q = asked.shift(); if (!q) { await tick(); continue; } if (q.cmd === "load") reply(q, { base, skill: "Bow Shot", skills: ["Bow Shot"], unknown: [] }); else if (q.cmd === "swap") reply(q, { base, own: q.item.own, slots: Object.fromEntries(q.slots.map((s) => [s, numbers(400, 1000)])), unknown: [] }); else reply(q, { error: "не в этом тесте" }); } await job; };
+  await answers(until(() => ipc.character().exact.on));
+  await answers(press("F5", bow("Sad Song", 11)));
+  assert.deepEqual([card().worn, card().ask, mine().item.name], [undefined, true, "Strong Horn"]);
+  // Вещь торговца с ценой не надевается и вторым нажатием, а F6 не называет её твоей.
+  const sold = `${bow("Shop Song", 14)}\n--------\nNote: ~b/o 1 chance`;
+  for (let i = 0; i < 2; i++) { await answers(press("F5", sold)); assert.deepEqual([card().worn, card().ask, mine().item.name], [undefined, false, "Strong Horn"]); }
+  await answers(press("F6", sold));
+  assert.equal(card().have, "");
+  await answers(press("F5", bow("Sad Song", 11)));
+  assert.deepEqual([card().worn, mine().item.name], ["new", "Sad Song"]);
+  // Купленное из нового набора надевается сразу, и второе F5 его не снимает.
+  await answers(press("F6", bow("Kit Song", 10)));
+  for (const worn of ["new", "already"]) { await answers(press("F5", bow("Kit Song", 10))); assert.deepEqual([card().worn, mine().item.name], [worn, "Kit Song"]); await answers(until(() => ipc.character().exact.on)); }
+  ipc.draft(); ipc.unwear("Weapon 1");
+});
+test("вещь торговца запоминается с ценой, а без цены в сумке становится обычной находкой", async () => {
+  const text = (ask) => ["Item Class: Rings", "Rarity: Rare", "Stall Loop", "Gold Ring", "--------", "Item Level: 60", "--------", "+41 to maximum Life", "+17% to Fire Resistance", ...(ask ? ["--------", `Note: ~b/o ${ask}`] : [])].join("\n");
+  await press("F4", text("5 chaos"));
+  let r = row("Stall Loop");
+  assert.deepEqual([r.have, r.stall, r.price.amount, r.price.currency], ["shop", true, 5, "chaos"]);
+  assert.equal(ipc.character().shop.find((x) => x.id === r.id).stall, true);
+  assert.equal(ipc.character().pick, null, "это не страница сайта, победителя на ней не ищем");
+  await press("F4", text());
+  r = row("Stall Loop");
+  assert.deepEqual([r.have, r.stall, r.price], [undefined, false, null]);
+  ipc.forget(r.id);
+});
+test("путевой камень: F4 отвечает без записи в историю, строка поиска пишется в буфер только по кнопке", async () => {
+  const before = ipc.character().seen.length;
+  await press("F4", ["Item Class: Waystones", "Rarity: Rare", "Dire Road", "Waystone (Tier 12)", "--------", "Item Level: 70", "--------", "Monsters deal 19% of Damage as Extra Chaos", "Monster Damage Penetrates 14% Elemental Resistances"].join("\n"));
+  assert.match(card().advice.label, /^(Можно идти|Можно с подготовкой|Можно, но осторожно|Не иди)$/);
+  assert.equal(ipc.character().seen.length, before);
+  const r = ipc.mapSearch();
+  assert.equal(r.group, 2, "группа уровней последнего прочитанного камня");
+  assert.deepEqual(electron.clipboard.wrote, []);
+  ipc.mapSearch(3, true);
+  assert.deepEqual(electron.clipboard.wrote, ipc.mapSearch(3).line ? [ipc.mapSearch(3).line] : []);
+  assert.equal(ipc.mapSearch(99).group, 2);
+});
+test("«Отчего умер»: отметка хранится у персонажа, повтор в ту же минуту её заменяет", () => {
+  ipc.died("cold"); ipc.died("fire");
+  let d = ipc.character().death;
+  assert.equal(d.told.cause, "fire"); assert.equal(Object.values(ipc.character().profile.deaths).flat().length, 1);
+  ipc.died("toString"); assert.equal(ipc.character().death.told.cause, "fire");
+  ipc.died(null);
+  d = ipc.character().death;
+  assert.equal(d.told, null); assert.ok(d.causes.length > 5);
+});
+test("«Было и стало»: F4 до и после сферы, повторное F4 ответ не стирает", async () => {
+  const text = (...l) => ["Item Class: Rings", "Rarity: Rare", "Forge Loop", "Gold Ring", "--------", "Item Level: 61", "--------", "+41 to maximum Life", "+17% to Fire Resistance", ...l].join("\n");
+  await press("F4", text());
+  assert.equal(card().forged, null);
+  await press("F4", text("+20% to Cold Resistance"));
+  assert.deepEqual(card().forged.change, { gone: [], came: ["+20% to Cold Resistance"], moved: [] });
+  await press("F4", text("+20% to Cold Resistance"));
+  assert.equal(card().forged.change.came.length, 1);
+  await press("F4", ring("Other Loop", 30));
+  assert.equal(card().forged, null);
+  for (const n of ["Forge Loop", "Other Loop"]) ipc.forget(row(n).id);
+});
+
+test("уровень, указанный рукой, действует, пока файл его не догнал, и файл не меняет", async () => {
+  const was = (await ipc.character()).build.level, at = async (n) => { await ipc.save({ levelNow: n }); return ipc.character(); };
+  const up = await at(was + 3);
+  assert.equal(up.now.level, was + 3); assert.equal(up.build.level, was);
+  assert.equal((await at(was - 1)).now.level, was, "ниже файла не опускаем");
+  assert.equal((await at(0)).now.level, was);
+});
+
+test("свои цели и сохранённые сборки переживают запись на диск", async () => {
+  await ipc.save({ aim: "custom" });
+  await ipc.save({ mix: { add: true } }); await ipc.save({ mix: { name: "Боссы", w: { boss: 100 } } });
+  const file = () => JSON.parse(fs.readFileSync(path.join(home, "profile.json"), "utf8"));
+  assert.deepEqual([file().mixes.map((m) => m.name), file().mixId, file().mixes[1].w.boss], [["Моя цель", "Боссы"], "m2", 100]);
+  await ipc.save({ mix: { id: "m1" } });
+  assert.equal(ipc.character().mixes.at, "m1"); assert.equal(file().mixes[1].w.boss, 100);
+  assert.equal(ipc.snap({ name: "До лука" }).ok, true);
+  const s = ipc.character().snaps;
+  assert.deepEqual([s.list.length, s.list[0].name, s.open.rows.length], [1, "До лука", 0]);
+  assert.match(fs.readFileSync(path.join(home, "snaps.json"), "utf8"), /До лука/);
+  ipc.snap({ remove: s.list[0].id });
+  assert.equal(ipc.character().snaps.list.length, 0);
 });

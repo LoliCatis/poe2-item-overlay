@@ -60,6 +60,9 @@ test("карточка всегда целиком на экране и не н�
   }
   const near = spotOf({ spot: "tooltip" }, { x: 3500, y: 500 }, area, 440, 600);
   assert.equal(3500 - (near.x + 440), 362);
+  // Подсказка путевого камня начинается за ним и шире обычной: карточка встаёт за её дальний край.
+  const screen = { x: 0, y: 0, width: 1920, height: 1080 };
+  for (const x of [60, 300, 560]) assert.ok(spotOf({ spot: "tooltip" }, { x, y: 500 }, screen, 440, 600, true).x >= x + 870, String(x));
   assert.deepEqual([cleanPin({ x: 2, y: -1 }), cleanPin({ x: "1" }), cleanPin(null)], [{ x: 1, y: 0 }, null, null]);
 });
 test("надетая видит и неточные, и будущие находки, и комплект", () => {

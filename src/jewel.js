@@ -8,6 +8,7 @@ const { points } = require("./words");
 const { levelOf, unseen, holes, risky } = require("./advice");
 
 const BETTER = ["better", "trade", "same", "worse", "breaks"];
+const REBUILDS = "меняет таланты дерева";
 const near = (s) => `рядом с талантом «${passive(s.near)}»`;
 const TINY = 0.1; // меньше движок почти наверняка просто округляет
 
@@ -24,7 +25,7 @@ function partStats(item, parts, focus) {
   return item.mods.map((m, i) => {
     const p = parts?.[i], group = table[m.ref];
     if (!p || p.error) return { text: m.text, ref: m.ref, grade: "unknown", label: parts ? "Не посчитал" : "Считаю…", weight: 0 };
-    const e = { damage: -(p.damage || 0), life: -(p.life || 0) }, g = gain(e, focus), grade = partGrade(g);
+    const e = { damage: -(p.damage || 0), ...(p.boss != null ? { boss: -p.boss } : {}), life: -(p.life || 0) }, g = gain(e, focus), grade = partGrade(g);
     const top = group && Math.max(...group.tiers.map((t) => t[1][0][1])), roll = top ? m.value / top : 0;
     return { text: m.text, ref: m.ref, grade, tier: null, delta: null, deltaText: "",
       label: Math.abs(g) < TINY ? "Не влияет" : LABEL[grade], weight: g >= 1 ? 6 : g >= TINY ? 3 : 0, gain: g,
@@ -36,8 +37,8 @@ function partStats(item, parts, focus) {
 function applyJewel(r, exact, item, focus, known) {
   const unknown = item.unknown.map((text) => ({ text, grade: "unknown", label: "Не распознал", weight: 0 }));
   if (!exact) return { ...r, stats: [...partStats(item, [], focus), ...unknown] };
-  const note = exact.error ? "точно посчитать не вышло" : exact.missed.length ? `не понял свойство: ${exact.missed[0]}` : "";
-  const stats = unseen([...partStats(item, note ? [] : exact.parts, focus), ...unknown], item, null, exact.idle);
+  const note = exact.error ? "точно посчитать не вышло" : (exact.missed.includes("Радиус") && "не вижу радиус самоцвета, нажми на него ещё раз") || (exact.missed.includes(REBUILDS) && "он меняет сами таланты, это расчёт не умеет") || "";
+  const stats = unseen([...partStats(item, note ? [] : exact.parts, focus), ...unknown], item, exact.missed, exact.idle);
   if (note) return { ...r, stats, sure: { level: "none", text: note } };
   const total = exact.parts && stats.reduce((n, s) => n + (s.gain || 0), 0);
   const graded = exact.parts ? { grade: totalGrade(total), label: LABEL[totalGrade(total)] } : {};
@@ -50,10 +51,11 @@ function applyJewel(r, exact, item, focus, known) {
   }).sort((a, b) => BETTER.indexOf(a.kind) - BETTER.indexOf(b.kind) || Math.round((gain(b.exact, focus) - gain(a.exact, focus)) * 10) || a.points - b.points || b.free - a.free || a.place.localeCompare(b.place));
   const open = all.filter((v) => !v.points), best = open[0] || all.slice().sort((a, b) => gain(b.exact, focus) / b.points - gain(a.exact, focus) / a.points)[0];
   if (!best) return { ...r, ...graded, stats, noSocket: true };
+  const blind = exact.missed.length > 0;
   // Обычному самоцвету всё равно, где лежать.
   const same = open.filter((v) => v.free && Math.abs(gain(v.exact, focus) - gain(best.exact, focus)) < TINY);
   if (best.free && same.length > 1) best.where = `Любое пустое гнездо, например ${best.where.slice("Пустое гнездо ".length)}`;
-  return { ...r, ...graded, stats, sure: levelOf(item, exact, best.place), compare: { ...best, other: null } };
+  return { ...r, ...graded, stats, blind, sure: levelOf(item, exact, best.place), compare: { ...best, other: null } };
 }
 
 function adviseJewel(x, list, profile) {
@@ -62,13 +64,15 @@ function adviseJewel(x, list, profile) {
   if (r.noSocket) return ["Придержи", "рядом с твоим деревом нет гнёзд"];
   if (!v?.exact) return ["Недостаточно данных", r.sure?.text || "самоцветы считает Path of Building, нужен импортированный персонаж"];
   const e = v.exact, g = gain(e, focus), total = (y) => gain(y.r.compare.exact, focus);
-  if (v.points) return v.kind === "better" ? ["Придержи", `сначала открой гнездо: ${points(v.points)}`] : ["Не нужен", "билду почти ничего не даёт"];
+  // Одно свойство не учтено: ответ всё равно есть, но мягче. Что именно не учтено, видно ниже в списке.
+  const skip = (why) => (r.blind ? ["Скорее не нужен", `${why}. Одно свойство я не учёл`] : ["Не нужен", why]);
+  if (v.points) return v.kind === "better" ? ["Придержи", `сначала открой гнездо: ${points(v.points)}`] : skip("билду почти ничего не даёт");
   if (v.kind === "breaks") return ["Не вставляй", `не хватит ${e.broken.join(" и ")} для остального`];
   if (v.kind !== "worse" && risky(v, profile)) return ["Рискованно", say(e)];
   if (v.kind === "better" && v.falls.length) return ["Спорная замена", `${say(e)}, но станет ниже: ${v.falls.join(", ")}`];
   if (v.kind === "trade") return ["Спорная замена", v.split || say(e)];
-  if (v.kind === "worse") return ["Не нужен", v.free ? say(e) : "хуже вставленного"];
-  if (v.free && g < TINY) return ["Не нужен", "на урон и живучесть не влияет"];
+  if (v.kind === "worse") return skip(v.free ? say(e) : "хуже вставленного");
+  if (v.free && g < TINY) return skip("на урон и живучесть не влияет");
   const put = r.sure.level === "high" ? "Вставь" : "Вероятно поможет";
   // Два самоцвета не спорят, пока им хватает разных гнёзд.
   const rival = list.filter((y) => y !== x && y.r.compare?.place === v.place && total(y) > g + TINY).sort((a, b) => total(b) - total(a))[0];

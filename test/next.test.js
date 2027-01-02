@@ -57,7 +57,7 @@ test("воображаемая находка так и названа: свой
   assert.match(aboutFind({ ...room[0], slot: "belt", charms: { was: 3, now: 3 } }).join(), /на одно меньше, станет 2 вместо 3/, "прикидка взяла средний пояс, настоящий бывает беднее");
 });
 test("находка собрана из двух лучших префиксов и двух лучших суффиксов", () => {
-  const { bestFind } = require("../src/room"), add = (n) => ({ says: n, mods: [n] });
+  const { bestFind } = require("../src/room"), add = (n) => ({ says: n, refs: [n], at: 1, mods: [n] });
   const plan = { blank: {}, adds: { prefix: ["a", "b", "c"].map(add), suffix: ["x", "y", "z"].map(add) } };
   const r = bestFind(plan, [1, 5, 3, 9, 0, 2].map((damage) => ({ damage, life: 0 })), "even");
   assert.deepEqual([r.mods, r.want], [["b", "c", "x", "z"], ["x", "b", "c", "z"]]);

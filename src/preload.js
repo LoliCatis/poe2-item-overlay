@@ -2,7 +2,9 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("api", {
   onResult: (cb) => ipcRenderer.on("result", (_, r) => cb(r)),
+  onLens: (cb) => ipcRenderer.on("lens", (_, r) => cb(r)),
   size: (w, h, more) => ipcRenderer.send("size", { ...more, w, h }),
+  example: () => ipcRenderer.invoke("example"),
   character: () => ipcRenderer.invoke("character"),
   onCharacter: (cb) => ipcRenderer.on("character", (_, c) => cb(c)),
   moveCard: (step, sample) => ipcRenderer.invoke("moveCard", step, sample),
@@ -30,10 +32,16 @@ contextBridge.exposeInMainWorld("api", {
   have: (ids, have) => ipcRenderer.invoke("have", ids, have),
   undoHave: () => ipcRenderer.invoke("undoHave"),
   mergeItems: (id, from) => ipcRenderer.invoke("mergeItems", id, from),
+  mapSearch: (group, copy) => ipcRenderer.invoke("mapSearch", group, copy),
+  died: (cause) => ipcRenderer.invoke("died", cause),
+  disagree: (id, reason) => ipcRenderer.invoke("disagree", id, reason),
   forget: (id) => ipcRenderer.invoke("forget", id),
+  gameLog: (op) => ipcRenderer.invoke("gameLog", op),
+  openPob: () => ipcRenderer.invoke("openPob"),
   folder: () => ipcRenderer.invoke("folder"),
   addBuild: (b) => ipcRenderer.invoke("addBuild", b),
   renameBuild: (id, name) => ipcRenderer.invoke("renameBuild", id, name),
   removeBuild: (id) => ipcRenderer.invoke("removeBuild", id),
+  snap: (op) => ipcRenderer.invoke("snap", op),
   save: (p) => ipcRenderer.invoke("save", p),
 });

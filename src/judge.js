@@ -123,12 +123,13 @@ function sameRunes(a, b) {
 }
 // Та же вещь, только если совпали и статы, и их значения: её могли перековать после импорта.
 function sameItem(a, b) {
-  if (a.slot !== b.slot || !sameRunes(a, b)) return false;
-  const x = plain(a.mods), y = plain(b.mods);
+  if (a.slot !== b.slot) return false;
   const nameA = a.pobName || a.name, nameB = b.pobName || b.name;
+  // В билде имена английские, в игре русские: одну вещь узнаём по свойствам. Разные имена на одном языке это разные вещи, свойства не сверяем.
+  if (nameA !== nameB && (a.rarity !== b.rarity || CYRILLIC.test(nameA) === CYRILLIC.test(nameB))) return false;
+  if (!sameRunes(a, b)) return false;
+  const x = plain(a.mods), y = plain(b.mods);
   if (nameA !== nameB) {
-    // В билде имена английские, в игре русские: одну вещь узнаём по свойствам.
-    if (CYRILLIC.test(nameA) === CYRILLIC.test(nameB) || a.rarity !== b.rarity) return false;
     const both = [...x].filter(([ref]) => y.has(ref));
     const extra = x.size + y.size - 2 * both.length;
     return both.length >= Math.min(2, x.size) && both.length > 0 && extra <= (both.length >= 6 ? 3 : both.length >= 4 ? 2 : both.length >= 3 ? 1 : 0)
@@ -242,10 +243,11 @@ function judge(item, profile, worn = []) {
 }
 
 // Сколько характеристик вещь требует и сколько даёт сама: надеть её надо раньше, чем она что-то даст.
-const asksOf = (item, sums) => Object.entries(ATTRIBUTES).filter(([key]) => item.requires[key]).map(([key, refs]) => ({ key, need: item.requires[key], own: given(sums, refs) }));
+const asksOf = (item, sums = sumMods(item.mods)) => Object.entries(ATTRIBUTES).filter(([key]) => item.requires[key]).map(([key, refs]) => ({ key, need: item.requires[key], own: given(sums, refs) }));
+// Руна «Наследие Ливня перьев» ускоряет лук, но режет урон от атак. В строке урона на самой вещи игра этого не показывает.
 const bowDps = (item) => {
-  const p = item.props;
-  return item.slot === "bow" && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps) : 0;
+  const p = item.props, less = item.mods.filter((m) => m.ref === "#% more Attack Damage").reduce((n, m) => n * (1 + m.value / 100), 1);
+  return item.slot === "bow" && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps * less) : 0;
 };
 const signed = (n) => (Math.abs(n) < 0.05 ? "столько же" : `${n > 0 ? "+" : "−"}${show(Math.abs(n))} к надетой`);
 
@@ -264,4 +266,4 @@ function inspect(worn, profile) {
   }).sort((a, b) => (a.score ?? 101) - (b.score ?? 101));
 }
 
-module.exports = { slotKey, judge, inspect, givesOf, sameItem, gradeStat, best, kept };
+module.exports = { asksOf, slotKey, bowDps, judge, inspect, givesOf, sameItem, gradeStat, best, kept };

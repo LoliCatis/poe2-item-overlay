@@ -83,3 +83,34 @@ test("стеклянная пушка берёт живучесть, если у
   const two = run({ ...Q, aim: "glass", list: [thing(1, "Ring 1", "ring", { life: 20 }), thing(2, "Ring 1", "ring", { damage: 5 })] }, engine({ 1: { ehp: 0.2 }, 2: { dps: 0.05 } }));
   assert.ok(two.steps.some((s) => s.id === 2)); // урон по-прежнему главнее
 });
+// Ловкость: надетому луку хватает, новому нужно 130, кольцо даёт 30. Мана: сколько секунд стрельбы.
+function dressing(list, gear, q = {}) {
+  const need = (s) => Math.max(90, ...s.items.map((i) => gear[i.id].need || 0)), dex = (s) => 100 + s.items.reduce((n, i) => n + (gear[i.id].dex || 0), 0);
+  const count = engine(gear, { cold: 75 }), g = plans({ ...Q, worn: [...worn.slice(1), { place: "Weapon 1", slot: "bow", name: "Лук", empty: 0, runes: [] }], list, ...q }, (a, b) => { const e = against(a, b), lack = a.need - a.dex; e.now.dex = a.dex; e.was.dex = b.dex; e.now.mana = { seconds: a.mana }; e.was.mana = { seconds: b.mana }; return { ...e, broken: lack > 0 && b.need <= b.dex ? [`${lack} ловкости`] : [] }; });
+  let s = g.next();
+  while (!s.done) s = g.next(s.value.list.map((x) => ({ ...count(x), need: need(x), dex: dex(x), mana: 60 + x.items.reduce((n, i) => n + (gear[i.id].mana || 0), 0) })));
+  return s.value;
+}
+const bow130 = { ...thing(1, "Weapon 1", "bow", { damage: 30 }), asks: [{ key: "dex", need: 130, own: 0 }] };
+test("план: кольцо, которое даёт ловкость, идёт раньше лука, которому она нужна", () => {
+  const r = dressing([bow130, thing(2, "Ring 1", "ring", { damage: 8 })], { 1: { dps: 0.3, need: 130 }, 2: { dps: 0.08, dex: 30 } });
+  assert.deepEqual(r.steps.map((s) => s.id), [2, 1]);
+  assert.ok(r.steps.every((s) => !s.e.broken.length && !s.off.length));
+  assert.deepEqual(r.stuck, []);
+});
+test("план: сильный лук, на который не хватает ловкости, не советуем, но говорим, сколько не хватает", () => {
+  const r = dressing([bow130], { 1: { dps: 0.3, need: 130 } });
+  assert.ok(!r.steps.some((s) => s.id === 1));
+  assert.deepEqual(r.stuck, [{ id: 1, name: "Вещь 1", slot: "bow", place: "Weapon 1", lack: ["30 ловкости"] }]);
+});
+test("план: лук не помогает надеть сам себя", () => {
+  const r = dressing([{ ...bow130, asks: [{ key: "dex", need: 130, own: 40 }] }], { 1: { dps: 0.3, need: 130, dex: 40 } });
+  assert.ok(!r.steps.some((s) => s.id === 1));
+  assert.deepEqual(r.stuck.map((x) => x.lack), [["30 ловкости"]]);
+});
+test("план: вещь, с которой кончается мана, не советуем, как и на карточке", () => {
+  for (const aim of ["even", "glass"]) {
+    assert.ok(!dressing([thing(1, "Ring 1", "ring", { damage: 30 })], { 1: { dps: 0.3, mana: -40 } }, { aim }).steps.some((s) => s.id === 1), aim);
+    assert.ok(dressing([thing(1, "Ring 1", "ring", { damage: 30 })], { 1: { dps: 0.3, mana: -20 } }, { aim }).steps.some((s) => s.id === 1), aim);
+  }
+});

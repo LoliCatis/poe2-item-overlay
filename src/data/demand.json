@@ -557,14 +557,14 @@
     "belt",
     "amulet"
    ],
-   "src": "HYP-01",
+   "src": "HYP-01 SRC-12 SRC-13",
    "wants": {
     "#% increased Armour": 2,
     "#% increased Armour and Evasion": 2,
     "#% increased Armour and Energy Shield": 2,
     "#% increased Armour, Evasion and Energy Shield": 2,
     "# to Armour": 2,
-    "#% of Armour also applies to Elemental Damage": 2,
+    "#% of Armour also applies to Elemental Damage": 3,
     "#% additional Physical Damage Reduction": 2
    }
   },
@@ -882,6 +882,37 @@
    ],
    "why": "редкость находок вместе с защитой",
    "src": "SRC-09"
+  },
+  {
+   "id": "SYN-11",
+   "slots": [
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield"
+   ],
+   "need": [
+    [
+     "#% of Armour also applies to Elemental Damage"
+    ],
+    [
+     "# to maximum Life",
+     "# to Armour",
+     "#% increased Armour",
+     "#% increased Armour and Evasion",
+     "#% increased Armour and Energy Shield",
+     "#% increased Armour, Evasion and Energy Shield",
+     "#% to Fire Resistance",
+     "#% to Cold Resistance",
+     "#% to Lightning Resistance",
+     "#% to all Elemental Resistances",
+     "#% to Chaos Resistance",
+     "#% increased Movement Speed"
+    ]
+   ],
+   "why": "броня против стихий и ещё одно сильное свойство",
+   "src": "SRC-12 SRC-13"
   }
  ],
  "alone": [
