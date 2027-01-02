@@ -111,3 +111,6 @@ test("строка видна в одном чтении: количество �
   const a = [line("14x Сфера хаоса")], far = (t) => priceList([a, [], [line(t)]], market)[0];
   assert.equal(far("14x Сфера хаоса").n, 14); assert.equal(far("11x Сфера хаоса").n, null); assert.equal(far("Сфера хаоса").text, "2 экзальта за 1 шт.");
 });
+test("значок руны перед названием не мешает ни названию, ни числу в скобках", () => {
+  for (const [t, n] of [["О Совершенная Сфера превращения (1)", 1], ["дв О Большая сфера царей (З)", 3]]) { const r = one(t); assert.ok(r.en && !r.unsure, t); assert.equal(r.n, n, t); }
+});

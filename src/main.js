@@ -1722,7 +1722,7 @@ async function panelTest(tag) {
     page.destroy();
     picture = nativeImage.createFromDataURL(url);
   }
-  const bits = picture.toBitmap(), want = russian ? PANEL_RU.map((t) => { const n = /\((\d+)\)$/.exec(t); return `${t.slice(0, n.index).replace(/ \(Уровень (\d+)\)/, ", ур. $1")}×${n[1]}`; }) : PANEL_EN.map((t) => t.replace(/^(.+)×/, (_, n) => `${priceList([[[{ text: n, x: 0, y: 0, w: 9, h: 9 }]], [[{ text: n, x: 0, y: 0, w: 9, h: 9 }]]], { priceOf: () => ({ div: 1 }), rates: { exalted: 1 } })[0].name}×`));
+  const bits = picture.toBitmap(), want = russian ? PANEL_RU.map((t) => { const n = /\((\d+)\)$/.exec(t); return `${t.slice(0, n.index).trim().replace(/ \(Уровень (\d+)\)/, ", ур. $1")}×${n[1]}`; }) : PANEL_EN.map((t) => t.replace(/^(.+)×/, (_, n) => `${priceList([[[{ text: n, x: 0, y: 0, w: 9, h: 9 }]], [[{ text: n, x: 0, y: 0, w: 9, h: 9 }]]], { priceOf: () => ({ div: 1 }), rates: { exalted: 1 } })[0].name}×`));
   // Как в игре 1920x1080; потом короткий список из двух наград.
   for (const rows of [want.length, 2]) {
     const W = 1920, H = 1080, all = Buffer.alloc(W * H * 4, 40), tall = rows === 2 ? 205 : h;
