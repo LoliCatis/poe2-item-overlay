@@ -9,6 +9,7 @@ const stock = require("./stock");
 const { nextSteps, aboutFind } = require("./next");
 const trade = require("./trade");
 const { isPage, pageItems } = require("./page");
+const { pickBest, hiddenLosses } = require("./pick");
 const { own: linesOf } = require("./advice");
 const { openCalc } = require("./calc");
 const { remember: recall, clean, rank, sameBody, reforged, twins, merge, GO, LOSES } = require("./seen");
@@ -510,7 +511,7 @@ function character() {
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
   const out = {
-    shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: profile.budget ? trade.inExalted({ amount: profile.budget, currency: profile.money === "div" ? "divine" : "exalted" }, rates) : null,
+    shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pagePick(p, on, rates),
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
@@ -1080,6 +1081,15 @@ ipcMain.handle("shop", async (_, place, step) => {
 });
 // Вся страница поиска, которую игрок скопировал в браузере (Ctrl+A, Ctrl+C). Одно нажатие, одно чтение буфера.
 const SHOP_TEXT = 1e6;
+let page = []; // что пришло с последней страницы. После перезапуска не помним и судим по всем вещам с сайта
+const priceLimit = (rates) => (profile.budget ? trade.inExalted({ amount: profile.budget, currency: profile.money === "div" ? "divine" : "exalted" }, rates) : null);
+function pagePick(p, on, rates) {
+  const goods = seen.filter((s) => s.have === "shop"), now = goods.filter((s) => page.includes(s.id)), list = (now.length ? now : goods).map((s) => ({ s, cost: trade.inExalted(s.ask, rates, market.priceOf) }));
+  const r = pickBest(list, { limit: priceLimit(rates), judge: (items) => judged(items, p), focus: profile.focus });
+  if (!r?.best) return r;
+  const s = seen.find((x) => x.id === r.best.id), w = on.find((x) => x.place === r.best.compare.place), old = w && (seen.find((x) => sameItem(x.item, w))?.item || w);
+  return { ...r, best: { ...r.best, ask: s.ask || null, hidden: hiddenLosses(old, s.item) } };
+}
 ipcMain.handle("shopItem", async () => {
   const text = (await clipboard.readText()) || "", whole = text.slice(0, SHOP_TEXT), all = isPage(whole) ? pageItems(whole) : trade.itemsIn(whole).map((t) => ({ text: t, sum: null, seller: "" })), got = [], on = worn();
   if (!all.length) return { error: "В буфере нет вещей с сайта. Открой страницу поиска в браузере, нажми Ctrl+A, потом Ctrl+C и вернись сюда" };
@@ -1099,6 +1109,7 @@ ipcMain.handle("shopItem", async () => {
   }
   if (!got.length && mine) return { error: "Это копия вещи, которая уже надета на тебе" };
   if (!got.length) return { error: "Такую вещь я не оцениваю: она не для твоего персонажа или её текст не узнал" };
+  page = got;
   setSeen(next);
   updateExact();
   return { ids: got, read: all.length, left: all.length - list.length, mine, skipped: list.length - got.length - mine };
