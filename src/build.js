@@ -123,7 +123,9 @@ const GUIDES = {
     // Из гайда, вариант Early: столько духа на амулете просит полный набор его умений.
     needs: { amuletSpirit: 30 },
     // Цели полного набора, вариант Early. Одни на поиск и на «Комплект». Сопротивления считаем после кампании.
-    set: { title: "Farmer Early", res: 75, chaos: 30, run: 30, spirit: 30, charms: 2, attrs: { str: 35, dex: 90, int: 20 } } },
+    set: { title: "Farmer Early", res: 75, chaos: 30, run: 30, spirit: 30, charms: 2, attrs: { str: 35, dex: 90, int: 20 },
+      // Мелочи, которые на сайте ищут по названию: в урон и живучесть движка они не входят.
+      small: [{ name: "Флакон маны", type: "Ultimate Mana Flask", ref: "explicit.stat_173226756", min: 50 }, { name: "Оберег от хаоса", type: "Amethyst Charm" }, { name: "Оберег от заморозки", type: "Thawing Charm" }, { name: "Оберег от замедления", type: "Silver Charm" }] } },
 };
 const ready = (target) => !!GUIDES[target]?.weights;
 

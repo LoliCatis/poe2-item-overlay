@@ -61,3 +61,14 @@ test("колчан без скорости атаки находит втора�
   const q = make("Quivers", "Primed Quiver", "quiver", ["5% increased Attack Speed", "Adds 1 to 41 Lightning damage to Attacks", "+1 to Level of all Projectile Skills", "26% increased Damage with Bow Skills"]);
   assert.equal(misses(look("quiver", HIT).query, q).length, 1); assert.deepEqual(misses(look("quiver", HIT, { step: 1 }).query, q), []);
 });
+test("выбор со страницы держит условия гайда", () => {
+  const boots = ITEMS.find((x) => x[0] === "boots")[2], slow = make("Boots", "Bound Boots", "boots", ["+150 to maximum Life"]), f = look("boots", W);
+  assert.equal(f.fits(boots), true); assert.equal(f.fits(slow), false);
+  const belt = (n) => { const b = make("Belts", "Utility Belt", "belt", ["+120 to maximum Life"]); b.mods.push({ ref: "Has # Charm Slot", value: n }); return b; };
+  assert.deepEqual([1, 2, 3].map((n) => look("belt", W).fits(belt(n))), [false, true, true]);
+});
+test("флакон и обереги ищем по названию, бюджет общий", () => {
+  const { smallQuery, priceOf } = require("../src/trade"), flask = smallQuery(set.small[0], priceOf(50, "exalted"));
+  assert.equal(flask.type, "Ultimate Mana Flask"); assert.equal(flask.stats[0].filters[0].value.min, 50); assert.deepEqual(flask.filters.trade_filters.filters.price, { max: 50 });
+  assert.deepEqual(smallQuery(set.small[1], null).stats[0].filters, []);
+});
