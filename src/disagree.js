@@ -10,8 +10,10 @@ const num = (n) => String(Math.round(n * 100) / 100), pct = (n) => `${n > 0 ? "+
 const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Почта, пути и имена могли попасть и в текст самой вещи, поэтому чистим весь отчёт целиком.
 function scrub(text, names = []) {
-  let out = text.replace(/[^\s«»"'<>(),;]+@[^\s«»"'<>(),;]+/g, "[почта]").replace(/(?:[A-Za-zА-Яа-я]:[\\/]|\\\\)[^\n«»"<>|;,]*/g, "[путь]").replace(/(^|[\s«("'=:])(?:~|\/(?:home|Users|root|mnt|tmp|var))\/[^\n\s«»"<>|;,]*/g, "$1[путь]");
-  for (const n of [...new Set(names.filter((x) => typeof x === "string" && x.trim().length >= 2).map((x) => x.trim()))].sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${esc(n)}(?![\\p{L}\\p{N}])`, "giu"), "[имя]");
+  // В имени папки бывают пробелы и запятые, поэтому путь вычёркиваем до конца строки или кавычки.
+  let out = text.replace(/[^\s«»"'<>(),;]+@[^\s«»"'<>(),;]+/g, "[почта]").replace(/(?:[A-Za-zА-Яа-я]:[\\/]|\\\\|%\w+%[\\/])[^\n«»"<>|]*/g, "[путь]").replace(/(^|[\s«("'=])(?:\/\/|~\/|\/(?:home|Users|root|mnt|tmp|var)\/)[^\n«»"<>|]*/gm, "$1[путь]");
+  // Имя могут и просклонять: «LolyCatsом».
+  for (const n of [...new Set(names.filter((x) => typeof x === "string" && x.trim().length >= 2).map((x) => x.trim()))].sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${esc(n)}${n.length > 3 ? "[а-яё]{0,3}" : ""}(?![\\p{L}\\p{N}])`, "giu"), "[имя]");
   return out;
 }
 function calc(title, e) {

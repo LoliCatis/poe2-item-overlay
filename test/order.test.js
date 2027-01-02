@@ -45,3 +45,8 @@ test("порядок: замкнутый круг называем, а не со
   const big = dress(many);
   assert.equal(big.path.length, 11); assert.ok(big.asked < 400, String(big.asked));
 });
+test("из двух нехваток одной характеристики верна большая", () => {
+  const asks = [{ key: "dex", need: 163, own: 15 }];
+  assert.deepEqual(unaided(asks, { now: { dex: 128 }, broken: ["35 ловкости", "5 духа"] }).broken, ["50 ловкости", "5 духа"]);
+  assert.deepEqual(unaided(asks, { now: { dex: 148 }, broken: ["35 ловкости"] }).broken, ["35 ловкости"]);
+});

@@ -24,3 +24,7 @@ test("чистка не портит обычный текст", () => {
 test("отчёт без расчёта движка тоже собирается, причины названы", () => {
   for (const reason of Object.keys(REASONS)) assert.ok(report(q({ reason, row: { advice: { label: "Считаю…" } } })).includes("эту вещь не считал"));
 });
+test("пути с пробелами и запятыми, сетевые папки и имя с окончанием тоже вычёркиваем", () => {
+  for (const t of ["C:\\Users\\Ivan, P\\secret", "/Users/Bob Smith/x", "%USERPROFILE%\\x", "//nas/share/Bob", "\\\\nas\\Bob; x"]) assert.equal(scrub(`строка: ${t}\nдальше`), "строка: [путь]\nдальше", t);
+  assert.equal(scrub("создано ГеройТестом", ["ГеройТест"]), "создано [имя]");
+});

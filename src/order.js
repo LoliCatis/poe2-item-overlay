@@ -10,10 +10,11 @@ function shortOf(asks, e) {
   for (const { key, need, own } of asks || []) { const lack = Math.ceil(need - ((e.now[key] ?? Infinity) - own)); if (lack > 0) worst[key] = Math.max(worst[key] || 0, lack); }
   return Object.entries(worst).map(([key, n]) => `${n} ${ATTRS[key]}`);
 }
-// Движок смотрит на итог, где вещь уже помогла сама себе. Такую нехватку дописываем к его ответу.
+// Движок смотрит на итог, где вещь уже помогла сама себе. Поэтому из двух нехваток одной характеристики верна большая.
 function unaided(asks, e) {
-  const more = shortOf(asks, e).filter((t) => !e.broken.some((b) => b.split(" ")[1] === t.split(" ")[1]));
-  return more.length ? { ...e, broken: [...e.broken, ...more] } : e;
+  const own = shortOf(asks, e), kind = (t) => t.split(" ")[1], same = (list, t) => list.find((x) => kind(x) === kind(t));
+  const more = own.filter((t) => !(parseFloat(same(e.broken, t)) >= parseFloat(t)));
+  return more.length ? { ...e, broken: [...e.broken.map((t) => same(more, t) || t), ...more.filter((t) => !same(e.broken, t))] } : e;
 }
 // Генератор. units: что меняем. count: генератор, получает списки units и отдаёт ответы движка. asks: что требует шаг, gain: насколько он хорош сейчас.
 // Ответ: path с шагами { u, raw, off }, где off это нехватка на время, и stuck с шагами { u, lack }, которые сделать нельзя.
