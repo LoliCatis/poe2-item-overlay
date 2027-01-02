@@ -182,7 +182,7 @@ function judgeMap(map, me) {
     : rest.length > 1 ? no(`для тебя опасны ${plural(rest.length, "свойство", "свойства", "свойств")}`) : hard > 2 ? no(`${plural(hard, "тяжёлое свойство", "тяжёлых свойства", "тяжёлых свойств")} сразу, вместе они складываются`)
     : b?.top >= SORE ? slow(hurt(b)) : rest.length ? slow(rest[0].use) : together.length ? slow(together[0]) : thin ? slow(blow) : some > (sure ? 2 : 1) ? slow(`${plural(some, "неприятное свойство", "неприятных свойства", "неприятных свойств")} сразу, вместе они складываются`)
       : strange.length ? { label: "Не уверен", tone: "unknown", why: "понял не все свойства, прочитай их сам" } : ahead >= 3 ? slow("монстры заметно выше уровнем") : { label: "Можно идти", tone: "good", why: "опасного для тебя в свойствах нет" };
-  return { ...base, wide: true, lined: true, advice, stats, facts, notes, need, checks: advice.tone === "mid" ? checks : [] };
+  return { ...base, wide: true, lined: true, advice, stats, facts, notes, need, checks: advice.tone === "mid" || (tries === 1 && advice.tone !== "trash") ? checks : [] };
 }
 
 // --- Строка поиска для тайника ---

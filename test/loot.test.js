@@ -191,3 +191,9 @@ test("камень: решение и что проверить, надетый 
 test("пока идёт кампания, карточка камня говорит «после кампании», а не спорит с Главной", () => {
   assert.match(ask(map(["Монстры наносят 25% от их урона в виде дополнительного урона от холода"]), { later: true }).advice.why, /после кампании холод будет 30%/);
 });
+test("одна попытка и горящая земля: проверка перед входом есть и на спокойном камне", () => {
+  const me = { resists: { fire: 75, cold: 75, lightning: 75, chaos: 60 }, level: 67, charms: [] }, stone = (n) => ["Item Class: Waystones", "Rarity: Rare", "Dire Road", "Waystone (Tier 3)", "--------", `Revives Available: ${n}`, "--------", "Item Level: 70", "--------", "Area has patches of Ignited Ground"].join("\n");
+  const ask = (n, more) => judgeLoot(readLoot(stone(n)), { ...me, ...more });
+  assert.equal(ask(0).advice.label, "Можно идти"); assert.deepEqual(ask(0).checks, ["оберег от поджога"]);
+  assert.deepEqual(ask(0, { charms: ["Dousing Charm"] }).checks, []); assert.deepEqual(ask(3).checks, []);
+});
