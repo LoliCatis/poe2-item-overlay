@@ -46,6 +46,7 @@ const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const aims = require("./aims");
 const { wantsOf, guideShare, locksOf, cleanLocks } = require("./wants");
+const { viewsOf } = require("./views");
 const { slotsOf, colsOf, rankOf, reachOf } = require("./slots");
 const { sheetOf, afterCampaign, alertsOf, nextOne } = require("./board");
 const { COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
@@ -656,17 +657,18 @@ function character() {
   const goods = refitSet() ? setGoods(p) : null;
   const c = choice(own || found), bySets = setsShown(c), need = rivals().filter((i) => !on.some((w) => sameItem(w, i) || sameBody(w, i)));
   const seconds = exact.state().base ? exact.numbers(exact.state().base).mana?.seconds ?? null : null;
+  const asked = {};
   const room = (exact.room() || []).map((r) => {
     const w = on.find((x) => x.place === r.place), here = found.filter((s) => s.slot === r.slot && s.compare?.exact), missed = exact.state().wornMissed?.[r.place] || [];
     // hidden: чего движок не считает на надетом. Без этого прибавка к нему выглядит больше, чем есть.
     const more = { ...r, gain: gain(r, aimNow()), seen: here.length, better: here.some((s) => s.advice.go), hidden: w && missed.length ? linesOf(seen.find((s) => sameItem(s.item, w))?.item || w, missed) : [] };
-    const shop = tradeFor(r, p);
+    const shop = asked[r.place] = tradeFor(r, p);
     // Новый набор: место тем важнее, чем меньше его целей закрывает надетое. Та же сумма, по которой ищет рынок.
     // По гайду проще и честнее: какую долю свойств его вещи уже даёт надетая.
     const req = wantsOf({ slot: r.slot, item: w, r, search: shop, aim: aimNow(), gear: gearNow(), guideFirst: aimNow().id === "guide", blind: aimNow().blind, locks: locksAt(r.place, w, r.worth), needs: p.needs, attrs: p, seconds });
     const share = refitSet() && aimNow().id === "guide" ? guideShare(r.slot, req) : null;
     const set = share != null ? { done: share, guide: true } : shop?.full ? { done: Math.max(0, Math.min(1, shop.worn / 100)) } : null;
-    return { ...more, set, score: share != null ? (1 - share) * 100 : set ? (100 - shop.worn) * shop.unit : more.gain, about: aboutFind(more), req, shop: shop && { must: shop.must, lends: shop.lends, full: shop.fresh } };
+    return { ...more, set, score: share != null ? (1 - share) * 100 : set ? shop.parts.reduce((n, x) => n + x.v, 0) : more.gain, about: aboutFind(more), req, shop: shop && { must: shop.must, lends: shop.lends, full: shop.fresh } };
   }).sort((a, b) => b.score - a.score);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: levelNow(), now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
@@ -697,6 +699,9 @@ function character() {
   out.goalNow = guideSet() ? { name: guideSet().title, level: farmer.LEVEL } : null;
   const bars = Object.fromEntries(on.map((w) => [w.place, Object.entries(locksAt(w.place, w, room.find((r) => r.place === w.place)?.worth)).filter(([ref]) => ref.includes("#"))]));
   out.slots = slotsOf({ set: !!refitSet(), was: numbers, locked: (place, id) => { const item = bars[place]?.length && itemById(id); return !item || bars[place].every(([ref, v]) => trade.has(item, ref) >= Math.floor(v)); }, room, worn: out.worn, seen: found.map((x) => ({ ...x, gain: x.compare?.exact ? gain(x.compare.exact, aim) : 0 })), aim, ready: !!exact.room() && !exact.roomBusy(), blind: names(aim.blind) });
+  // Моя вещь, образец гайда и возможная, из чего сложилась польза и чего не хватает. Товар показываем, только если его цена известна.
+  const priced = seen.filter((x) => x.have === "shop").map((x) => ({ id: x.id, name: x.item.name, item: x.item, cost: trade.inExalted(x.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, aim) : 0))(found.find((f) => f.id === x.id)?.compare?.exact) }));
+  out.slots = out.slots.map((s) => { const r = room.find((x) => x.place === s.place), best = s.best && { ...s.best, sure: true }; return !r ? { ...s, best } : { ...s, best, ...viewsOf({ slot: s.slot, item: on.find((w) => w.place === s.place), r, shop: asked[s.place], req: s.req, set: r.set, aim, gear: gearNow() || guideSet()?.gear || null, title: guideSet()?.title || "", level: profile.upto || p.level, strong: s.strong, limit: priceLimit(rates), offers: priced.filter((x) => x.item.slot === s.slot) }) }; });
   // Пока движок молчит или числа вписаны рукой, показываем известное: здоровье и сопротивления.
   const sheet = sheetOf(numbers || { life: p.life, pool: p.mana, fire: p.fire, cold: p.cold, lightning: p.lightning, chaos: p.chaos, cap: p.caps });
   out.sheet = sheet && { now: sheet, later: afterCampaign(sheet, later()), plan: sum ? sheetOf(sum.now) : null };

@@ -645,7 +645,7 @@ test("вещь торговца запоминается с ценой, а бе�
 test("путевой камень: F4 отвечает без записи в историю, строка поиска пишется в буфер только по кнопке", async () => {
   const before = ipc.character().seen.length;
   await press("F4", ["Item Class: Waystones", "Rarity: Rare", "Dire Road", "Waystone (Tier 12)", "--------", "Item Level: 70", "--------", "Monsters deal 19% of Damage as Extra Chaos", "Monster Damage Penetrates 14% Elemental Resistances"].join("\n"));
-  assert.match(card().advice.label, /^(Можно идти|Осторожно|Отложи)$/);
+  assert.match(card().advice.label, /^(Можно идти|Можно с подготовкой|Можно, но осторожно|Не иди)$/);
   assert.equal(ipc.character().seen.length, before);
   const r = ipc.mapSearch();
   assert.equal(r.group, 2, "группа уровней последнего прочитанного камня");
