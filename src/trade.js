@@ -16,7 +16,8 @@ const CATEGORY = { ring: "accessory.ring", amulet: "accessory.amulet", belt: "ac
 const MOST = 14, CAP = 75;
 // Программа не видит, сколько нашёл сайт, поэтому условия ослабляет игрок, по одной ступени за нажатие.
 // share: какую долю пути от надетой до находки вещь должна закрыть. res: держать ли стихию у предела. any: не только мгновенный выкуп.
-const STEPS = [{ share: 0.4, res: true }, { share: 0.1, res: false }, { share: 0, res: false, any: true }];
+// Проверено на сайте 2027-01-02, кольцо: первая ступень пустая, последняя больше 10 000 вещей. Сайт ставит дешёвые вперёд, поэтому начинаем со строгого.
+const STEPS = [{ share: 0.4, res: true }, { share: 0.4, res: false }, { share: 0.15, res: false }, { share: 0, res: false, any: true }];
 const MONEY = { exalted: "экзальты", div: "дивайны" };
 
 const idOf = (ref, slot) => { const s = STATS[ref]; return Array.isArray(s) ? s[s[2].includes(slot) ? 0 : 1] : s || null; };

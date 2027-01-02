@@ -17,8 +17,8 @@ test("вес это польза одного очка, бесполезное �
   assert.deepEqual(Object.keys(w), ["pseudo.pseudo_total_cold_resistance", "pseudo.pseudo_total_life"]);
   assert.ok(w["pseudo.pseudo_total_cold_resistance"] > w["pseudo.pseudo_total_life"]);
   // Найденное должно быть лучше надетого, а шире значит ближе к нему.
-  assert.ok(r.min > r.worn); assert.ok(find(ring("+28% to Cold Resistance"), { step: 1 }).min < r.min);
-  const last = find(ring("+28% to Cold Resistance"), { step: 2 });
+  assert.ok(r.min > r.worn); assert.ok(find(ring("+28% to Cold Resistance"), { step: 2 }).min < r.min);
+  const last = find(ring("+28% to Cold Resistance"), { step: 3 });
   assert.equal(last.min, last.worn + 1); assert.equal(last.query.status.option, "any");
 });
 test("дух и стихия, которая без вещи упадёт ниже предела, обязательны", () => {
