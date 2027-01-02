@@ -4,7 +4,7 @@ const { copy, again, alike } = require("./seen");
 const { weigh } = require("./exact");
 const { bar } = require("./advice");
 
-const LATELY = 30 * 60e3, FRESH = 10 * 60e3; // похожую, но не точно ту же вещь узнаём, только пока прошлый взгляд на неё недавний
+const LATELY = 30 * 60e3; // похожую, но не точно ту же вещь узнаём, только пока прошлый взгляд на неё недавний
 const val = (m) => JSON.stringify(m.values?.length ? m.values : m.value), kind = (m) => `${m.rune ? "руна " : ""}${m.ref}`, full = (m) => `${kind(m)} ${val(m)}`;
 // Убираем из двух списков совпавшее по ключу. Одинаковых свойств на вещи бывает два, поэтому вычёркиваем по одному.
 function leftovers(a, b, key) {
@@ -12,14 +12,16 @@ function leftovers(a, b, key) {
   for (const x of a) { const i = rest.findIndex((y) => key(y) === key(x)); if (i < 0) only.push(x); else pairs.push([x, rest.splice(i, 1)[0]]); }
   return { only, rest, pairs };
 }
-// Обычная стала магической, магическая получила ещё свойство или стала редкой: имя другое, а всё прежнее на месте.
-const RANKS = ["normal", "magic", "rare"];
+// Магическая получила ещё одно свойство или стала с ним редкой: имя другое, а всё прежнее на месте.
+// Сфера добавляет одно свойство (в тексте до двух строк). Прибавилось больше или прежних свойств не было вовсе: это может быть чужая вещь, и мы молчим.
+const room = (x) => x.affixes && x.affixes.prefix + x.affixes.suffix, lines = (x) => x.mods.filter((m) => !m.rune).length + (x.unknown || []).length;
 function grown(a, b) {
-  const from = RANKS.indexOf(a.rarity), to = RANKS.indexOf(b.rarity), low = (t) => (t || "").toLowerCase();
-  if (from < 0 || from > 1 || to < Math.max(from, 1) || a.slot !== b.slot || !a.props?.ilvl || a.props.ilvl !== b.props?.ilvl) return false;
+  const low = (t) => (t || "").toLowerCase(), more = lines(b) - lines(a);
+  if (a.rarity !== "magic" || !["magic", "rare"].includes(b.rarity) || a.slot !== b.slot || !a.props?.ilvl || a.props.ilvl !== b.props?.ilvl) return false;
   if (["str", "dex", "int"].some((k) => (a.requires?.[k] || 0) !== (b.requires?.[k] || 0))) return false;
-  const named = to === 2 ? b.base && low(a.name).includes(low(b.base)) : low(b.name).includes(low(a.name));
-  return !!named && b.mods.length > a.mods.length && !leftovers(a.mods, b.mods, full).only.length;
+  const named = b.rarity === "rare" ? b.base && low(a.name).includes(low(b.base)) : low(b.name).includes(low(a.name));
+  if (!named || !lines(a) || more < 1 || more > 2 || (room(a) && room(b) && room(b) - room(a) !== 1)) return false;
+  return !leftovers(a.mods, b.mods, full).only.length && !leftovers(a.unknown || [], b.unknown || [], String).only.length;
 }
 // Что в вещи стало другим. null: ничего. Тексты берём с самой вещи.
 function diff(old, now) {
@@ -34,13 +36,17 @@ function diff(old, now) {
 }
 // ask: цена торговца. Вещь с ценой это чужая находка, а не белая вещь игрока после сферы: её узнаём только по имени.
 // Прошлый взгляд на эту же вещь, если с тех пор она изменилась. Записи разных версий не сравниваем: программа могла просто научиться читать свойство.
+// Не уверены, что вещь та же, значит ответа нет. Редкую выдаёт имя с числами. Магические и уникальные бывают одинаковыми,
+// поэтому им нужен недавний взгляд, а другое качество или гнёзда скорее значат вторую такую же. Обычные друг от друга не отличить совсем.
 function previous(seen, item, now = Date.now(), ask = null) {
-  if (!item?.slot || item.unidentified) return null;
-  const near = (s) => now - s.time < LATELY, same = (s) => copy(s.item, item) || again(s.item, item) || (near(s) && (alike(s.item, item) || (!ask && grown(s.item, item) && (s.item.rarity !== "normal" || now - s.time < FRESH))));
+  if (!item?.slot || item.unidentified || item.rarity === "normal") return null;
+  const rare = item.rarity === "rare", near = (s) => now - s.time < LATELY;
+  const same = (s) => s.item.rarity !== "normal" && ((rare || near(s)) && (copy(s.item, item) || again(s.item, item)) || (near(s) && (alike(s.item, item) || (!ask && grown(s.item, item)))));
   const s = seen.filter((x) => x.item.slot === item.slot && !x.item.unidentified && same(x)).sort((a, b) => b.time - a.time)[0];
   if (!s || s.item.v !== item.v) return null;
-  const change = diff(s.item, item);
-  return change && { old: s.item, change };
+  // Страница сайта гнёзд не показывает: в записи с неё ноль значит «не знаю».
+  const change = diff(s.sheet ? { ...s.item, socketsUnread: true } : s.item, item);
+  return change && (rare || change.gone.length || change.came.length) ? { old: s.item, change } : null;
 }
 const WORDS = { better: ["Стало лучше", "top"], worse: ["Стало хуже", "trash"], trade: ["В чём-то лучше, в чём-то хуже", "mid"], same: ["Для тебя почти то же", "mid"], soon: ["Пригодится после кампании", "top"], late: ["Станет хуже после кампании", "trash"] };
 // e: новый вид против прежнего на том же месте. missed: новые свойства, которых движок не понял.

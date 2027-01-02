@@ -18,20 +18,42 @@ test("все числа сменились разом: узнаём недавн
   assert.equal(previous([rec(thing())], now, NOW).change.moved.length, 3);
   assert.equal(previous([rec(thing(), 3600e3)], now, NOW), null);
 });
-test("магическая стала редкой, обычная магической", () => {
-  const magic = thing({ rarity: "magic", name: "Прочные Кожаные перчатки огня", base: "", mods: [LIFE, FIRE] });
+const white = (o) => thing({ rarity: "normal", name: "Кожаные перчатки", base: "", mods: [], ...o }), blue = (mods = [FIRE], o) => thing({ rarity: "magic", name: `${mods.length > 1 ? "Прочные " : ""}Кожаные перчатки огня`, base: "", mods, ...o });
+test("магическая получила одно свойство или стала с ним редкой", () => {
+  const magic = blue([LIFE, FIRE]);
   assert.ok(grown(magic, thing()));
-  assert.ok(grown(thing({ rarity: "normal", name: "Кожаные перчатки", base: "", mods: [] }), magic));
-  assert.ok(grown(thing({ rarity: "magic", name: "Кожаные перчатки огня", base: "", mods: [FIRE] }), magic));
+  assert.ok(grown(blue(), magic));
   assert.ok(!grown(magic, thing({ mods: [LIFE, COLD, DEX] })), "прежнее свойство пропало: это другая вещь");
   assert.ok(!grown(magic, thing({ base: "Замшевые перчатки" })));
   assert.ok(!grown(magic, thing({ props: { ilvl: 71 } })));
+  const six = thing({ mods: [FIRE, LIFE, COLD, DEX, mod("+# к силе", 5), mod("+# к мане", 30)] });
+  assert.equal(previous([rec(blue(), 18e3)], six, NOW), null, "сразу шесть свойств: чужая редкая с тем же числом");
+  assert.ok(!grown(blue([FIRE], { affixes: { prefix: 0, suffix: 1 } }), thing({ affixes: { prefix: 2, suffix: 1 } })), "игра сама назвала три места");
+  assert.ok(previous([rec(magic)], thing(), NOW));
 });
-test("вещь торговца не пара белой вещи игрока, а своя выставленная узнаётся по имени", () => {
-  const white = thing({ rarity: "normal", name: "Кожаные перчатки", base: "", mods: [] }), magic = thing({ rarity: "magic", name: "Кожаные перчатки огня", base: "", mods: [FIRE] }), ask = { amount: 5, currency: "exalted" };
-  assert.ok(previous([rec(white)], magic, NOW));
-  assert.equal(previous([rec(white)], magic, NOW, ask), null);
+test("обычную ни с чем не сравниваем, магическую у торговца тоже, а своя выставленная узнаётся по имени", () => {
+  const ask = { amount: 5, currency: "exalted" };
+  assert.equal(previous([rec(white())], blue(), NOW), null);
+  assert.equal(previous([rec(white({ sockets: 1 }))], white({ sockets: 2 }), NOW), null);
+  assert.ok(previous([rec(blue())], blue([LIFE, FIRE]), NOW));
+  assert.equal(previous([rec(blue())], blue([LIFE, FIRE]), NOW, ask), null);
   assert.ok(previous([rec(thing())], thing({ mods: [LIFE, FIRE, COLD, DEX] }), NOW, ask));
+});
+test("две одинаковые магические или уникальные с разными гнёздами и качеством не одна вещь", () => {
+  const rune = mod("+#% к холоду", 14, { rune: true });
+  for (const make of [blue, (mods, o) => thing({ rarity: "unique", name: "Хватка", mods, ...o })]) {
+    const one = make([LIFE, FIRE], { sockets: 1 });
+    assert.equal(previous([rec(one)], make([LIFE, FIRE], { sockets: 2 }), NOW), null);
+    assert.equal(previous([rec(one)], make([LIFE, FIRE], { sockets: 1, props: { ilvl: 70, quality: 20 } }), NOW), null);
+    assert.ok(previous([rec(one)], make([LIFE, FIRE, rune], { sockets: 1 }), NOW), "руна видна");
+    assert.equal(previous([rec(one, 40 * 864e5)], make([LIFE, FIRE, rune], { sockets: 1 }), NOW), null, "давний взгляд");
+  }
+});
+test("гнёзда со страницы сайта неизвестны, нулём их не считаем", () => {
+  const page = { ...rec(thing({ sockets: 0 })), sheet: NOW }, got = thing({ sockets: 2 });
+  assert.equal(previous([page], got, NOW), null);
+  assert.deepEqual(previous([page], thing({ sockets: 2, mods: [LIFE, FIRE, COLD, DEX] }), NOW).change, { gone: [], came: ["+12 к ловкости"], moved: [] });
+  assert.ok(previous([rec(thing({ sockets: 0 }))], got, NOW), "в игре строка гнёзд есть всегда");
 });
 test("руна, гнездо, качество и осквернение видны; два одинаковых свойства не путаются", () => {
   const rune = mod("+#% к холоду", 14, { rune: true });
