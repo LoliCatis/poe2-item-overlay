@@ -173,9 +173,12 @@ const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"]
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 // first: вещь и места, на которые сейчас смотрят, их считаем раньше остальных. saved: { get, put }, память между запусками.
+// Прочитанное с экрана игры. Без него ключ прежний, и сохранённые ответы остаются в силе.
+const extra = (q) => (q.gone?.length || Object.keys(q.gems || {}).length ? [q.gone || [], q.gems || {}] : []);
 function createExact({ spawn, log, changed, boss = () => false, first = () => ({}), saved = null }) {
   let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, plant = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), outfits = {}, wanted = null, room = null, measured = new Map(), roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
   let full = null, fullKey = "";
+  let map = null, gems0 = []; // map: всё дерево. gems0: уровни умений, свой и с прибавками
   let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
   // Сколько ушло на каждый этап вещи: по журналу видно, что именно было долгим.
   const timed = async (item, what, f) => { const from = Date.now(), r = await f(); if (item) { const c = cost.get(item) || {}; cost.set(item, { ...c, [what]: (c[what] || 0) + Date.now() - from }); } return r; };
@@ -391,11 +394,11 @@ function createExact({ spawn, log, changed, boss = () => false, first = () => ({
             if (job || key !== q.key) continue;
           }
           const since = Date.now();
-          const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, talents: q.talents }, 60000);
+          const r = await c.ask({ cmd: "load", xml: q.xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, talents: q.talents, gone: q.gone || [], gems: q.gems || {}, map: true }, 60000);
           loading = Date.now() - since;
           // Пока грузили, персонаж сменился или расчёт выключили: этот ответ уже ничей.
           if (job || key !== q.key) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; plant = r.plant || null; marked = Array.isArray(r.marked) ? r.marked : []; absent = Array.isArray(r.absent) ? r.absent : []; wornMissed = missedOn(r.unknown, absent); repeats = r.repeats !== false; memory = q.memory; old = memory ? saved?.get(memory) || null : null; if (old?.proof !== proof(base)) old = null; kept = 0; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { if (Array.isArray(r.map)) map = r.map; gems0 = Array.isArray(r.gems) ? r.gems : []; base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; plant = r.plant || null; marked = Array.isArray(r.marked) ? r.marked : []; absent = Array.isArray(r.absent) ? r.absent : []; wornMissed = missedOn(r.unknown, absent); repeats = r.repeats !== false; memory = q.memory; old = memory ? saved?.get(memory) || null : null; if (old?.proof !== proof(base)) old = null; kept = 0; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
           changed();
           continue;
         }
@@ -447,7 +450,7 @@ function createExact({ spawn, log, changed, boss = () => false, first = () => ({
     update(engine, q, list) {
       items = list || [];
       clearTimeout(again);
-      const next = engine && q ? JSON.stringify([q.file, q.time, q.penalty, q.worn, q.skills, q.rewards, q.talents]) : "";
+      const next = engine && q ? JSON.stringify([q.file, q.time, q.penalty, q.worn, q.skills, q.rewards, q.talents, ...extra(q)]) : "";
       const nextEngine = engine ? engine.root : "";
       if (!next) return forget();
       if (next !== key) {
@@ -466,8 +469,8 @@ function createExact({ spawn, log, changed, boss = () => false, first = () => ({
         }
         problem = "";
         // Имя и время файла для памяти не важны, важно содержимое: пересохранённый без изменений файл тот же.
-        const memory = saved ? JSON.stringify([SHAPE, hash(xml), q.penalty, q.worn, q.skills, q.rewards, q.talents, engineMark(engine.root)]) : "";
-        job = { key, memory, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, talents: q.talents, started };
+        const memory = saved ? JSON.stringify([SHAPE, hash(xml), q.penalty, q.worn, q.skills, q.rewards, q.talents, engineMark(engine.root), ...extra(q)]) : "";
+        job = { key, memory, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, talents: q.talents, gone: q.gone, gems: q.gems, started };
       }
       run();
     },
@@ -550,6 +553,8 @@ function createExact({ spawn, log, changed, boss = () => false, first = () => ({
     around: () => (job || !ways?.map ? null : ways),
     wayProgress: () => (wayWanted?.part ? wayWanted.part : null),
     askGems() { if (base && !job && !gems && !gemsWanted) { gemsWanted = true; run(); } },
+    map: () => map,
+    gemLevels: () => (!job && base ? gems0 : null),
     gems: () => (!job && gems && !gemsWanted ? gems : null),
     get: (item) => (!job && results.get(item)) || null,
     numbers,

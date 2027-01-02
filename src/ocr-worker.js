@@ -3,10 +3,12 @@
 // Снимок живёт только в памяти этого процесса: на диск и в сеть он не попадает. Упадёт процесс, а не окно поверх игры.
 const koffi = require("koffi");
 const { region } = require("./lists");
+const { panelOf, LEVEL } = require("./panels");
+const { readTree } = require("./treeeye");
 
 const GAME = "Path of Exile 2";
 const MAX = 10000; // больше Windows не читает, в старых сборках предел меньше: спрашиваем у неё самой
-const READ_LIMIT = 8000;
+const READ_LIMIT = 8000, KEEP = 10e3;
 
 // --- Картинка ---
 // Серый кадр из BGRA и увеличение: мелкие буквы Windows не видит. light: белым по чёрному делаем чёрным по белому.
@@ -188,19 +190,32 @@ async function readImage({ w, h, bgra }, tag) {
     return (await pass(halve(whole, w, h), w >> 1, h >> 1, 1)).map((l) => l.map((x) => ({ text: x.text, x: x.x * 2, y: x.y * 2, w: x.w * 2, h: x.h * 2 })));
   };
   const quick = scaleOf(w, h, h, 1600, most), sharp = scaleOf(w, h, h, 2880, most);
-  let first = await full(quick), box = region(first, w, h);
-  if (!box?.sure && sharp > quick) { first = await full(sharp); box = region(first, w, h); }
+  // Светлым и тёмным, крупно: два чтения одного места.
+  const twice = async (b) => { const part = crop(whole, w, b), k = scaleOf(b.w, b.h, h, 2880, most); return [await pass(part, b.w, b.h, k, b), await pass(invert(part), b.w, b.h, k, b)]; };
+  let first = await full(quick), panel = panelOf(first, w, h), box = !panel && region(first, w, h);
+  if (!panel && !box?.sure && sharp > quick) { first = await full(sharp); panel = panelOf(first, w, h); box = region(first, w, h); }
+  if (panel?.kind === "tree") return { panel: "tree" };
+  if (panel) {
+    const big = await twice(panel.box);
+    // Строка с уровнем стоит рядом с портретом и на общем снимке теряется, поэтому читаем её ещё и отдельно.
+    if (panel.kind === "hero") { const u = h / 1080, line = await twice({ x: Math.round(LEVEL.x * u), y: Math.round(LEVEL.y * u), w: Math.round(LEVEL.w * u), h: Math.round(LEVEL.h * u) }); line.forEach((l, i) => big[i].unshift(...l)); }
+    return { panel: panel.kind, passes: [...big, first], h };
+  }
   if (!box) return { passes: [first, first] };
-  const part = crop(whole, w, box), k = scaleOf(box.w, box.h, h, 2880, most);
-  return { box, passes: [await pass(part, box.w, box.h, k, box), await pass(invert(part), box.w, box.h, k, box), first] };
+  return { box, passes: [...(await twice(box)), first] };
 }
 
+// Снимок дерева ждёт здесь, пока окно пришлёт список узлов: второй раз экран не снимаем.
+let held = null, drop = null;
+const keep = (frame) => { held = frame; clearTimeout(drop); if (frame) { drop = setTimeout(() => { held = null; }, KEEP); drop.unref?.(); } };
 async function handle(q) {
+  if (q.cmd === "tree") { const frame = held; keep(null); return frame ? { tree: readTree(frame, q.nodes, q.have, q.last) } : { error: "снимка дерева уже нет" }; }
   if (q.cmd === "has") return { has: !!engine(q.tag) };
   const from = Date.now(), frame = q.image ? { ...q.image, bgra: Buffer.from(q.image.bgra) } : shot(q.any);
   if (!frame) return { away: true };
   send({ id: q.id, taken: true, rect: frame.rect }); // снимок сделан: окно может что-то показать, в кадр это не попадёт
   const taken = Date.now() - from, r = await readImage(frame, q.tag);
+  keep(r.panel === "tree" ? frame : null);
   return { ...r, rect: frame.rect || { x: 0, y: 0, width: frame.w, height: frame.h }, ms: { taken, all: Date.now() - from } };
 }
 const port = process.parentPort;

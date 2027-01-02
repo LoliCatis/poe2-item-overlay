@@ -15,7 +15,7 @@ fs.mkdirSync(path.join(root, "Builds"));
 fs.copyFileSync(path.join(__dirname, "pob-sample.xml"), path.join(root, "Builds", "Sample.xml"));
 fs.writeFileSync(path.join(home, "profile.json"), JSON.stringify({ pobFile: path.join(root, "Builds", "Sample.xml") }));
 
-const keys = {}, ipc = {}, on = {}, sent = { result: [], character: [] }, asked = [], opened = [];
+const keys = {}, ipc = {}, on = {}, sent = { result: [], character: [], lens: [] }, asked = [], opened = [];
 const held = new Set(); // какие клавиши заняты прямо сейчас
 let clip = "", stamp = 1, title = "Path of Exile 2";
 class Window {
@@ -28,16 +28,18 @@ const engine = Object.assign(new EventEmitter(), {
   postMessage: (q) => { if (["variants", "tree"].includes(q.cmd)) setImmediate(() => reply(q, { error: "не в этом тесте" })); else asked.push(q); },
   kill() {},
 });
+// Чтение экрана: вместо Windows отвечает тест.
+const looks = [], eye = Object.assign(new EventEmitter(), { postMessage: (q) => looks.push(q), kill() {} });
 const display = { workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
 const electron = {
   app: { isPackaged: false, getPath: () => path.join(root, "none"), getVersion: () => "test", requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on() {}, quit() {} },
-  BrowserWindow: Window, utilityProcess: { fork: () => engine }, Menu: { buildFromTemplate: () => ({}) },
+  BrowserWindow: Window, utilityProcess: { fork: (file) => (/ocr-worker/.test(file) ? eye : engine) }, Menu: { buildFromTemplate: () => ({}) },
   Tray: class { setContextMenu() {} on() {} setToolTip() {} displayBalloon() {} },
   clipboard: { wrote: [], readText: async () => clip, writeText: (t) => { electron.clipboard.wrote.push(t); } }, globalShortcut: { register: (k, f) => { keys[k] = f; held.add(k); return true; }, unregister(k) { held.delete(k); }, unregisterAll() {} },
   shell: { openExternal: async (url) => { opened.push(url); } }, dialog: {}, ipcMain: { on: (name, f) => { on[name] = f; }, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
-  screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display, getDisplayMatching: () => display },
+  screen: { screenToDipRect: (_, r) => r, getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display, getDisplayMatching: () => display },
 };
-const win = { activeTitle: () => title, pressCopy: () => { stamp++; }, clipboardStamp: () => stamp, clipboardHasText: () => true };
+const win = { activeTitle: () => title, pressCopy: () => { stamp++; }, clipboardStamp: () => stamp, clipboardHasText: () => true, pressed: () => false };
 const load = Module._load, real = { platform: process.platform, engine: process.env.POB_ENGINE };
 // Программа хранит всё в папке над src: подменяем её временной, чтобы не трогать настоящую.
 const source = path.join(__dirname, "..", "src");
@@ -756,4 +758,36 @@ test("свои цели и сохранённые сборки пережива�
   assert.match(fs.readFileSync(path.join(home, "snaps.json"), "utf8"), /До лука/);
   ipc.snap({ remove: s.list[0].id });
   assert.equal(ipc.character().snaps.list.length, 0);
+});
+
+test("F3 на панелях игры обновляет персонажа без импорта, отмена возвращает файл", async () => {
+  for (const q of asked.splice(0)) reply(q, { error: "не в этом тесте" });
+  const tree = [[46990, 50459], [50459, 7], [7, 8], [8]].map(([id, ...links]) => ({ id, x: 0, y: 0, type: "Normal", any: id === 8 || undefined, links })), next = (cmd) => until(() => { for (const q of asked.splice(0)) { if (q.cmd === cmd) return q; reply(q, { error: "не в этом тесте" }); } return null; }), loaded = async (more = {}) => { const q = await next("load"); reply(q, { base, skill: "Bow Shot", skills: ["Bow Shot"], unknown: [], map: tree, gems: [{ name: "Voltaic Mark", own: q.gems["Voltaic Mark"] || 13, full: (q.gems["Voltaic Mark"] || 13) + 1 }], ...more }); await tick(); await tick(); return q; };
+  const rect = { x: 0, y: 0, width: 1920, height: 1080 }, view = () => ipc.character();
+  const at = (text, x, y) => text.split(" ").map((t, i, all) => ({ text: t, x: x + all.slice(0, i).join(" ").length * 9 + (i ? 9 : 0), y, w: t.length * 9, h: 14 }));
+  const look = async (...answers) => { looks.length = 0; const done = keys.F3(); for (const a of answers) { const q = await until(() => looks.shift()); if (q.cmd === "read") eye.emit("message", { id: q.id, taken: true, rect }); eye.emit("message", { id: q.id, ...a(q) }); } await done; };
+  // Расчёт ещё не знает дерева: просим заново, сменив этап туда и обратно.
+  fs.utimesSync(view().build.file, new Date(1e12), new Date(1e12)); ipc.save({ pobFile: view().build.file });
+  engine.emit("exit"); await tick();
+  const { stage } = view().profile; ipc.save({ stage: view().stages.find((x) => x.id !== stage).id }); reply(await next("start"), {}); await loaded(); ipc.save({ stage }); await loaded();
+  const was = view().build.level, words = (level) => [at(`Уровень ${level} Снайпер`, 78, 129), at("Сила", 413, 129), at("105", 541, 129), at("Ловкость", 413, 153), at("95", 541, 153), at("Интеллект", 413, 177), at("100", 541, 177), at("Огонь", 114, 480), at("75% (81%)", 226, 480)];
+  const hero = (level) => () => ({ panel: "hero", h: 1080, rect, passes: [words(level), words(level)] });
+  await look(hero(was - 1)); assert.equal(view().now.level, was, "персонаж ниже уровнем чужой");
+  await look(hero(was + 2));
+  assert.equal(view().now.level, was + 2); assert.equal(view().build.level, was); assert.equal(view().sync.check.game.fire, 81); assert.equal(view().sync.need, 2);
+  await look(() => ({ panel: "tree", rect }), (q) => { assert.equal(q.cmd, "tree"); assert.deepEqual(q.have, [46990, 50459]); return { tree: { added: [7, 8], removed: [46990], seen: 9 } }; });
+  const q = await loaded({ marked: [7, 8] });
+  assert.deepEqual([q.talents, q.gone], [[{ id: 7 }, { id: 8, pick: 2 }], [46990]]);
+  // Сила выше расчёта на 5, ловкость ниже на 5: на новом узле выбрана сила.
+  assert.deepEqual((await loaded({ marked: [7, 8] })).talents, [{ id: 7 }, { id: 8, pick: 1 }]);
+  assert.deepEqual(view().sync.edits.slice(0, 2).map((e) => [e.kind, e.name]), [["hero", `Уровень ${was + 2}`], ["tree", "Взято: 2 таланта, снято: 1 талант"]]);
+  const rows = [at("Умения", 300, 62), at("Вместимость камней поддержки", 200, 105), at("Выстрел из лука", 167, 350), at("Уровень: 16", 337, 352), at("Вольтова метка", 167, 200), at("Уровень: 16", 337, 202)], name = require("../src/data/gems.json")["Voltaic Mark"]; rows[4] = at(name, 167, 200);
+  await look(() => ({ panel: "skills", h: 1080, rect, passes: [rows, rows] }));
+  assert.deepEqual((await loaded()).gems, { "Voltaic Mark": 15 });
+  assert.ok(view().sync.edits.some((e) => e.kind === "gems" && /\+2$/.test(e.name)));
+  fs.utimesSync(view().build.file, new Date(1e12), new Date(1e12));
+  const disk = JSON.parse(fs.readFileSync(path.join(home, "sync.json"), "utf8")); assert.ok(Object.values(disk.of).some((r) => r.scan?.gems["Voltaic Mark"]?.level === 15));
+  for (const kind of ["hero", "tree", "gems"]) ipc.scanUndo(kind);
+  const back = await loaded(); assert.deepEqual([back.talents, back.gone, back.gems, view().now.level, view().sync.check], [[], [], {}, was, null]);
+  assert.ok(!view().sync.edits.some((e) => ["hero", "tree", "gems"].includes(e.kind)));
 });

@@ -5,16 +5,16 @@ const { priceList } = require("./lists");
 
 const SHOW = 8e3; // дольше держать нельзя: список прокрутят, и цена встанет у чужой строки
 const WAIT = 15e3, CALM = 1500, EDGE = 16, SIDE = 380, ESC = 0x1b, CLICK = 1;
-const NOTE = 8e3, WIDE = 620, HIGH = 130;
+const NOTE = 8e3, TREE = 40e3, LONG = 12e3, WIDE = 620, HIGH = 130;
 const SAY = {
-  reading: () => "Читаю список…",
+  reading: () => "Читаю экран…",
   away: () => "Окно игры было не активно. Нажми ещё раз",
   missing: () => "В Windows нет чтения русского текста. Как поставить, написано в настройках окна, раздел «Клавиши»",
   failed: ({ list }) => `Не смог прочитать экран. Нажми ${list} ещё раз`,
   dark: () => "Windows отдала чёрный снимок. Поставь в игре режим «Окно без рамки»",
   prices: () => "Цены ещё не загрузились. Нажми через минуту",
   off: () => "Цены из интернета выключены. Включить можно в меню значка у часов",
-  empty: ({ list, item }) => `Наград на экране нет. Открой список наград у Реликта в экспедиции и нажми ${list}. Для вещи нажми ${item}`,
+  empty: ({ list, item }) => `Наград на экране нет. Открой список наград у Реликта в экспедиции и нажми ${list}. Для вещи нажми ${item}. Персонаж обновится на панели героя, умений или на дереве талантов`,
 };
 
 // Окно занимает только место вокруг цен. f: сколько точек экрана в одной точке окна.
@@ -27,7 +27,8 @@ function layout(rows, rect, dip) {
 }
 
 // open: окно поверх игры, spawn: процесс чтения, toDip: точки экрана в точки окна, notice: строка у верхнего края игры.
-function createLens({ open, spawn, toDip, market, active, pressed, keys = () => ({ list: "F3", item: "F4" }), log = () => {}, tag = "ru-RU", show = SHOW, calm = CALM }) {
+// panel: что делать, если на экране не список, а панель персонажа. Ответ: { said, text, ...для журнала }.
+function createLens({ panel = null, open, spawn, toDip, market, active, pressed, keys = () => ({ list: "F3", item: "F4" }), log = () => {}, tag = "ru-RU", show = SHOW, calm = CALM }) {
   let worker = null, next = 0, busy = false, window = null, timer = null, shown = false, words = false, since = 0;
   const waiting = new Map();
   function stop(why) {
@@ -44,7 +45,7 @@ function createLens({ open, spawn, toDip, market, active, pressed, keys = () => 
     }
     const id = ++next;
     return new Promise((done) => {
-      const limit = setTimeout(() => stop("чтение экрана зависло"), WAIT);
+      const limit = setTimeout(() => stop("чтение экрана зависло"), q.cmd === "tree" ? TREE : WAIT);
       waiting.set(id, (m) => { if (m.taken) return q.taken?.(m.rect); clearTimeout(limit); waiting.delete(id); done(m); });
       const { taken, ...data } = q;
       worker.postMessage({ ...data, id });
@@ -92,21 +93,28 @@ function createLens({ open, spawn, toDip, market, active, pressed, keys = () => 
     const answer = async (id, more) => { log({ lens: { said: id, ...more, took: Date.now() - from } }); await early; await notice(SAY[id](keys()), rect); };
     try {
       if (shown) { hide(); await new Promise((r) => setTimeout(r, 80)); } // свои слова в снимок попасть не должны: ждём, пока Windows их уберёт
-      const no = money();
-      if (no) return await answer(no);
       const r = await ask({ cmd: "read", tag, taken: (at) => { rect = at || null; early = notice(SAY.reading(), rect, WAIT); } });
       rect = r.rect || rect;
       if (r.error) return await answer("failed", { error: r.error });
       if (r.missing) return await answer("missing", { tag: r.missing });
       if (r.away) return await answer("away");
       if (r.dark) return await answer("dark");
+      if (r.panel) {
+        if (!panel) return await answer("empty");
+        const { said, text, ...more } = await panel(r, async (data) => { await early; await notice("Смотрю, какие таланты взяты…", rect, TREE); return ask({ ...data, cmd: "tree" }); });
+        log({ lens: { said, panel: r.panel, ...more, ms: r.ms, took: Date.now() - from } });
+        await early;
+        return await notice(text, rect, LONG);
+      }
+      const no = money();
+      if (no) return await answer(no);
       const rows = priceList(r.passes, { priceOf: market.priceOf, rates: market.rates(), box: r.box }), count = (kind) => rows.filter((x) => x.kind === kind).length;
       const more = { lines: r.passes.map((p) => p.length), box: r.box, ms: r.ms };
       if (!rows.length) return await answer("empty", more);
       await early;
       await display(rows, r.rect);
       log({ lens: { said: "prices", priced: count("price"), unsure: count("unsure"), none: count("none"), rumours: count("rumour"), ...more, took: Date.now() - from } });
-    } catch (e) { log({ lens: { said: "сбой", error: String(e?.message || e) } }); hide(); }
+    } catch (e) { log({ lens: { said: "сбой", error: String(e?.message || e) } }); hide(); await notice(SAY.failed(keys()), rect).catch(() => {}); }
     finally { busy = false; }
   }
   return { press, hide, ask, display, picture: () => window.webContents.capturePage(), shown: () => shown, stop: () => { hide(); stop("окно закрыто"); } };

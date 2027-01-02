@@ -38,12 +38,12 @@ function alertsOf({ now, later = null, needs = {}, attrs = {}, stale = false, tr
   if (chaos != null && chaos < CHAOS) put("chaos", "warn", `Хаос всего ${Math.round(chaos)}%`, "", "pick");
   if (now.run != null && now.run < SLOW) put("run", "warn", `Скорость бега +${Math.round(now.run)}%`, "", "pick");
   // Дерево и камни берём из файла. Дорос после него, значит новых талантов расчёт не видит.
-  if (tree?.behind > 0) put("tree", "warn", `Дерево из файла на ${tree.file} уровне`, `Сейчас ${tree.level}. Талантов, которых расчёт не видит: до ${tree.behind}. Отметь их или импортируй персонажа заново`, "tree");
+  if (tree?.behind > 0) put("tree", "warn", `Дерево из файла на ${tree.file} уровне`, `Сейчас ${tree.level}. Талантов, которых расчёт не видит: до ${tree.behind}. Обнови с экрана игры: вкладка «Обновление»`, "sync");
   if (tree?.reset) put("reset", "warn", "Похоже, таланты сброшены", "В журнале игры есть сброс после сохранения файла. Если это твой персонаж, импортируй его заново", "sync");
   if (tree?.lost > 0) put("nodes", "bad", `Неизвестных талантов: ${tree.lost}`, "Path of Building не нашёл их в своём дереве и не посчитал", "sync");
   if (tree?.old) put("version", "warn", "Дерево от старой версии игры", "Обнови его в Path of Building", "sync");
   if (check) put("check", "warn", `Не отмечено наград: ${check}`, "", "rewards");
-  if (stale) put("stale", "warn", "Персонаж давно не обновлялся", "Импортируй его заново в Path of Building", "sync");
+  if (stale) put("stale", "warn", "Персонаж давно не обновлялся", "Обнови с экрана игры: вкладка «Обновление»", "sync");
   return out.sort((a, b) => (b.level === "bad") - (a.level === "bad"));
 }
 

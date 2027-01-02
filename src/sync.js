@@ -3,6 +3,7 @@
 // (gamelog.js) и то, что сказал игрок. Поэтому «в файле нет» и «не взято» здесь разные вещи.
 const ELEMENTS = ["fire", "cold", "lightning", "chaos"], STATS = ["level", "life", "mana", "spirit", "str", "dex", "int"];
 const NAMES = { level: "Уровень", life: "Здоровье", mana: "Мана", spirit: "Дух", str: "Сила", dex: "Ловкость", int: "Интеллект", fire: "Огонь", cold: "Холод", lightning: "Молния", chaos: "Хаос" };
+const fresh = require("./fresh");
 const SHEET = ["fire", "cold", "lightning", "chaos"]; // что просим сверить с окном персонажа
 const CAP = 75;
 const plain = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -63,7 +64,7 @@ function cleanRecord(raw, rewardIds) {
   for (const id of rewardIds) if (Number.isFinite(raw?.at?.[id])) at[id] = raw.at[id];
   for (const k of SHEET) if (Number.isFinite(raw?.check?.game?.[k])) game[k] = raw.check.game[k];
   return { now, was: now && snap(raw.was), at, no: rewardIds.filter((id) => Array.isArray(raw?.no) && raw.no.includes(id)),
-    check: Object.keys(game).length && Number.isFinite(raw.check.at) ? { at: raw.check.at, key: String(raw.check.key || ""), game } : null };
+    check: Object.keys(game).length && Number.isFinite(raw.check.at) ? { at: raw.check.at, key: String(raw.check.key || ""), game } : null, scan: fresh.clean(raw?.scan) };
 }
 // Что игрок ввёл из окна персонажа.
 function readGame(raw) {
@@ -71,4 +72,4 @@ function readGame(raw) {
   for (const k of SHEET) { const v = raw?.[k] === "" || raw?.[k] == null ? NaN : Number(raw[k]); if (Number.isFinite(v)) out[k] = Math.max(-200, Math.min(300, Math.round(v))); }
   return Object.keys(out).length ? out : null;
 }
-module.exports = { SHEET, snapshot, step, diff, compare, cleanRecord, readGame };
+module.exports = { NAMES, SHEET, snapshot, step, diff, compare, cleanRecord, readGame };

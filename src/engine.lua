@@ -403,6 +403,47 @@ local function giveTalents(list)
 	return given
 end
 
+-- Всё дерево: где какой узел и с чем соединён. По нему узнаём взятое на снимке экрана.
+local function treeMap()
+	local out = {}
+	for id, node in pairs(build.spec.nodes) do
+		if node.x and not node.ascendancyName and not node.isQuestReward and node.type ~= "Mastery" then
+			local n = { id = id, x = math.floor(node.x + 0.5), y = math.floor(node.y + 0.5), type = node.type, any = node.isAttribute and true or nil, links = {} }
+			for _, o in ipairs(node.linked) do if not o.ascendancyName then n.links[#n.links + 1] = o.id end end
+			out[#out + 1] = n
+		end
+	end
+	return out
+end
+-- Таланты, которых на снимке дерева больше нет: игрок их снял. Вместе с узлом уходит всё, что держалось только на нём.
+local function dropTalents(list)
+	for _, id in ipairs(list) do
+		local node = build.spec.nodes[id]
+		if node and node.alloc and not node.isQuestReward and not node.ascendancyName and node.type ~= "ClassStart" then build.spec:DeallocNode(node) end
+	end
+end
+-- Уровни камней умений из игры: файл их ещё не знает.
+local function ownGems(f)
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		if not group.source then
+			for _, gem in ipairs(group.gemList or {}) do
+				if gem.gemData and not (gem.gemData.grantedEffect and gem.gemData.grantedEffect.support) then f(gem, group) end
+			end
+		end
+	end
+end
+local function setGems(levels)
+	local touched = {}
+	ownGems(function(gem, group) if levels[gem.nameSpec] then gem.level = levels[gem.nameSpec] touched[group] = true end end)
+	for group in pairs(touched) do build.skillsTab:ProcessSocketGroup(group) end
+end
+-- Какой уровень показывает игра: камень вместе с прибавками от вещей и талантов.
+local function gemLevels()
+	local out = {}
+	ownGems(function(gem) if gem.displayEffect then out[#out + 1] = { name = gem.nameSpec, own = gem.level, full = gem.displayEffect.level } end end)
+	return out
+end
+
 -- Всё, что написано об умениях персонажа, его дереве и надетом. Чего здесь нет совсем, того у него нет.
 local function findAbsent()
 	local text = {}
@@ -513,8 +554,14 @@ function commands.load(q)
 	end
 	for _, name in ipairs({ "Weapon 1", "Weapon 2" }) do unknown[name] = unknown[spot(name)] end
 	kept, inserted = {}, {}
+	setGems(q.gems or {})
 	local given = giveRewards(q.rewards or {})
-	local marked = giveTalents(q.talents or {})
+	-- Сначала новые, потом снятые: при смене пути дальний конец ветки иначе остался бы без опоры и ушёл бы весь.
+	giveTalents(q.talents or {})
+	dropTalents(q.gone or {})
+	giveTalents(q.talents or {})
+	local marked = {}
+	for _, t in ipairs(q.talents or {}) do local node = build.spec.nodes[t.id] if node and node.alloc then marked[#marked + 1] = t.id end end
 	local boss = against("Pinnacle")
 	enemies = { usual = against("None"), boss = boss }
 	-- Метка без урона главной быть не может, даже если камней у неё столько же или больше.
@@ -538,7 +585,7 @@ function commands.load(q)
 	-- Скорость снарядов прибавляет урон только через колчан, поддержку или талант. Тогда она уже внутри него.
 	local mods = main and main.skillModList
 	if mods and (mods:Flag(main.skillCfg, "ProjectileSpeedAppliesToBowDamage") or mods:Flag(main.skillCfg, "ProjectileSpeedAppliesToProjectileDamage")) then now.FlightDamage = 1 end
-	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, marked = marked, absent = absent, plant = treeState(q.xml) }
+	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, marked = marked, absent = absent, plant = treeState(q.xml), gems = gemLevels(), map = q.map and treeMap() or nil }
 end
 -- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
 local REACH = 7

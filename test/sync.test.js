@@ -56,7 +56,7 @@ test("награда: отметка и отказ, в импорте втора
 });
 test("испорченный sync.json не роняет программу", () => {
   for (const raw of [null, 1, [], { now: 1, was: {}, at: 5, no: "x", check: [] }, { now: { time: 1, changed: 1, nodes: [], worn: [null] } }]) {
-    assert.deepEqual(cleanRecord(raw, [49308]), { now: null, was: null, at: {}, no: [], check: null });
+    assert.deepEqual(cleanRecord(raw, [49308]), { now: null, was: null, at: {}, no: [], check: null, scan: require("../src/fresh").clean(null) });
   }
   assert.equal(readGame({ fire: "", cold: null }), null);
   assert.deepEqual(readGame({ fire: "89", cold: "abc", chaos: -900 }), { fire: 89, chaos: -200 });
