@@ -16,6 +16,7 @@ fs.copyFileSync(path.join(__dirname, "pob-sample.xml"), path.join(root, "Builds"
 fs.writeFileSync(path.join(home, "profile.json"), JSON.stringify({ pobFile: path.join(root, "Builds", "Sample.xml") }));
 
 const keys = {}, ipc = {}, on = {}, sent = { result: [], character: [] }, asked = [], opened = [];
+const held = new Set(); // какие клавиши заняты прямо сейчас
 let clip = "", stamp = 1, title = "Path of Exile 2";
 class Window {
   constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)) }; }
@@ -32,7 +33,7 @@ const electron = {
   app: { isPackaged: false, getPath: () => path.join(root, "none"), getVersion: () => "test", requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on() {}, quit() {} },
   BrowserWindow: Window, utilityProcess: { fork: () => engine }, Menu: { buildFromTemplate: () => ({}) },
   Tray: class { setContextMenu() {} on() {} setToolTip() {} displayBalloon() {} },
-  clipboard: { readText: async () => clip }, globalShortcut: { register: (k, f) => { keys[k] = f; return true; }, unregister() {}, unregisterAll() {} },
+  clipboard: { readText: async () => clip }, globalShortcut: { register: (k, f) => { keys[k] = f; held.add(k); return true; }, unregister(k) { held.delete(k); }, unregisterAll() {} },
   shell: { openExternal: async (url) => { opened.push(url); } }, dialog: {}, ipcMain: { on: (name, f) => { on[name] = f; }, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
   screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display, getDisplayMatching: () => display },
 };
@@ -572,6 +573,9 @@ test("F4 на сайте торговли: читает скопированно
     // Ответ дополняется сам, пока движок считает, без новых чтений.
     await until(() => { const i = asked.findIndex((q) => q.cmd === "swap"); if (i >= 0) swap(asked.splice(i, 1)[0], 1300, 1000); return card().site?.best; });
     assert.match(card().site.best.name, /^Shop/); assert.equal(read, 2);
+    // Видео об игре в том же браузере: клавишу отдаём.
+    title = "Path of Exile 2 гайд - YouTube - Google Chrome";
+    await until(() => !held.has("F4"));
   } finally { title = "Path of Exile 2"; electron.clipboard.readText = reads; }
   const site = keys.F4;
   await until(() => keys.F4 !== site);

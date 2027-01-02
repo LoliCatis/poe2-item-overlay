@@ -254,6 +254,7 @@ function pageBest(c) {
   s.setAttribute("aria-live", "polite");
   return s;
 }
+const goodsList = (s) => el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", i.mine ? "уже есть у тебя" : `${i.ask ? asked(i.ask) : ""}${i.ask?.seller ? `, продавец ${i.ask.seller}` : ""}`), i.level ? el("small", "", `наденешь с ${i.level} уровня`) : "")); return el("li", "", null, b); }));
 // Несколько мест сразу: что купить вместе, чтобы хватило денег. Движок примеряет набор целиком, проценты не складываем.
 function buysPlate(c) {
   const r = c.buys;
@@ -263,9 +264,14 @@ function buysPlate(c) {
   if (r.error) return box(el("p", "", "Посчитать не вышло. Причина записана в log.txt рядом с программой."));
   if (r.waiting) return box(el("p", "", "Подбираю…"));
   if (!r.list.length) return box(el("p", "", "Ничего: твои вещи не хуже."));
+  if (r.set) {
+    const [s] = r.list, holes = s.lacks.map((x) => (x.need ? `${x.name} ${x.have} из ${x.need}%` : x.name));
+    return box(el("p", "sum", null, el("strong", "", `${sum(s.cost)} из ${sum(r.budget)}`), ` ${upper(say(s.e))}`), goodsList(s),
+      el("p", holes.length ? "warn" : "", holes.length ? `Ещё не хватает: ${holes.join(", ")}` : "Сопротивления и характеристики закрыты."));
+  }
   const deal = (s) => el("div", "block", null,
     el("h3", "", `${s.modes[0]}: ${sum(s.cost)} из ${sum(r.budget)}`), el("p", "sum", upper(say(s.e))),
-    el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", i.mine ? "уже есть у тебя" : `${i.ask ? asked(i.ask) : ""}${i.ask?.seller ? `, продавец ${i.ask.seller}` : ""}`))); return el("li", "", null, b); })),
+    goodsList(s),
     s.price?.length ? el("p", "price", `Чем платишь: ${s.price.join(", ")}`) : null,
     s.resists.length ? folded(`deal${s.modes[0]}`, "Сопротивления", el("p", "", `${s.resists.map((x) => `${DROPS[x.key]} ${Math.round(x.from)} → ${Math.round(x.to)}%`).join(", ")}.`)) : null);
   const [first, ...others] = r.list.slice(0, 3);

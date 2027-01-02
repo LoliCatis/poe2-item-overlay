@@ -172,7 +172,7 @@ function pageAnswer(r, exact) {
   if (!best) return said("Ничего не покупай", "trash", `Твоя лучше всех ${n} с этой страницы.`, rest);
   const late = best.tall ? `Наденешь с ${best.level} уровня.` : "", how = `На странице сайта найди ${best.ask?.seller ? "продавца" : "вещь"} через Ctrl+F и нажми Travel to Hideout.`;
   // Новый набор: судим по целям гайда, а цифры движка ещё со старыми вещами.
-  if (best.set != null) return { ...said(`Купи: ${best.name}`, "good", late), best, price: best.ask ? asked(best.ask) : "цены нет", gains: "Лучшая для нового набора", drops: [], seller: best.ask?.seller || "",
+  if (best.set != null) return { ...said(best.instead ? `Не спеши: ${best.name}` : `Купи: ${best.name}`, best.instead ? "mid" : "good", best.instead ? `На все деньги выгоднее: ${best.instead.join(", ")}.` : late), best, price: best.ask ? asked(best.ask) : "цены нет", gains: best.instead ? "Лучшая на этой странице" : "Лучшая для нового набора", drops: [], seller: best.ask?.seller || "",
     more: [`Сейчас, со старыми вещами: ${say(best.compare.exact)}.${dropsOf(best).length ? ` Потеряешь: ${dropsOf(best).join(", ")}.` : ""}`, `${placeName(best.slot, best.compare.place)}. Лучшая из ${n}.`, how, "Надень, наведи и нажми F5: следующий поиск учтёт её.", ...rest].filter(Boolean) };
   const { ask } = best, part = r.sure && best.advice.label !== "Надень", drops = dropsOf(best); // «с оговоркой»: лучше, но не даром
   return { ...said(`${!r.sure ? "Не спеши" : part ? "Можно купить" : "Купи"}: ${best.name}`, r.sure && !part ? "good" : "mid", late), best, price: ask ? asked(ask) : "цены нет", gains: upper(say(best.compare.exact)), drops, seller: ask?.seller || "",
