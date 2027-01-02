@@ -192,7 +192,7 @@ async function readImage({ w, h, bgra }, tag) {
   if (!box?.sure && sharp > quick) { first = await full(sharp); box = region(first, w, h); }
   if (!box) return { passes: [first, first] };
   const part = crop(whole, w, box), k = scaleOf(box.w, box.h, h, 2880, most);
-  return { box, passes: [await pass(part, box.w, box.h, k, box), await pass(invert(part), box.w, box.h, k, box)] };
+  return { box, passes: [await pass(part, box.w, box.h, k, box), await pass(invert(part), box.w, box.h, k, box), first] };
 }
 
 async function handle(q) {
