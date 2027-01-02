@@ -456,6 +456,23 @@ test("OVR-003: продал, увидел в игре снова, вернул �
     ipc.unwear(ipc.character().worn.find((w) => w.name === "Alpha").place);
   } finally { s.stop(); }
 });
+test("перековал надетое и нажал F5: прежний вид уходит из советов, отмена возвращает", async () => {
+  const s = serve(), forged = (life, cold, fire) => `${ring("Omega", life)}\n+${cold}% to Cold Resistance\n+${fire}% to Fire Resistance`;
+  try {
+    await press("F5", forged(50, 20, 10));
+    const place = ipc.character().worn.find((w) => w.name === "Omega").place, [first] = stored("Omega");
+    await press("F5", forged(80, 30, 25));
+    await until(() => stored("Omega").length === 2);
+    const now = Object.fromEntries(stored("Omega").map((x) => [x.id === first.id ? "old" : "new", x.have]));
+    assert.deepEqual(now, { old: "reforged", new: "yes" });
+    assert.deepEqual(ipc.character().worn.filter((w) => w.name === "Omega").map((w) => w.place), [place], "встала на то же место");
+    assert.ok(!ipc.character().seen.some((x) => x.id === first.id));
+    ipc.unwear(place);
+    assert.equal(stored("Omega").find((x) => x.id === first.id).have, "yes");
+    ipc.unwear(place);
+    for (const x of stored("Omega")) ipc.forget(x.id);
+  } finally { s.stop(); }
+});
 test("OVR-001: после продажи ни комплект, ни замены к рунам проданное не советуют, и ответ тот же, что с нуля", async () => {
   const s = serve();
   try {

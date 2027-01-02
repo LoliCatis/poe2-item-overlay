@@ -38,6 +38,8 @@ function again(a, b) {
   const x = own(a), y = own(b), both = [...x.keys()].filter((ref) => y.has(ref)), exact = both.filter((ref) => x.get(ref) === y.get(ref)).length;
   return both.length - exact <= 1 && exact >= 1 && exact >= Math.min(x.size, y.size) / 3;
 }
+// Похожа, но чисел разошлось больше, чем меняет одна сфера. На надетом месте это почти наверняка та же вещь после перековки.
+const reforged = (a, b) => alike(a, b) && !again(a, b);
 // Прежняя запись, которую новая, возможно, заменяет: { номер новой: номер прежней }.
 function twins(seen) {
   const out = {};
@@ -255,4 +257,4 @@ function rankFlasks(list, known, profile) {
 const unruned = kept((mods) => mods.filter((m) => !m.rune)), bare = (x) => ({ ...x, mods: unruned(x.mods) });
 const sameBody = (a, b) => a.slot === b.slot && (unruned(a.mods).length < a.mods.length || unruned(b.mods).length < b.mods.length) && sameItem(bare(a), bare(b));
 
-module.exports = { twins, merge, GO, LOSES, sameBody, remember, clean, rank };
+module.exports = { reforged, twins, merge, GO, LOSES, sameBody, remember, clean, rank };

@@ -727,6 +727,7 @@ function commands.runes(q)
 					local item = put[slotName] and put[slotName].item or build.itemsTab.items[slot.selItemId]
 					for _, had in ipairs(item and item.runes or {}) do if had == name then n = n + 1 end end
 				end
+				for _, had in ipairs(q.had or {}) do if had == name then n = n + 1 end end
 				if n > limit then bad = true end
 			end
 		end
