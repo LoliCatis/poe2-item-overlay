@@ -142,7 +142,7 @@ function wishPlate(c) {
   const row = (r, i) => {
     const b = button(null, () => { spotted = r.place; draw(last); }, "wishrow"), prop = r.prop && r.prop.toLowerCase() !== x.name.toLowerCase() && x.id === "mana" ? r.prop : null;
     b.setAttribute("aria-pressed", String(r.place === spotted));
-    b.append(icon(r.slot), el("span", "", null, el("b", "", `${i + 1}. ${placeName(r.slot, r.place)}`), el("span", "num", null, prop ? `${prop} ` : "", `${plain(r.now ?? 0, r.unit)} → `, el("b", "up", plain(r.can, r.unit))), el("small", r.loss ? "loss" : "", r.loss || "войдёт без потерь")));
+    b.append(icon(r.slot), el("span", "", null, el("b", "", `${i + 1}. ${placeName(r.slot, r.place)}`), el("span", "num", null, prop ? `${prop} ` : "", `${plain(r.now ?? 0, r.unit)} → `, el("b", "up", plain(r.can, r.unit))), el("small", r.loss && !r.strong ? "loss" : "", r.strong ? "твой сейчас сильнее" : r.loss || "войдёт без потерь")));
     return b;
   };
   const tiles = (list, from) => el("div", "wishrows", null, ...list.map((r, i) => row(r, i + from))), rest = x.rows.slice(4);

@@ -244,9 +244,10 @@ function judge(item, profile, worn = []) {
 
 // Сколько характеристик вещь требует и сколько даёт сама: надеть её надо раньше, чем она что-то даст.
 const asksOf = (item, sums = sumMods(item.mods)) => Object.entries(ATTRIBUTES).filter(([key]) => item.requires[key]).map(([key, refs]) => ({ key, need: item.requires[key], own: given(sums, refs) }));
+// Руна «Наследие Ливня перьев» ускоряет лук, но режет урон от атак. В строке урона на самой вещи игра этого не показывает.
 const bowDps = (item) => {
-  const p = item.props;
-  return item.slot === "bow" && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps) : 0;
+  const p = item.props, less = item.mods.filter((m) => m.ref === "#% more Attack Damage").reduce((n, m) => n * (1 + m.value / 100), 1);
+  return item.slot === "bow" && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps * less) : 0;
 };
 const signed = (n) => (Math.abs(n) < 0.05 ? "столько же" : `${n > 0 ? "+" : "−"}${show(Math.abs(n))} к надетой`);
 
@@ -265,4 +266,4 @@ function inspect(worn, profile) {
   }).sort((a, b) => (a.score ?? 101) - (b.score ?? 101));
 }
 
-module.exports = { asksOf, slotKey, judge, inspect, givesOf, sameItem, gradeStat, best, kept };
+module.exports = { asksOf, slotKey, bowDps, judge, inspect, givesOf, sameItem, gradeStat, best, kept };

@@ -104,3 +104,18 @@ test("броня против стихий: вещь придержи, даже 
   const two = worth(item(40, "+150 к максимуму здоровья"));
   assert.equal(two.level, "combo"); assert.match(two.why, /броня против стихий/);
 });
+test("белые кольца, амулеты и луки с открытым главным свойством это основа, а не мусор", () => {
+  const { parseItem } = require("../src/item"), { worth } = require("../src/value");
+  const white = (cls, base, lvl) => worth(parseItem(`Item Class: ${cls}\nRarity: Normal\n${base}\n--------\nItem Level: ${lvl}`)).level;
+  assert.deepEqual([74, 75, 82].map((l) => white("Rings", "Gold Ring", l)), ["low", "base", "base"]);
+  assert.deepEqual([74, 75, 82].map((l) => white("Amulets", "Gold Amulet", l)), ["low", "base", "base"]);
+  assert.deepEqual([80, 81, 82].map((l) => white("Bows", "Gemini Bow", l)), ["low", "base", "base"]);
+  assert.equal(white("Foci", "Twig Focus", 60), "low");
+  assert.equal(worth(parseItem("Item Class: Rings\nRarity: Normal\nGold Ring\n--------\nItem Level: 78")).why, "уровень предмета 78: на ней уже открыт лучший урон к атакам, такие берут под крафт");
+});
+test("лук с «Наследием Ливня перьев»: урон в секунду без завышения", () => {
+  const { parseItem } = require("../src/item"), { bowDps } = require("../src/judge"), { nowOf } = require("../src/wants");
+  const bow = (...m) => parseItem(["Item Class: Bows", "Rarity: Rare", "Test Song", "Gemini Bow", "--------", "Physical Damage: 100-200", "Attacks per Second: 2.00", "--------", "Item Level: 81", "--------", ...m, "--------", "100% increased Physical Damage"].join("\n"));
+  const rune = bow("50% increased Attack Speed (rune)", "20% less Attack Damage (rune)");
+  assert.equal(bowDps(rune), 240); assert.equal(nowOf(rune, "dps"), 240); assert.equal(bowDps(bow("10% increased Attack Speed (rune)")), 300);
+});

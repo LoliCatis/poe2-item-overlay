@@ -6,7 +6,7 @@
 const { gzipSync } = require("zlib");
 const TIERS = require("./data/tiers.json");
 const { stats: STATS } = require("./data/trade.json");
-const { slotKey } = require("./judge");
+const { slotKey, bowDps } = require("./judge");
 const { gain, resolve, leadRefs } = require("./aims");
 const { COMFORT } = require("./build");
 const { russian } = require("./item");
@@ -142,7 +142,7 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   // Уклонение самой вещи сайт считает целиком, вместе с процентами: так в поиск попадает чистое уклонение, а не броня с уклонением.
   const evade = pure ? Math.round((EVADE * level) * (how.evade || (locks.ev ? 1.15 : 0)) / 10) * 10 : 0;
   if (evade) { gear.ev = { min: evade }; asks.push({ ref: "ev", min: evade }); notes.push(`уклонение не меньше ${evade}`); }
-  const p = item.props || {}, dps = slot === "bow" && p.aps ? ((p.phys || 0) + (p.ele || 0)) * p.aps : 0;
+  const dps = slot === "bow" && item.props ? bowDps(item) : 0;
   if (dps && (how.dps || locks.dps)) { gear.dps = { min: Math.round(dps * (how.dps || 1)) }; asks.push({ ref: "dps", min: gear.dps.min }); notes.push(`урон в секунду не меньше ${gear.dps.min}`); }
   // Сумма по отдельным строкам лука об уроне говорит плохо: чистый физический лук набирает мало. Судит урон в секунду.
   const min = gear.dps ? Math.min(low, BOW_MIN) : low;

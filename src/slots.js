@@ -85,4 +85,4 @@ function bestOf(seen, place) {
   return here ? { id: here.id, name: here.name, have: here.have || "", e: here.compare.exact } : null;
 }
 
-module.exports = { PLACES, reachOf, colsOf, rankOf, slotsOf };
+module.exports = { PLACES, isStrong, reachOf, colsOf, rankOf, slotsOf };

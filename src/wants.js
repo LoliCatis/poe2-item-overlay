@@ -2,6 +2,7 @@
 // Что искать на каждое место: обязательное, желательное и чего не потерять, со столбцом «сейчас» и «ищем».
 // Обязательное это ровно те условия, которые поставит поиск (asks из trade.js), своих здесь не придумываем.
 const { has, found, ATTRS } = require("./trade");
+const { bowDps } = require("./judge");
 const { gain, leadRefs } = require("./aims");
 const { COMFORT } = require("./build");
 
@@ -23,7 +24,7 @@ function nowOf(item, ref, runes = false) {
   if (!item) return null;
   const p = item.props || {};
   if (ref === "ev") return p.evasion || 0;
-  if (ref === "dps") return p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps) : null;
+  if (ref === "dps") return p.aps ? bowDps(item) : null;
   if (ref === "charms") return has(item, "Has # Charm Slot") + has(item, "# Charm Slot");
   const both = ref === "#% increased Evasion Rating" ? has(item, "#% increased Armour and Evasion", runes) : 0; // на смешанной основе та же строка зовётся иначе
   return Math.round((has(item, ref, runes || ref === "# to Spirit") + both) * 10) / 10;

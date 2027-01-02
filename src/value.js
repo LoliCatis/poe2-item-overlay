@@ -24,6 +24,13 @@ const EVEN = 2.4, EVEN_OF = 3, WEAK = 0.3;
 const EARLY_FROM = 20, EARLY_TO = 64, EARLY_OF = 3;
 const ALL_RES = "#% to all Elemental Resistances", RES = /^#% to (Fire|Cold|Lightning) Resistance$/;
 const TOP_LEVEL = 82, TOP_CASTER = 81; // с этого уровня предмета доступны все ступени
+// Главное свойство места бывает открыто раньше: уровень умений на амулете и оружии, урон к атакам на кольце. С этого уровня белая основа уже годится под крафт.
+const MAIN = { ring: /^Adds # to # .* damage to Attacks$/i }, LEVEL_UP = /^# to Level of all .*Skills$/, JEWELRY = ["ring", "amulet", "belt"]; // у украшений уровень самой основы ни о чём не говорит
+function mainOf(table) {
+  const re = MAIN[table.slot] || (table.slot === "amulet" || WEAPON.includes(table.slot) || ["wand", "staff", "sceptre"].includes(table.slot) ? LEVEL_UP : null);
+  const at = re ? Object.entries(table.mods).filter(([ref]) => re.test(ref)).map(([, m]) => m.tiers.at(-1)[0]) : [];
+  return at.length ? { level: Math.max(...at), name: table.slot === "ring" ? "лучший урон к атакам" : "лучшая прибавка к уровню умений" } : null;
+}
 const CASTER = ["wand", "staff", "focus"], WEAPON = ["sword1", "sword2", "axe1", "axe2", "mace1", "mace2", "spear", "dagger", "claw", "quarterstaff", "flail", "bow", "crossbow", "talisman"];
 const HOLES = { body_armour: 2, bow: 2, crossbow: 2, sword2: 2, axe2: 2, mace2: 2, quarterstaff: 2, staff: 2, talisman: 2 }; // обычный предел гнёзд, у остальных 1
 
@@ -147,7 +154,10 @@ function worth(item) {
     const key = good.find((g) => g.rank <= 2 && seen.find((m) => m.ref === g.ref && wanted(m) >= 3));
     if (item.rarity === "magic" && key && open !== 0) return say("base", "сильное свойство и место под второе", ["VAL-B2"]);
     if (extra.length) return say("base", extra.join(", "), ["VAL-B3"]);
-    if (full && base.level >= DEMAND.topBase) return say("base", `хорошая основа с уровнем предмета ${lvl}, на ней можно получить лучшие ступени`, ["VAL-B1"]);
+    // Белую судим мягче: волшебную с чужими свойствами под крафт уже не возьмут.
+    const main = item.rarity === "normal" && mainOf(table), fine = base.level >= DEMAND.topBase || (item.rarity === "normal" && JEWELRY.includes(slot));
+    if (!full && main && lvl >= main.level && fine) return say("base", `уровень предмета ${lvl}: на ней уже открыт${/^лучшая/.test(main.name) ? "а" : ""} ${main.name}, такие берут под крафт`, ["VAL-B1"]);
+    if (full && fine) return say("base", `хорошая основа с уровнем предмета ${lvl}, на ней можно получить лучшие ступени`, ["VAL-B1"]);
   }
   // Свойство понято, но обычным путём на такой основе не выпадает: сущность, осквернение, кузница. Это бывает и мелочь, и редкость.
   if (strange.length) return say("check", item.unknown.length ? "одно из свойств мне незнакомо, по остальным судить рано" : "есть свойство, которого на такой основе обычно не бывает", [item.unknown.length ? "VAL-00" : "VAL-S1"]);
