@@ -316,6 +316,7 @@ test("F5 на вещи из импорта замечает новое гнез�
   fs.writeFileSync(file, fs.readFileSync(path.join(root, "Builds", "Sample.xml"), "utf8").replace("<Import ", '<Import lastCharacterHash="runes" ').replace("{rune}", ""));
   ipc.save({ pobFile: file });
   ipc.forget("all");
+  assert.match(fs.readFileSync(path.join(home, "log.txt"), "utf8"), /"removed":\d+,"why":"кнопка «Забыть»"/);
   const holes = () => { const x = ipc.character().runes.list.find((w) => w.place === "Body Armour"); return [x.empty, x.altered]; }, on = () => ipc.character().worn.find((w) => w.place === "Body Armour");
   const cold = () => JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8")).of["игрок:runes"]["Body Armour"].item.mods.filter((m) => m.ref === "#% to Cold Resistance").reduce((n, m) => n + m.value, 0);
   assert.deepEqual(holes(), [1, false]);

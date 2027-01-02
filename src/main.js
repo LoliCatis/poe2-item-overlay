@@ -199,8 +199,11 @@ function changeOwner(b) {
 }
 let seen = [], latest = null;
 seen = clean(readOwn(seenPath, Array.isArray));
-function setSeen(next) {
-  seen = next;
+let kept = seen; // что было при прошлой записи: по разнице видно, какие вещи ушли из истории
+function setSeen(next, why = "") {
+  const ids = new Set(next.map((s) => s.id)), gone = kept.filter((s) => !ids.has(s.id)), full = kept.filter((s) => s.have !== "shop").length >= stock.LIMIT;
+  if (gone.length) journal({ removed: gone.length, why: why || (gone.every((s) => s.have === "shop") ? "предел вещей с торговли" : full ? "предел истории" : "одна и та же вещь"), left: next.length, items: gone.slice(0, 20).map((s) => `${s.item.slot} ${s.id}`) });
+  kept = seen = next;
   try { write(seenPath, JSON.stringify(seen)); } catch (e) { console.error(e); }
   pushCharacter();
 }
@@ -1222,8 +1225,8 @@ ipcMain.handle("talent", (_, id, pick) => {
 ipcMain.handle("gems", () => exact.askGems());
 ipcMain.handle("unwear", (_, place) => unwear(place));
 // Игрок узнал в двух записях одну перекованную вещь.
-ipcMain.handle("mergeItems", (_, id, from) => { if (twins(seen)[id] === from) setSeen(merge(seen, id, from)); });
-ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? seen.filter(stock.owned) : seen.filter((s) => s.id !== id)));
+ipcMain.handle("mergeItems", (_, id, from) => { if (twins(seen)[id] === from) setSeen(merge(seen, id, from), "игрок объединил две записи"); });
+ipcMain.handle("forget", (_, id) => setSeen(id === "all" ? seen.filter(stock.owned) : seen.filter((s) => s.id !== id), id === "all" ? "кнопка «Забыть»" : "кнопка «Убрать»"));
 function setProfile(next) {
   profile = cleanProfile(next);
   const r = store();
