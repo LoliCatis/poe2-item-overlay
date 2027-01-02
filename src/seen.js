@@ -260,7 +260,9 @@ function rankFlasks(list, known, profile) {
 
 // Та же вещь, только руны в ней другие: игрок вставил их уже после отметки.
 const unruned = kept((mods) => mods.filter((m) => !m.rune)), bare = (x) => ({ ...x, mods: unruned(x.mods) });
-const sameBody = (a, b) => a.slot === b.slot && (unruned(a.mods).length < a.mods.length || unruned(b.mods).length < b.mods.length) && sameItem(bare(a), bare(b));
+// Уровень предмета и основу сверяем, если они известны у обеих: в файле Path of Building основа английская, а уровня может не быть.
+const RU = /[а-я]/i, sameBase = (a, b) => !a.base || !b.base || RU.test(a.base) !== RU.test(b.base) || a.base === b.base;
+const sameBody = (a, b) => a.slot === b.slot && level(a, b) && sameBase(a, b) && (unruned(a.mods).length < a.mods.length || unruned(b.mods).length < b.mods.length) && sameItem(bare(a), bare(b));
 
 // Точно та же вещь: редкая, имя, основа и уровень предмета те же, три свойства совпали до числа, а разошлось не больше одного.
 // Обе записи должны быть из игры: имя из файла английское, уровня предмета в нём может не быть.
