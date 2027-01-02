@@ -51,8 +51,6 @@ function wantsOf({ slot, item, r, search, aim = null, gear = null, guideFirst = 
   };
   const rows = (list) => list.map((x) => row(...x)).filter(Boolean);
   const must = rows((search?.asks || []).map((a) => [a.ref, a.min, a.ref in locks ? "pin" : a.ref === search.wish ? "wish" : a.ref === "dps" || a.ref === "ev" ? "calc" : gear ? "guide" : "worn"]));
-  // Закреплённое и «Хочу больше» просит игрок, но если это есть и в гайде, мерим долю гайда его числом.
-  for (const x of must) if (x.from === "pin" || x.from === "wish") x.guide = (gear?.[slot] || []).find(([ref]) => ref === x.id)?.[1] ?? null;
   const guide = (gear?.[slot] || []).map(([ref, v]) => [ref, v, "guide"]), best = (r?.made || []).map((m) => [m.ref, m.at, "calc"]);
   const lack = Object.entries(search?.lack || {}).filter(([, v]) => v > 0 && ["ring", "amulet", "belt"].includes(slot)).map(([a, v]) => [ATTRS[a], Math.ceil(v), "need"]).filter(([ref, v]) => r?.worth?.[ref] && found(item, ref, Math.min(v, 1)));
   const dry = seconds != null && seconds < TIGHT && ["ring", "amulet"].includes(slot) ? [[REGEN, 30, "need"]] : [];
@@ -71,9 +69,12 @@ function wantsOf({ slot, item, r, search, aim = null, gear = null, guideFirst = 
   }
   return { must, want, keep };
 }
-// Какую долю вещи гайда закрывает надетое: среднее по его свойствам, сверх цели не засчитываем. Лук гайд просит любой самый сильный, доли у него нет.
-function guideShare(slot, { must, want }) {
-  const rows = slot === "bow" ? [] : [...must, ...want].map((x) => ({ now: x.now, goal: x.from === "guide" ? x.goal : x.guide })).filter((x) => x.goal > 0);
-  return rows.length ? rows.reduce((n, x) => n + Math.max(0, Math.min(1, (x.now || 0) / x.goal)), 0) / rows.length : null;
+// Чего гайд хочет от этого места и сколько есть на надетом. Берём из самого гайда, а не из строк окна: булавка и «Хочу больше» строки переставляют, а вещь та же.
+// Лук гайд просит любой самый сильный, поэтому у него мерим урон в секунду, а не отдельные свойства.
+function guideRows(slot, item, { gear = {}, spirit = 0, charms = 0, dps = 0 }) {
+  const asks = slot === "bow" ? [["dps", dps]] : [...(gear[slot] || []), ...(slot === "amulet" ? [["# to Spirit", spirit]] : slot === "belt" ? [["charms", charms]] : [])];
+  return asks.filter(([, goal]) => goal > 0).map(([ref, goal]) => ({ id: ref, name: brief(ref), now: nowOf(item, ref) || 0, goal })).map((x) => ({ ...x, done: Math.max(0, Math.min(1, x.now / x.goal)) }));
 }
-module.exports = { nowOf, unitOf, guideShare, brief, wantsOf, locksOf, cleanLocks };
+// Какую долю вещи гайда закрывает надетое: среднее по его свойствам, сверх цели не засчитываем.
+const guideShare = (rows) => (rows.length ? rows.reduce((n, x) => n + x.done, 0) / rows.length : null);
+module.exports = { nowOf, unitOf, guideRows, guideShare, brief, wantsOf, locksOf, cleanLocks };

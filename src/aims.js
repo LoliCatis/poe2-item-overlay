@@ -97,12 +97,14 @@ const missing = (n) => ELEMENTS.reduce((sum, k) => sum + Math.max(0, (n.cap?.[k]
 const closed = (e) => (e.was && e.now ? missing(e.was) - missing(e.now) : 0);
 // Насколько дольше хватает маны. Бесконечный запас числом не назвать, поэтому дальше половины не меряем.
 const ENOUGH = 50;
-function manaGain({ was, now }) {
-  const a = was?.mana, b = now?.mana;
+function manaGain({ was, now }, boss = false) {
+  const own = (n) => (boss && n?.manaBoss) || n?.mana, a = own(was), b = own(now);
   if (!a || !b || (a.seconds == null && b.seconds == null)) return 0;
   return a.seconds == null ? -ENOUGH : b.seconds == null ? ENOUGH : Math.max(-ENOUGH, Math.min(ENOUGH, pct(b.seconds, a.seconds) ?? 0));
 }
 const more = (e, k) => pct(100 + (e.now?.[k] ?? NaN), 100 + (e.was?.[k] ?? NaN));
+// Цель смотрит больше на босса: тогда и ману считаем в бою с ним.
+const onBoss = (w) => (w?.boss || 0) > (w?.damage || 0);
 const AXIS = {
   rate: (e) => pct(e.now?.rate, e.was?.rate) ?? 0,
   crit: (e) => pct(e.now?.crit, e.was?.crit) ?? 0,
@@ -117,13 +119,13 @@ const AXIS = {
   run: (e) => e.run ?? more(e, "run") ?? (e.speed || 0),
   arrows: (e) => e.arrows ?? pct(e.now?.arrows, e.was?.arrows) ?? 0,
   loot: (e) => e.loot ?? more(e, "loot") ?? 0,
-  mana: (e) => e.manaGain ?? manaGain(e),
+  mana: (e, w) => (onBoss(w) ? e.manaBoss ?? manaGain(e, true) : e.manaGain ?? manaGain(e)),
 };
-const axes = (e) => Object.fromEntries(AXES.map(({ id }) => [id === "mana" ? "manaGain" : id, AXIS[id](e)]));
+const axes = (e) => ({ ...Object.fromEntries(AXES.map(({ id }) => [id === "mana" ? "manaGain" : id, AXIS[id](e)])), manaBoss: AXIS.mana(e, { boss: 1 }) });
 // Слагаемые пользы: урон одним числом, защита одним, остальное по отдельности. v это процент, w вес.
 function terms(e, aim) {
   const { w } = resolve(aim), side = (ids) => { const n = total(w, ids); return n > 0 ? { v: ids.reduce((s, k) => s + (w[k] ? w[k] * AXIS[k](e) : 0), 0) / n, w: n } : null; };
-  return [side(HIT), side(TOUGH), ...REST.filter((k) => w[k] > 0).map((k) => ({ v: AXIS[k](e), w: w[k] }))].filter(Boolean);
+  return [side(HIT), side(TOUGH), ...REST.filter((k) => w[k] > 0).map((k) => ({ v: AXIS[k](e, w), w: w[k] }))].filter(Boolean);
 }
 const gain = (e, aim = "even") => terms(e, aim).reduce((n, t) => n + t.v * t.w, 0);
 const isGlass = (aim) => resolve(aim).id === "glass" || total(resolve(aim).w, TOUGH) < 0.1;
@@ -135,4 +137,4 @@ const leadOf = (e, aim) => Object.entries(resolve(aim).lead || {}).reduce((n, [i
 const endured = (aim) => { const a = resolve(aim); return { ...a, w: { ...a.w, life: total(a.w, TOUGH), hits: 0, pool: 0, resist: 0 } }; };
 // По какому пути растить дерево: там направлений три.
 const wayOf = (aim) => { const { w } = resolve(aim), a = total(w, HIT), b = total(w, TOUGH); return a >= b * 1.5 ? "damage" : b >= a * 1.5 ? "life" : "even"; };
-module.exports = { AXES, AIMS, LEADS, fromMix, toMix, leadRefs, leadOf, landed, START, MOST, MOVES, of, resolve, migrate, cleanCustom, axes, terms, gain, hitsGain, isGlass, endured, wayOf };
+module.exports = { onBoss, AXES, AIMS, LEADS, fromMix, toMix, leadRefs, leadOf, landed, START, MOST, MOVES, of, resolve, migrate, cleanCustom, axes, terms, gain, hitsGain, isGlass, endured, wayOf };

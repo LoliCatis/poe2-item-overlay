@@ -106,15 +106,14 @@ function weighAll(e, focus) {
   return "trade";
 }
 // Мана при непрерывной стрельбе. Фляги и мана с убийств не считаются, время до нуля выходит с запасом.
-function mana(o) {
+function mana(o, net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) - o.ManaPerSecondCost) {
   if (!(o.ManaPerSecondCost > 0)) return null;
-  const net = (o.ManaRegenRecovery || 0) + (o.ManaLeechGainRate || 0) - o.ManaPerSecondCost;
   return { net: Math.round(net * 10) / 10, seconds: net < 0 ? Math.round((o.ManaUnreserved ?? o.Mana ?? 0) / -net) : null };
 }
 // Самый сильный удар каждого типа, который персонаж переживёт с полным здоровьем.
 const HITS = { physical: "Physical", fire: "Fire", cold: "Cold", lightning: "Lightning", chaos: "Chaos" };
 const hits = (o) => (o.PhysicalMaximumHitTaken > 0 ? Object.fromEntries(Object.entries(HITS).map(([k, n]) => [k, o[`${n}MaximumHitTaken`]])) : null);
-const numbers = (o) => ({ hits: hits(o), armour: o.Armour, evasion: o.Evasion, damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, full: { fire: o.FireResistTotal, cold: o.ColdResistTotal, lightning: o.LightningResistTotal }, cap: { fire: o.FireResistMax ?? 75, cold: o.ColdResistMax ?? 75, lightning: o.LightningResistMax ?? 75 }, spirit: o.Spirit, spiritFree: o.SpiritUnreserved, regen: o.ManaRegenRecovery, cost: o.ManaPerSecondCost, loot: o.EffectiveLootRarityMod == null ? null : Math.round((o.EffectiveLootRarityMod - 1) * 100), evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, pierce: o.PierceCount, chain: o.ChainMax, flying: o.FlightDamage > 0, flight: o.ProjectileSpeedMod == null ? null : Math.round((o.ProjectileSpeedMod - 1) * 100), crit: o.PreEffectiveCritChance, critMulti: o.CritMultiplier, accuracy: o.AccuracyHitChance, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), str: o.Str, dex: o.Dex, int: o.Int, fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+const numbers = (o) => ({ hits: hits(o), armour: o.Armour, evasion: o.Evasion, damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, full: { fire: o.FireResistTotal, cold: o.ColdResistTotal, lightning: o.LightningResistTotal }, cap: { fire: o.FireResistMax ?? 75, cold: o.ColdResistMax ?? 75, lightning: o.LightningResistMax ?? 75 }, spirit: o.Spirit, spiritFree: o.SpiritUnreserved, regen: o.ManaRegenRecovery, cost: o.ManaPerSecondCost, loot: o.EffectiveLootRarityMod == null ? null : Math.round((o.EffectiveLootRarityMod - 1) * 100), evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, pierce: o.PierceCount, chain: o.ChainMax, flying: o.FlightDamage > 0, flight: o.ProjectileSpeedMod == null ? null : Math.round((o.ProjectileSpeedMod - 1) * 100), crit: o.PreEffectiveCritChance, critMulti: o.CritMultiplier, accuracy: o.AccuracyHitChance, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), manaBoss: o.BossManaNet == null ? null : mana(o, o.BossManaNet), str: o.Str, dex: o.Dex, int: o.Int, fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
 // О чём предупредить даже на короткой карточке.
 function warnings(was, now) {
   const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);
@@ -168,7 +167,7 @@ const ids = new WeakMap();
 const idOf = (item) => { if (!ids.has(item)) ids.set(item, hash(JSON.stringify(item))); return ids.get(item); };
 const hash = (text) => createHash("sha1").update(text).digest("base64");
 // Версия самого движка: после обновления Path of Building прежним числам не верим.
-const SHAPE = 39; // состав чисел в ответе. Поменяли его, и сохранённые ответы прошлых версий уже не подходят
+const SHAPE = 40; // состав чисел в ответе. Поменяли его, и сохранённые ответы прошлых версий уже не подходят
 const engineMark = (root) => { for (const f of [path.join(root, "manifest.xml"), path.join(root, "..", "manifest.xml")]) try { return hash(fs.readFileSync(f)); } catch { /* в другом месте */ } return ""; };
 const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"].map((k) => Math.round((base[k] || 0) * 100) / 100).join();
 
@@ -260,7 +259,7 @@ function createExact({ spawn, log, changed, boss = () => false, first = () => ({
   // Руны и замены поверх них: генератор из runes.js просит наборы, одинаковые второй раз не считаем.
   const PART = 8, PART_FINAL = 3; // последний расчёт впятеро дольше, а F4 не должен ждать порцию
   // Штраф кампании урон по боссу не меняет, поэтому там он тот же.
-  const then = (o) => ({ ...o.later, HitDPS: o.later.CombinedDPS, BossDPS: o.BossDPS }), against = (o, b) => ({ ...swapped(o, b), ...(o.later && b.later ? { later: swapped(then(o), then(b)) } : {}) });
+  const then = (o) => ({ ...o.later, HitDPS: o.later.CombinedDPS, BossDPS: o.BossDPS, BossManaNet: o.BossManaNet }), against = (o, b) => ({ ...swapped(o, b), ...(o.later && b.later ? { later: swapped(then(o), then(b)) } : {}) });
   async function nextQuest(w) {
     const from = base, end = (value) => { quests = quests.filter((x) => x !== w); w.done(value); changed(w.item, true); };
     if (!w.ask) {

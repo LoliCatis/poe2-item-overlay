@@ -48,7 +48,7 @@ const { appraise, appraiseLoot } = require("./appraise");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const aims = require("./aims");
-const { wantsOf, guideShare, locksOf, cleanLocks } = require("./wants");
+const { wantsOf, guideRows, guideShare, brief, locksOf, cleanLocks } = require("./wants");
 const { viewsOf } = require("./views");
 const { WISHES, wishOf, seekOf } = require("./wish");
 const { slotsOf, colsOf, rankOf, reachOf, isStrong } = require("./slots");
@@ -677,6 +677,8 @@ const gearNow = () => { const s = guideSet(); return s && (refitSet() || aimNow(
 const locksAt = (place, item, worth) => locksOf(profile.locks[place], { slot: item?.slot, item, gear: gearNow(), worth });
 const wishFor = (r, p) => seekOf(profile.wish, { item: worn().find((w) => w.place === r.place), worth: r.worth, level: profile.upto || p.level, vest: !!refitSet() });
 const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { wish: wishFor(r, p), upto: profile.upto, full: refitGoals(p), now: p, focus: aimNow(), rule: aimNow().id === "guide" ? guideSet() : null, keep: profile.keep, locks: locksAt(r.place, worn().find((w) => w.place === r.place), r.worth), drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
+// Чего движок не мерит, а набору нужно, в поиске весит по нашей оценке. Так и говорим.
+const roughly = (refs) => { const names = [...new Set(refs.map(brief).filter(Boolean))]; return names.length ? [`по нашей оценке, а не по расчёту, в поиске весят: ${names.join(", ")}`] : []; };
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
   askMore();
@@ -694,9 +696,9 @@ function character() {
     // Новый набор: место тем важнее, чем меньше его целей закрывает надетое. Та же сумма, по которой ищет рынок.
     // По гайду проще и честнее: какую долю свойств его вещи уже даёт надетая.
     const req = wantsOf({ slot: r.slot, item: w, r, search: shop, aim: aimNow(), gear: gearNow(), guideFirst: aimNow().id === "guide", blind: aimNow().blind, locks: locksAt(r.place, w, r.worth), needs: p.needs, attrs: p, seconds });
-    const share = refitSet() && aimNow().id === "guide" ? guideShare(r.slot, req) : null;
-    const set = share != null ? { done: share, guide: true } : shop?.full ? { done: Math.max(0, Math.min(1, shop.worn / 100)) } : null;
-    return { ...more, set, score: share != null ? (1 - share) * 100 : set ? shop.parts.reduce((n, x) => n + x.v, 0) : more.gain, about: aboutFind(more), req, shop: shop && { must: shop.must, lends: shop.lends, full: shop.fresh } };
+    const rows = refitSet() && aimNow().id === "guide" ? guideRows(r.slot, w, refitSet()) : [], share = guideShare(rows);
+    const set = share != null ? { done: share, guide: true, rows } : shop?.full ? { done: Math.max(0, Math.min(1, shop.worn / 100)) } : null;
+    return { ...more, set, score: share != null ? (1 - share) * 100 : set ? shop.parts.reduce((n, x) => n + x.v, 0) : more.gain, about: [...aboutFind(more), ...(shop?.full || shop?.fresh ? roughly(shop.rough) : [])], req, shop: shop && { must: shop.must, lends: shop.lends, full: shop.fresh } };
   }).sort((a, b) => b.score - a.score);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: levelNow(), now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
