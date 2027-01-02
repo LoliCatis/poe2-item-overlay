@@ -289,4 +289,4 @@ function altered(old, now) {
   return list(old, false) !== list(now, false) ? "mods" : (!now.socketsUnread && old.sockets !== now.sockets) || props(old) !== props(now) ? "holes" : "";
 }
 
-module.exports = { copy, again, alike, surely, altered, reforged, twins, merge, GO, LOSES, sameBody, remember, clean, rank };
+module.exports = { blow, copy, again, alike, surely, altered, reforged, twins, merge, GO, LOSES, sameBody, remember, clean, rank };

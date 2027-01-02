@@ -109,3 +109,7 @@ test("предупреждаем об отставшем дереве и неи�
   assert.deepEqual(keys({ file: 66, level: 67, behind: 1, lost: 2, old: true }), ["nodes", "tree", "version"]);
   assert.deepEqual(keys({ file: 66, level: 66, behind: 0, lost: 0, old: false }), []);
 });
+test("шаг плана с живучестью в минус объясняет, что взамен крепче сильный удар", () => {
+  const h = (n) => ({ hits: { physical: n, fire: n } }), s = { kind: "wear", name: "A", old: "B", e: e(0, -4, h(100), h(111)) };
+  assert.deepEqual(nextOne({ full: { steps: [s] } }).why, ["Вместо «B»", "сильный удар +11%"]);
+});
