@@ -1117,7 +1117,7 @@ function draw(item) {
   if (!on && result.compare?.exact) askFit(item, place);
   // Надетая вещь с пустыми гнёздами: напоминаем, а что вставлять, считает вкладка «Руны».
   const holes = on && profile.runeSkip[on.place] !== on.name ? emptyIn(on) || 0 : 0;
-  const mount = holes ? mountFor(item, on.place) : null, hope = result.error || result.counting ? null : upgrade(item, result, place);
+  const mount = holes ? mountFor(item, on.place) : null, hope = result.error || result.counting ? null : upgrade(item, result, place, near);
   // Сферы и руны разные вещи: совет не тратить сферы не должен отговаривать от руны.
   const potential = hope && holes && hope.tone === "trash" ? { ...hope, why: `${hope.why}. Руны это не касается, её вставь` } : hope;
   const mine = seen.find((s) => s.item === item)?.have;
@@ -1158,18 +1158,25 @@ const wornCard = (on, item, rivals) => wornView(item, on.place, counted(judge(it
 // На что это место меняется в посчитанном комплекте.
 const inSet = (place, r = setsShown()) => r?.list?.filter((s) => !s.faint).flatMap((s) => s.items).find((i) => i.place === place)?.name;
 // Строка о том, стоит ли вкладываться. Точные числа приходят чуть позже и обновляют карточку.
-function upgrade(item, r, place) {
+// rows: остальные вещи на это же место. Может, готовая уже не хуже, чем эта после удачи.
+function readyMade(item, place, rows) {
+  if (!place) return [];
+  const rates = market.rates();
+  return rows.map((x) => ({ x, s: seen.find((s) => s.id === x.id) })).filter(({ x, s }) => s && !x.need && s.item !== item && !sameBody(s.item, item) && !reforged(s.item, item) && (stock.owned(s) || s.have === "shop"))
+    .map(({ x, s }) => ({ name: x.name, mine: stock.owned(s), cost: s.have === "shop" ? trade.inExalted(s.ask, rates, market.priceOf) : null, e: [x.compare, x.compare?.other].find((v) => v?.place === place)?.exact })).filter((x) => x.e);
+}
+function upgrade(item, r, place, rows = []) {
   const p = current(), o = options(item, p), sure = exact.get(item);
   const jewel = item.slot === "jewel";
   if ((jewel || (o && !o.stop)) && place && sure?.exact && (jewel || !sure.missed.length)) {
     const list = variants(item, o);
     if (list) exact.askUpgrade(item, place, list, jewel ? item.mods.length : 0, print(o));
   }
-  return potential(item, r, p, exact.upgrade(item, print(o)));
+  return potential(item, r, p, exact.upgrade(item, print(o)), readyMade(item, place, rows));
 }
 function upgradeFor(id) {
-  const s = seen.find((x) => x.id === id), r = s && rank(seen, current(), named(worn()), known(), exact.get).find((x) => x.id === id);
-  return r ? upgrade(s.item, r, r.compare?.place) : null;
+  const s = seen.find((x) => x.id === id), rows = s ? rank(seen, current(), named(worn()), known(), exact.get) : [], r = rows.find((x) => x.id === id);
+  return r ? upgrade(s.item, r, r.compare?.place, rows.filter((x) => x.slot === r.slot)) : null;
 }
 // Меняет вид уже показанной карточки. Игру и буфер не трогает.
 function toggleView() {
