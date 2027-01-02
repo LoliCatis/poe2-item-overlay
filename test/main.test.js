@@ -16,7 +16,7 @@ fs.copyFileSync(path.join(__dirname, "pob-sample.xml"), path.join(root, "Builds"
 fs.writeFileSync(path.join(home, "profile.json"), JSON.stringify({ pobFile: path.join(root, "Builds", "Sample.xml") }));
 
 const keys = {}, ipc = {}, on = {}, sent = { result: [], character: [] }, asked = [], opened = [];
-let clip = "", stamp = 1;
+let clip = "", stamp = 1, title = "Path of Exile 2";
 class Window {
   constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)) }; }
   setAlwaysOnTop() {} setIgnoreMouseEvents() {} loadFile() {} on() {} focus() {} hide() {} showInactive() {} setBounds() {} getBounds() { return { x: 480, y: 520, width: 440, height: 400 }; }
@@ -36,7 +36,7 @@ const electron = {
   shell: { openExternal: async (url) => { opened.push(url); } }, dialog: {}, ipcMain: { on: (name, f) => { on[name] = f; }, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
   screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display, getDisplayMatching: () => display },
 };
-const win = { activeTitle: () => "Path of Exile 2", pressCopy: () => { stamp++; }, clipboardStamp: () => stamp, clipboardHasText: () => true };
+const win = { activeTitle: () => title, pressCopy: () => { stamp++; }, clipboardStamp: () => stamp, clipboardHasText: () => true };
 const load = Module._load, real = { platform: process.platform, engine: process.env.POB_ENGINE };
 // Программа хранит всё в папке над src: подменяем её временной, чтобы не трогать настоящую.
 const source = path.join(__dirname, "..", "src");
@@ -531,7 +531,7 @@ test("вещь не для билда: вместо ошибки видно, ч�
 
 test("вещь с сайта торговли: читаем буфер один раз, в «есть у меня» она не попадает", async () => {
   clip = "просто текст";
-  assert.match((await ipc.shopItem()).error, /нет вещей/);
+  assert.match((await ipc.shopItem()).error, /Ctrl\+A/);
   clip = ring("From Site", 90);
   clip += "\n--------\nNote: ~price 5 exalted\n";
   const { ids: [id] } = await ipc.shopItem(), r = { id };
@@ -553,6 +553,28 @@ test("страница поиска целиком: сколько прочит�
   assert.equal(row("Site0"), undefined); assert.ok(row("Site62"));
   assert.equal(ipc.character().shop.find((x) => x.id === row("Site62").id).ask.seller, "seller62#1000");
   for (const id of r.ids) ipc.forget(id);
+});
+test("F4 на сайте торговли: читает скопированное один раз, сам ничего не нажимает, отвечает поверх браузера", async () => {
+  const before = stamp, reads = electron.clipboard.readText;
+  let read = 0;
+  electron.clipboard.readText = () => { read++; return reads(); };
+  title = "Trade - Path of Exile - Google Chrome";
+  try {
+    const game = keys.F4;
+    await until(() => keys.F4 !== game);
+    await press("F4", "просто текст");
+    assert.match(card().error, /Ctrl\+A/);
+    clip = `Showing 2 results\n${[1, 2].map((i) => `Shop${i}\nGold Ring\nRing\nItem Level: 60\n+${50 + i} to maximum Life\nSum: ${i}\n~b/o ${i} exalted\nseller${i}#1000 listed an hour ago\n`).join("")}`;
+    await keys.F4();
+    assert.equal(read, 2); assert.equal(stamp, before, "сами Ctrl+C не нажимаем");
+    assert.equal(card().site.all, 2);
+    // Ответ дополняется сам, пока движок считает, без новых чтений.
+    await until(() => { const i = asked.findIndex((q) => q.cmd === "swap"); if (i >= 0) swap(asked.splice(i, 1)[0], 1300, 1000); return card().site?.best; });
+    assert.match(card().site.best.name, /^Shop/); assert.equal(read, 2);
+  } finally { title = "Path of Exile 2"; electron.clipboard.readText = reads; }
+  const site = keys.F4;
+  await until(() => keys.F4 !== site);
+  for (const n of ["Shop1", "Shop2"]) ipc.forget(row(n).id);
 });
 test("поиск открываем, только когда польза свойств посчитана, и только на сайт торговли", async () => {
   assert.match((await ipc.shop("Ring 1")).error, /ещё не посчитана/);

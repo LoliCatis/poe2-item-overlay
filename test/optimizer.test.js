@@ -186,3 +186,22 @@ test("бюджет: набор не дороже предела и не хуже
     assert.equal(got.cost, cost(top));
   }
 });
+test("бюджет и по двенадцать похожих вещей на место: набор почти всегда тот же, что при полном переборе", () => {
+  let seed = 11, missed = 0;
+  const rnd = (a, b) => { seed = (seed * 48271) % 2147483647; return a + (seed % (b - a + 1)); }, places = ["ring", "belt", "boots"];
+  for (let round = 0; round < 6; round++) {
+    const list = places.flatMap((p) => Array.from({ length: 12 }, () => thing(p, { damage: rnd(-4, 6), life: rnd(-8, 9), cold: rnd(-15, 30), fire: rnd(-40, 25), lightning: rnd(-25, 25) })));
+    const costs = new Map(list.map((x) => [x.id, Math.round(Math.exp(rnd(0, 60) / 10))])), by = new Map(list.map((x) => [x.id, x])), low = (n) => Math.min(n.fire, n.cold, n.lightning);
+    const score = (items) => { const e = measure(items); return e.life <= -10 || e.damage <= -10 ? -99 : e.damage + e.life + (low(e.now) - 27) * 0.4 - 1.5 * items.length; }, cost = (items) => items.reduce((n, x) => n + costs.get(x.id), 0);
+    let sets = [[]];
+    for (const p of places) sets = sets.flatMap((s) => [s, ...list.filter((x) => x.slot === p).map((x) => [...s, x])]);
+    for (const budget of [20, 60, 200, 1000]) {
+      const top = Math.max(3, ...sets.filter((s) => s.length && cost(s) <= budget).map(score)), g = search(candidates(ranked(...list), [], costs).list.filter((x) => costs.get(x.id) <= budget), { budget });
+      let step = g.next();
+      while (!step.done) step = g.next(step.value.list.map((s) => measure(s.items.map((i) => by.get(i.id)))));
+      const got = best(step.value, "Баланс");
+      if (top - (got ? score(got.items.map((i) => by.get(i.id))) : 3) > 0.01) missed++;
+    }
+  }
+  assert.ok(missed <= 1, `хуже перебора: ${missed} из 24`);
+});

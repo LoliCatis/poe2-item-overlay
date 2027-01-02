@@ -1,7 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const FIELDS = { level: "Уровень", str: "Сила", dex: "Ловкость", int: "Интеллект", fire: "Огонь, %", cold: "Холод, %", lightning: "Молния, %", chaos: "Хаос, %" };
-const PLACES = { bow: "Лук", quiver: "Колчан", body_armour: "Нагрудник", helmet: "Шлем", gloves: "Перчатки", boots: "Сапоги", amulet: "Амулет", ring: "Кольцо", belt: "Пояс", jewel: "Самоцветы", life_flask: "Флакон жизни", mana_flask: "Флакон маны", charm: "Оберег" };
 // Ячейка -> [что лежит, место в файле PoB]
 const CELLS = {
   bow: ["bow"], helmet: ["helmet"], amulet: ["amulet"], quiver: ["quiver"],
@@ -23,7 +22,6 @@ for (const [id, name] of Object.entries(FIELDS)) {
   input.required = true;
   $("fields").append(el("label", "", name, input));
 }
-const say = (e) => [`урон ${percent(e.damage)}`, `живучесть ${percent(e.life)}`].join(", ");
 const when = (time) => new Date(time).toLocaleString("ru", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 function button(text, onClick, cls = "btn") {
   const b = el("button", cls, text);
@@ -34,7 +32,6 @@ function button(text, onClick, cls = "btn") {
 const wornIn = (c, cell) => c.worn.find((w) => w.slot === CELLS[cell][0] && (!CELLS[cell][1] || w.place === CELLS[cell][1]));
 const cellOf = (c, slot) => Object.keys(CELLS).find((k) => CELLS[k][0] === slot && wornIn(c, k)) || Object.keys(CELLS).find((k) => CELLS[k][0] === slot);
 const cellAt = (c, place) => Object.keys(CELLS).find((k) => wornIn(c, k)?.place === place);
-const placeName = (slot, place) => (slot === "ring" ? `Кольцо ${place === "Ring 2" ? "справа" : "слева"}` : PLACES[slot]);
 function go(to) { tab = to; $("state").textContent = ""; draw(last); scrollTo(0, 0); }
 // В слоте сразу открываем то, что стоит надеть, а если такого нет, надетое.
 function choose(cell, id) {
@@ -236,44 +233,19 @@ function shopBar(c) {
   money.value = c.profile.money;
   money.setAttribute("aria-label", "Валюта");
   money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
-  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Найти лучшую на странице", shopItem), el("p", "", "На сайте нажми Ctrl+A, Ctrl+C и вернись сюда."));
+  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Прочитать скопированное", shopItem), el("p", "", `На сайте нажми Ctrl+A, Ctrl+C и ${c.profile.hotkey}: скажу, что купить.`));
 }
 
 // Вещи с сайта рядом: сколько каждая даёт тебе и во что это обходится.
 let fresh = [], order = "gain";
 const TOP = 5; // дальше пятой вещи список читать незачем, остальное под складкой
-const MONEY_NAMES = { exalted: ["экзальт", "экзальта", "экзальтов"], divine: ["дивайн", "дивайна", "дивайнов"], chaos: ["сфера хаоса", "сферы хаоса", "сфер хаоса"] };
-const short = (n) => String(Math.round(n * (n < 10 ? 10 : 1)) / (n < 10 ? 10 : 1)).replace(".", ",");
-const asked = (a) => { const w = MONEY_NAMES[a.currency]; return !w ? `${short(a.amount)} ${a.currency}` : Number.isInteger(a.amount) ? MANY(a.amount, ...w) : `${short(a.amount)} ${w[1]}`; };
-// Что станет хуже: игрок должен увидеть это до покупки.
-const DROPS = { fire: "огонь", cold: "холод", lightning: "молния", chaos: "хаос" };
-function dropsOf(x) {
-  const { was, now } = x.compare.exact, out = [];
-  if (was?.fire == null || !now) return [...x.hidden];
-  for (const [k, n] of Object.entries(DROPS)) if (was[k] - now[k] >= 1) out.push(`${n} ${Math.round(was[k])} → ${Math.round(now[k])}%`);
-  for (const [k, n] of [["life", "здоровье"], ["pool", "мана"], ["spirit", "дух"]]) { const a = was[k], b = now[k]; if (Number.isFinite(a) && Number.isFinite(b) && a - b >= 1) out.push(`${n} ${Math.round(a)} → ${Math.round(b)}`); }
-  for (const v of x.compare.extra || []) if (v.drop > 0.5) out.push(`${v.name.toLowerCase()} ${short(v.from)} → ${short(v.to)}${v.unit || ""}`);
-  return [...out, ...x.hidden];
-}
-// Ответ на главный вопрос: какую вещь со страницы брать. Выбирает main.js (src/pick.js). Пока не посчитаны все, победителя не называем.
+// Ответ о последней странице. Слова те же, что на карточке поверх сайта (pageAnswer в src/ui.js).
 function pageBest(c) {
-  const r = c.pick, n = MANY(r.all, "вещи", "вещей", "вещей"), { best } = r;
-  const box = (title, tone, ...kids) => { const s = el("section", `plate winner ${tone}`, null, el("h2", "", title), ...kids); s.setAttribute("aria-live", "polite"); return s; };
-  if (!r.done && !r.waiting && !c.exact.on && !c.exact.busy) return box("Сравнить пока не могу", "unknown", el("p", "", "Нужен Path of Building рядом с программой и импортированный персонаж."));
-  if (r.waiting || (!r.done && r.fits && c.exact.busy)) return box("Примеряю вещи на тебя", "unknown", el("p", "", `Осталось ${r.waiting || r.fits} из ${r.all}.`));
-  const rest = [r.fits > r.done && `Не смог примерить: ${r.fits - r.done}.`, r.dear && `Дороже твоего предела: ${r.dear}.`, r.unpriced && `Без понятной цены: ${r.unpriced}.`].filter(Boolean).map((t) => el("p", "", t)), more = (...kids) => { const list = kids.flat().filter(Boolean); return list.length ? folded("best", "Подробности", el("div", "", null, ...list)) : null; };
-  if (!best && r.beyond) return box("Не покупай: лучшее не по бюджету", "mid", el("p", "", `${r.beyond.name}: ${r.beyond.cost == null ? "цена непонятна" : `около ${MANY(Math.round(r.beyond.cost), "экзальта", "экзальтов", "экзальтов")}`}. ${upper(say(r.beyond.compare.exact))}.`), more(rest));
-  if (!best) return box("Ничего не покупай", "trash", el("p", "", `Твоя лучше всех ${n} с этой страницы.`), more(rest));
-  const drops = dropsOf(best), { ask } = best, part = r.sure && best.advice.label !== "Надень"; // «с оговоркой»: лучше, но не даром
-  return box(r.sure ? `${part ? "Можно купить" : "Купи"}: ${best.name}` : `Не спеши: ${best.name}`, r.sure && !part ? "good" : "mid",
-    el("p", "sum", null, el("strong", "", ask ? asked(ask) : "цены нет"), ` ${upper(say(best.compare.exact))}`),
-    drops.length ? el("p", "warn", `Потеряешь: ${drops.join(", ")}`) : null,
-    ask?.seller ? el("p", "", `Продавец: ${ask.seller}`) : null,
-    more(!r.sure || part ? el("p", "", upper(best.advice.why.replace(/^урон [^а-я]+живучесть [^а-я]+но /i, ""))) : null,
-      el("p", "", `${placeName(best.slot, best.compare.place)} вместо «${best.compare.name || "пустого места"}». Лучшая из ${n}.`),
-      el("p", "", `На странице сайта найди ${ask?.seller ? "продавца" : "вещь"} через Ctrl+F и нажми Travel to Hideout.`), rest,
-      c.next.some((x) => x.kind === "runes") ? el("p", "", "Сначала вставь ", button("руны", () => go("runes"), "link"), ": с ними ответ может стать другим.") : null,
-      el("div", "buttons", null, button("Открыть вещь", () => open(best.slot, best.id)))));
+  const a = pageAnswer(c.pick, c.exact), { best } = a, s = el("section", `plate winner ${a.tone}`, null, el("h2", "", a.title), ...pageLines(a));
+  const runes = best && c.next.some((x) => x.kind === "runes") ? el("p", "", "Сначала вставь ", button("руны", () => go("runes"), "link"), ": с ними ответ может стать другим.") : null;
+  if (a.more.length || best) s.append(folded("best", "Подробности", el("div", "", null, ...a.more.map((t) => el("p", "", t)), runes, best ? el("div", "buttons", null, button("Открыть вещь", () => open(best.slot, best.id))) : null)));
+  s.setAttribute("aria-live", "polite");
+  return s;
 }
 // Несколько мест сразу: что купить вместе, чтобы хватило денег. Движок примеряет набор целиком, проценты не складываем.
 function buysPlate(c) {
@@ -282,7 +254,7 @@ function buysPlate(c) {
   const box = (...kids) => el("section", "plate buys", null, el("h2", "", "Что купить вместе"), ...kids), sum = (n) => `${short(n)} экз.`;
   if (c.exact.on) window.api.buys();
   if (r.error) return box(el("p", "", "Посчитать не вышло. Причина записана в log.txt рядом с программой."));
-  if (r.waiting) return box(el("p", "", "Подбираю, пара секунд…"));
+  if (r.waiting) return box(el("p", "", "Подбираю…"));
   if (!r.list.length) return box(el("p", "", "Ничего: твои вещи не хуже."));
   const deal = (s) => el("div", "block", null,
     el("h3", "", `${s.modes[0]}: ${sum(s.cost)} из ${sum(r.budget)}`), el("p", "sum", upper(say(s.e))),
@@ -408,7 +380,6 @@ function ticks(list, on, change) {
     return el("label", "check", null, box, k.name);
   });
 }
-const MANY = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? few : many}`;
 function drawSets(c) {
   const r = c.sets, had = document.activeElement?.dataset?.tick, list = (x) => x.toLowerCase();
   if (c.exact.on) window.api.sets();

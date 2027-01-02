@@ -367,7 +367,7 @@ function buysShown(p) {
   if (!c) return null;
   if (c.waiting) return { waiting: true };
   const r = c.list.length ? setsShown(c) : { list: [] };
-  return !r ? { waiting: true } : r.error ? { error: true } : { budget: c.budget, list: r.list.filter((s) => !s.faint).map((s) => ({ ...s, items: s.items.map((i) => { const own = seen.find((x) => x.id === i.id); return { ...i, ask: own?.ask || null, mine: !!own && stock.owned(own) }; }) })) };
+  return !r ? { waiting: true } : r.error ? { error: true } : { budget: c.budget, list: r.list.filter((s) => !s.faint && s.items.some((i) => seen.find((x) => x.id === i.id)?.have === "shop")).map((s) => ({ ...s, items: s.items.map((i) => { const own = seen.find((x) => x.id === i.id); return { ...i, ask: own?.ask || null, mine: !!own && stock.owned(own) }; }) })) };
 }
 // Комплект для других вещей или условий не показываем вовсе: в нём может быть уже проданное.
 function setsShown(c = choice()) {
@@ -624,6 +624,7 @@ const exact = createExact({
     showCharacter();
     // Карточка ещё на экране: дописываем в неё точные числа.
     // Надетой вещи важен ответ и по другим: среди них может найтись замена.
+    if (shownAt && last?.site) again?.();
     if (held) { if (!item || item === held.item) held.go(); } else if (shownAt && done && item && item === last?.source) draw(item); else if (shownAt && last?.source && (!item || item === last.source || ((last.mine || last.advice?.early) && item.slot === last.slot))) redraw();
   },
 });
@@ -844,6 +845,8 @@ const onKey = (use, key, loot) => async () => {
   } finally { busy = false; }
 };
 const gameActive = () => win.activeTitle() === GAME;
+// Вкладка официального сайта в любом браузере: её название стоит в заголовке окна.
+const siteActive = () => { const t = win.activeTitle(); return t !== GAME && /Path of Exile/i.test(t); };
 function saveText(name, text) {
   try { (name.endsWith(".json") ? write : fs.writeFileSync)(path.join(home, name), text); } catch (e) { console.error(e); }
 }
@@ -992,9 +995,14 @@ function wearItem(item) {
 function disarm() {
   armed.forEach((k) => globalShortcut.unregister(k));
   armed = [];
+  armedFor = "";
 }
-function arm() {
-  for (const [key, run] of [[profile.hotkey, onKey(judgeItem, profile.hotkey, hintLoot)], [profile.wearKey, onKey(wearItem, profile.wearKey, () => show({ error: `Это не надевают. Подсказку даст ${profile.hotkey}` }))], [profile.haveKey, onKey(haveItem, profile.haveKey, () => show({ error: `Отмечаю только вещи, которые надевают. Подсказку даст ${profile.hotkey}` }))], [profile.viewKey, toggleView]]) {
+let armedFor = "";
+// В игре работают все клавиши, на сайте торговли только клавиша оценки.
+function arm(where) {
+  if (armedFor !== where) disarm();
+  armedFor = where;
+  for (const [key, run] of where === "site" ? [[profile.hotkey, onSite]] : [[profile.hotkey, onKey(judgeItem, profile.hotkey, hintLoot)], [profile.wearKey, onKey(wearItem, profile.wearKey, () => show({ error: `Это не надевают. Подсказку даст ${profile.hotkey}` }))], [profile.haveKey, onKey(haveItem, profile.haveKey, () => show({ error: `Отмечаю только вещи, которые надевают. Подсказку даст ${profile.hotkey}` }))], [profile.viewKey, toggleView]]) {
     if (armed.includes(key) || failed.has(key)) continue;
     if (globalShortcut.register(key, run)) { armed.push(key); continue; }
     failed.add(key);
@@ -1003,9 +1011,11 @@ function arm() {
 }
 function watchGame() {
   const active = gameActive();
-  if (active) arm();
-  if (!active) { if (armed.length) disarm(); if (shownAt) hide(); }
-  if (shownAt) {
+  const where = active ? "game" : siteActive() ? "site" : "";
+  if (shownAt && armedFor !== where) hide();
+  if (where) arm(where); else if (armed.length) disarm();
+  // Ответ о странице держим: пока считаем и ещё десять секунд, чтобы успеть прочитать цену и продавца.
+  if (shownAt && !(last?.site && (answeredAt == null || Date.now() - answeredAt < 10e3))) {
     const p = screen.getCursorScreenPoint();
     if (Math.hypot(p.x - shownAt.x, p.y - shownAt.y) > 40) hide();
   }
@@ -1119,9 +1129,9 @@ function pagePick(p, on, rates) {
   const s = seen.find((x) => x.id === r.best.id), w = on.find((x) => x.place === r.best.compare.place), old = w && (seen.find((x) => sameItem(x.item, w))?.item || w);
   return { ...r, best: { ...r.best, ask: s.ask || null, hidden: hiddenLosses(old, s.item) } };
 }
-ipcMain.handle("shopItem", async () => {
+async function readShop() {
   const text = (await clipboard.readText()) || "", whole = text.slice(0, SHOP_TEXT), all = isPage(whole) ? pageItems(whole) : trade.itemsIn(whole).map((t) => ({ text: t, sum: null, seller: "" })), got = [], on = worn();
-  if (!all.length) return { error: "В буфере нет вещей с сайта. Открой страницу поиска в браузере, нажми Ctrl+A, потом Ctrl+C и вернись сюда" };
+  if (!all.length) return { error: "Сначала нажми на странице сайта Ctrl+A и Ctrl+C" };
   // Сумма на странице это та же польза, что в поиске: если взять можно не всё, берём лучшие.
   const list = [...all].sort((a, b) => (b.sum ?? -1) - (a.sum ?? -1)).slice(0, stock.SHOP);
   const sheet = Date.now();
@@ -1142,7 +1152,30 @@ ipcMain.handle("shopItem", async () => {
   setSeen(next);
   updateExact();
   return { ids: got, read: all.length, left: all.length - list.length, mine, skipped: list.length - got.length - mine };
-});
+}
+ipcMain.handle("shopItem", readShop);
+// F4 на странице сайта: ответ о скопированной странице прямо поверх браузера. Сами ничего не копируем и страницу не читаем, только буфер.
+async function onSite() {
+  if (busy || moving) return;
+  busy = true;
+  timing = slow = null;
+  lastSent = "";
+  try {
+    const r = await readShop();
+    again = null;
+    if (r.error) return show({ error: r.error });
+    siteCard();
+    pushCharacter();
+  } catch (e) { journal({ error: String(e.stack || e) }); show({ error: "Не смог прочитать эту страницу" }); }
+  finally { busy = false; }
+}
+let answeredAt = null, redoing = null;
+function siteCard(at) {
+  const site = pagePick(current(), named(worn()), market.rates()), { ready, busy: counting } = exact.state();
+  again = () => { redoing ||= setTimeout(() => { redoing = null; if (shownAt && last?.site) siteCard(shownAt); }, 200); };
+  answeredAt = site.waiting || (counting && !site.done) ? null : answeredAt && at ? answeredAt : Date.now();
+  show({ site, exact: { on: ready, busy: counting } }, at);
+}
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());
 ipcMain.handle("buys", () => askBuys());

@@ -6,6 +6,7 @@ const { contest, comfort, losses, holes, prices } = require("./advice");
 
 const PER_RULE = 2;   // сколько вещей на место берём по каждому признаку
 const BEAM = 4;       // сколько лучших комплектов развиваем за шаг
+const WIDE = { rule: 6, beam: 8 }; // с бюджетом похожих вещей много, и узкий отбор терял лучший набор в каждом четвёртом случае
 const MOST = 5;       // больше вещей за раз не меняем
 const BUDGET = 2500;  // предел проверок на один подбор
 const SWAP_COST = 1.5, LEAST = 3; // каждая замена должна окупаться, а весь комплект быть заметным
@@ -36,14 +37,14 @@ function candidates(ranked, pins = [], costs = null) {
   // Не хватает характеристик: решает движок, их может дать другая вещь. А уровень вещами не поднять.
   const all = ranked.filter((r) => r.slot !== "jewel" && !r.early && r.compare?.exact?.was?.fire != null && r.sure?.level !== "low")
     .flatMap((r) => [r.compare, r.compare.other].filter((v) => v?.exact && !pins.includes(v.place)).map((v) => ({ id: r.id, name: r.name, slot: r.slot, place: v.place, old: v.name, comfort: v.comfort || [], special: v.special || [], again: v.again || 0, owed: v.owed || [], sure: v.sure || r.sure, asks: r.asks || [], ...(costs ? { cost: costs.get(r.id) || 0 } : {}), e: unaided([r], v.exact), dear: losses(v, v.exact).some((n) => !["редкость находок", "бонус к уровню камней"].includes(n)) })));
-  const rules = [(e) => e.damage + e.life, (e) => e.damage, (e) => e.life, closed, (e) => lowest(e.now) - lowest(e.was)], out = [];
+  const most = costs ? WIDE.rule : PER_RULE, rules = [(e) => e.damage + e.life, (e) => e.damage, (e) => e.life, closed, (e) => lowest(e.now) - lowest(e.was)], out = [];
   const lacks = Object.keys(ATTRS).filter((k) => all.some((x) => x.e.broken.some((b) => b.endsWith(ATTRS[k]))));
   for (const place of new Set(all.map((x) => x.place))) {
     const here = all.filter((x) => x.place === place), chosen = new Set();
     const pick = (from, rule, n) => [...from].sort((a, b) => rule(b.e) - rule(a.e) || a.id - b.id).slice(0, n).forEach((x) => chosen.add(x));
     // Вещи с нехваткой идут отдельно, чтобы не занять место тех, что можно надеть сразу.
-    for (const rule of rules) { pick(here.filter((x) => !x.e.broken.length), rule, PER_RULE); pick(here.filter((x) => x.e.broken.length), rule, 1); }
-    if (costs) { const ready = here.filter((x) => !x.e.broken.length); for (const rule of rules.slice(0, 4)) ready.filter((x) => rule(x.e) > 0).sort((a, b) => rule(b.e) / Math.max(1, b.cost) - rule(a.e) / Math.max(1, a.cost) || a.id - b.id).slice(0, PER_RULE).forEach((x) => chosen.add(x)); }
+    for (const rule of rules) { pick(here.filter((x) => !x.e.broken.length), rule, most); pick(here.filter((x) => x.e.broken.length), rule, 1); }
+    if (costs) { const ready = here.filter((x) => !x.e.broken.length); for (const rule of rules.slice(0, 4)) ready.filter((x) => rule(x.e) > 0).sort((a, b) => rule(b.e) / Math.max(1, b.cost) - rule(a.e) / Math.max(1, a.cost) || a.id - b.id).slice(0, most).forEach((x) => chosen.add(x)); }
     for (const k of lacks) { const more = (e) => (e.now[k] || 0) - (e.was[k] || 0); pick(here.filter((x) => more(x.e) > 0 && !x.e.broken.length), more, 1); }
     out.push(...chosen);
   }
@@ -121,7 +122,7 @@ function* search(list, { keep = [], hold = [], risk = 10, budget = null } = {}) 
       }
       yield* count([...next.values()]);
       for (const key of next.keys()) if (!mine.has(key)) { const s = known.get(key), bad = breach(s.items, s.e, rules); mine.set(key, { ...s, bad, rate: rate(s) }); }
-      const by = (f) => [...mine.values()].sort((a, b) => f(b) - f(a) || a.key.localeCompare(b.key)).slice(0, BEAM), net = (s) => s.rate - s.bad;
+      const by = (f) => [...mine.values()].sort((a, b) => f(b) - f(a) || a.key.localeCompare(b.key)).slice(0, budget == null ? BEAM : WIDE.beam), net = (s) => s.rate - s.bad;
       // С бюджетом ведём и самые выгодные за свою цену, иначе первая же дорогая вещь закрыла бы путь к двум дешёвым.
       front = [...new Set([...by(net), ...(budget == null ? [] : by((s) => net(s) / Math.max(1, price(s.items))))])].filter((s) => !grown.has(s.key));
     }

@@ -153,3 +153,5 @@ kbd{font:600 16px/1 "Fira Sans",sans-serif;padding:5px 8px;border:1px solid var(
 .market ul{list-style:none;padding:0}
 .market li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:0 8px;align-items:start}
 .market li svg{width:16px;height:16px;margin-top:3px;color:var(--c)}
+/* Ответ о странице торговли поверх браузера */
+.site p{margin:0 0 6px}.site .sum strong{color:var(--gold);font-size:24px;margin-right:8px}.site .warn{color:#e8a05c}

@@ -129,6 +129,12 @@ function drawCard(card, r) {
   card.replaceChildren(layout);
   layout.append(a, b);
   if (r.moving) layout.before(el("div", "drag", "Тащи меня мышью, потом нажми «Готово» в окне"));
+  // Ответ поверх сайта торговли: одна вещь, цена, продавец.
+  if (r.site) {
+    const s = pageAnswer(r.site, r.exact);
+    a.append(verdictBox(s.best?.slot || "other", { label: s.title, tone: s.tone, why: "" }), el("div", "block site", null, ...pageLines(s)));
+    return;
+  }
   if (r.error) { a.append(el("div", "error", r.error), ...[marketBlock(r, false)].filter(Boolean)); return; }
   const full = !!r.full && !r.worn, c = !r.worn && !r.mine && r.compare;
   const add = (to, ...list) => to.append(...list.filter(Boolean));

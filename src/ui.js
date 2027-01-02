@@ -143,3 +143,35 @@ const BORROWED = "Важностей статов у этого гайда по�
 
 // Пора надевать: дальше игрок нажмёт F5.
 const puts = (r) => !!r.advice?.go;
+
+// --- Вещи с сайта торговли: общее для окна и карточки поверх сайта ---
+const PLACES = { bow: "Лук", quiver: "Колчан", body_armour: "Нагрудник", helmet: "Шлем", gloves: "Перчатки", boots: "Сапоги", amulet: "Амулет", ring: "Кольцо", belt: "Пояс", jewel: "Самоцветы", life_flask: "Флакон жизни", mana_flask: "Флакон маны", charm: "Оберег" };
+const say = (e) => [`урон ${percent(e.damage)}`, `живучесть ${percent(e.life)}`].join(", ");
+const placeName = (slot, place) => (slot === "ring" ? `Кольцо ${place === "Ring 2" ? "справа" : "слева"}` : PLACES[slot]);
+const MANY = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? few : many}`;
+const MONEY_NAMES = { exalted: ["экзальт", "экзальта", "экзальтов"], divine: ["дивайн", "дивайна", "дивайнов"], chaos: ["сфера хаоса", "сферы хаоса", "сфер хаоса"] };
+const short = (n) => String(Math.round(n * (n < 10 ? 10 : 1)) / (n < 10 ? 10 : 1)).replace(".", ",");
+const asked = (a) => { const w = MONEY_NAMES[a.currency]; return !w ? `${short(a.amount)} ${a.currency}` : Number.isInteger(a.amount) ? MANY(a.amount, ...w) : `${short(a.amount)} ${w[1]}`; };
+// Что станет хуже: игрок должен увидеть это до покупки.
+const DROPS = { fire: "огонь", cold: "холод", lightning: "молния", chaos: "хаос" };
+function dropsOf(x) {
+  const { was, now } = x.compare.exact, out = [];
+  if (was?.fire == null || !now) return [...x.hidden];
+  for (const [k, n] of Object.entries(DROPS)) if (was[k] - now[k] >= 1) out.push(`${n} ${Math.round(was[k])} → ${Math.round(now[k])}%`);
+  for (const [k, n] of [["life", "здоровье"], ["pool", "мана"], ["spirit", "дух"]]) { const a = was[k], b = now[k]; if (Number.isFinite(a) && Number.isFinite(b) && a - b >= 1) out.push(`${n} ${Math.round(a)} → ${Math.round(b)}`); }
+  for (const v of x.compare.extra || []) if (v.drop > 0.5) out.push(`${v.name.toLowerCase()} ${short(v.from)} → ${short(v.to)}${v.unit || ""}`);
+  return [...out, ...x.hidden];
+}
+// Какую вещь со страницы брать. Выбирает main.js (src/pick.js), здесь только слова. Пока не посчитаны все, победителя не называем.
+function pageAnswer(r, exact) {
+  const n = MANY(r.all, "вещи", "вещей", "вещей"), { best, beyond } = r, said = (title, tone, text = "", more = []) => ({ title, tone, text, more });
+  if (!r.done && !r.waiting && !exact.on && !exact.busy) return said("Сравнить пока не могу", "unknown", "Нужен Path of Building рядом с программой и импортированный персонаж.");
+  if (r.waiting || (!r.done && r.fits && exact.busy)) return { ...said("Примеряю вещи на тебя", "unknown", `Осталось ${r.waiting || r.fits} из ${r.all}.`), waiting: true };
+  const rest = [r.fits > r.done && `Не смог примерить: ${r.fits - r.done}.`, r.dear && `Дороже твоего предела: ${r.dear}.`, r.unpriced && `Без понятной цены: ${r.unpriced}.`].filter(Boolean);
+  if (!best && beyond) return said("Не покупай: лучшее не по бюджету", "mid", `${beyond.name}: ${beyond.cost == null ? "цена непонятна" : `около ${MANY(Math.round(beyond.cost), "экзальта", "экзальтов", "экзальтов")}`}. ${upper(say(beyond.compare.exact))}.`, rest);
+  if (!best) return said("Ничего не покупай", "trash", `Твоя лучше всех ${n} с этой страницы.`, rest);
+  const { ask } = best, part = r.sure && best.advice.label !== "Надень", drops = dropsOf(best); // «с оговоркой»: лучше, но не даром
+  return { ...said(`${!r.sure ? "Не спеши" : part ? "Можно купить" : "Купи"}: ${best.name}`, r.sure && !part ? "good" : "mid"), best, price: ask ? asked(ask) : "цены нет", gains: upper(say(best.compare.exact)), drops, seller: ask?.seller || "",
+    more: [(!r.sure || part) && upper(best.advice.why.replace(/^урон [^а-я]+живучесть [^а-я]+но /i, "")), `${placeName(best.slot, best.compare.place)} вместо «${best.compare.name || "пустого места"}». Лучшая из ${n}.`, `На странице сайта найди ${ask?.seller ? "продавца" : "вещь"} через Ctrl+F и нажми Travel to Hideout.`, ...rest].filter(Boolean) };
+}
+const pageLines = (a) => [a.text ? el("p", "", a.text) : null, a.best ? el("p", "sum", null, el("strong", "", a.price), ` ${a.gains}`) : null, a.drops?.length ? el("p", "warn", `Потеряешь: ${a.drops.join(", ")}`) : null, a.seller ? el("p", "", `Продавец: ${a.seller}`) : null].filter(Boolean);
