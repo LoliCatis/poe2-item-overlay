@@ -32,8 +32,9 @@ function nowOf(item, ref, runes = false) {
 function locksOf(ids = [], { slot, item, gear = null, worth = {} }) {
   return Object.fromEntries(ids.map((ref) => {
     if (SPECIAL.has(ref)) return [ref, 1];
-    const goal = gear?.[slot]?.find(([r]) => r === ref)?.[1] ?? 0, own = nowOf(item, ref) || 0;
-    return [ref, goal || own || worth[ref]?.at || 1];
+    const goal = gear?.[slot]?.find(([r]) => r === ref)?.[1] ?? 0, own = nowOf(item, ref) || 0, at = worth[ref]?.at || 0, tries = [goal, own, at].filter((v) => v > 0);
+    // Надетое складывает основу и свойство, и такого числа одним свойством не бывает. Тогда держим то, которое показано в «Ищем».
+    return [ref, tries.find((v) => item && found(item, ref, v)) ?? tries[0] ?? 1];
   }).filter(([ref, v]) => SPECIAL.has(ref) || (item && found(item, ref, v))));
 }
 const cleanLocks = (raw, places) => Object.fromEntries(Object.entries(raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}).filter(([p, l]) => places.includes(p) && Array.isArray(l)).map(([p, l]) => [p, [...new Set(l.filter((x) => typeof x === "string" && x.length <= 100 && brief(x)))].slice(0, LOCKS)]).filter(([, l]) => l.length));
