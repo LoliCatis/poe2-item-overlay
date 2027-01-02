@@ -50,6 +50,7 @@ const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json
 const aims = require("./aims");
 const { wantsOf, guideShare, locksOf, cleanLocks } = require("./wants");
 const { viewsOf } = require("./views");
+const { WISHES, wishOf, seekOf } = require("./wish");
 const { slotsOf, colsOf, rankOf, reachOf } = require("./slots");
 const { sheetOf, afterCampaign, alertsOf, nextOne } = require("./board");
 const { COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
@@ -674,7 +675,8 @@ const refitGoals = (p) => {
 };
 const gearNow = () => { const s = guideSet(); return s && (refitSet() || aimNow().id === "guide") ? s.gear : null; };
 const locksAt = (place, item, worth) => locksOf(profile.locks[place], { slot: item?.slot, item, gear: gearNow(), worth });
-const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { upto: profile.upto, full: refitGoals(p), now: p, focus: aimNow(), rule: aimNow().id === "guide" ? guideSet() : null, keep: profile.keep, locks: locksAt(r.place, worn().find((w) => w.place === r.place), r.worth), drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
+const wishFor = (r, p) => seekOf(profile.wish, { item: worn().find((w) => w.place === r.place), worth: r.worth, level: profile.upto || p.level, vest: !!refitSet() });
+const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { wish: wishFor(r, p), upto: profile.upto, full: refitGoals(p), now: p, focus: aimNow(), rule: aimNow().id === "guide" ? guideSet() : null, keep: profile.keep, locks: locksAt(r.place, worn().find((w) => w.place === r.place), r.worth), drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
   askMore();
@@ -718,9 +720,11 @@ function character() {
   out.farmer = guided() && !profile.manual ? { on: profile.goal === "farmer" || profile.target === "farmer", ...farmer.missing({ level: p.level, now: p, plan: sum ? { now: { ...sum.now.full, chaos: sum.now.chaos }, worn: planned, charms: sum.now.charms ?? null } : null, drop: later(), worn: on, skills: build.skills, free: numbers?.spiritFree ?? null, charms: numbers?.charms ?? null, gem }) } : null;
   const aim = aimNow(), names = (ids) => COMFORT.filter((c) => ids.includes(c.id) && !(c.id === "flight" && numbers?.flying)).map((c) => c.name.toLowerCase());
   out.aims = aims.AIMS.map((a) => ({ id: a.id, name: a.name, about: a.about, ready: a.id !== "guide" || !!guideSet(), blind: names(a.blind) }));
-  out.axes = aims.AXES.map((a) => ({ ...a, max: 100 }));
+  out.axes = aims.AXES.map((a) => ({ ...a, inside: !!a.inside || (a.id === "flight" && !!numbers?.flying), max: 100 })); // inside: уже внутри урона
   out.mixes = { list: profile.mixes, at: profile.mixId, most: mixes.LIMIT, empty: mixes.empty(profile.mixes.find((m) => m.id === profile.mixId).w) };
   out.snaps = snapsShown(on, numbers);
+  out.wishes = WISHES.map(({ id, name }) => ({ id, name }));
+  out.wish = exact.room() ? wishOf(profile.wish, { level: profile.upto || p.level, now: numbers, vest: !!refitSet(), list: room.map((r) => ({ place: r.place, slot: r.slot, item: on.find((w) => w.place === r.place), worth: r.worth, goal: asked[r.place]?.worth, must: r.req.must.filter((x) => x.goal > 0).map((x) => [x.id, x.goal]) })) }) : null;
   out.cols = colsOf(aim, !!refitSet(), room, numbers);
   const ranked = rankOf(refitSet()?.title || "", aim), reach = aim.blind.length ? reachOf(numbers) : "";
   out.rank = { ...ranked, text: [ranked.text, reach].filter(Boolean).join(". "), busy: exact.roomBusy() }; // сменили цель: пока busy, примеры ещё под прежнюю

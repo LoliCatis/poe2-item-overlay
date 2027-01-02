@@ -2,7 +2,7 @@
 // Что искать на каждое место: обязательное, желательное и чего не потерять, со столбцом «сейчас» и «ищем».
 // Обязательное это ровно те условия, которые поставит поиск (asks из trade.js), своих здесь не придумываем.
 const { has, found, ATTRS } = require("./trade");
-const { gain } = require("./aims");
+const { gain, leadRefs } = require("./aims");
 const { COMFORT } = require("./build");
 
 // Свойство одним-двумя словами.
@@ -49,11 +49,13 @@ function wantsOf({ slot, item, r, search, aim = null, gear = null, guideFirst = 
     return { id: ref, name: brief(ref), now, goal: g, unit: unitOf(ref), ok: now != null && (g == null ? now > 0 : now >= g), pinned: ref in locks, lock: SPECIAL.has(ref) || (!!item && found(item, ref, g ?? now ?? 1)), from, gives: givesOf(r?.worth?.[ref], aim) };
   };
   const rows = (list) => list.map((x) => row(...x)).filter(Boolean);
-  const must = rows((search?.asks || []).map((a) => [a.ref, a.min, a.ref in locks ? "pin" : a.ref === "dps" || a.ref === "ev" ? "calc" : gear ? "guide" : "worn"]));
+  const must = rows((search?.asks || []).map((a) => [a.ref, a.min, a.ref in locks ? "pin" : a.ref === search.wish ? "wish" : a.ref === "dps" || a.ref === "ev" ? "calc" : gear ? "guide" : "worn"]));
+  // Закреплённое и «Хочу больше» просит игрок, но если это есть и в гайде, мерим долю гайда его числом.
+  for (const x of must) if (x.from === "pin" || x.from === "wish") x.guide = (gear?.[slot] || []).find(([ref]) => ref === x.id)?.[1] ?? null;
   const guide = (gear?.[slot] || []).map(([ref, v]) => [ref, v, "guide"]), best = (r?.made || []).map((m) => [m.ref, m.at, "calc"]);
   const lack = Object.entries(search?.lack || {}).filter(([, v]) => v > 0 && ["ring", "amulet", "belt"].includes(slot)).map(([a, v]) => [ATTRS[a], Math.ceil(v), "need"]).filter(([ref, v]) => r?.worth?.[ref] && found(item, ref, Math.min(v, 1)));
   const dry = seconds != null && seconds < TIGHT && ["ring", "amulet"].includes(slot) ? [[REGEN, 30, "need"]] : [];
-  const wish = COMFORT.filter((c) => blind.includes(c.id)).flatMap((c) => c.refs).filter((ref) => item && found(item, ref, 1)).map((ref) => [ref, guide.find((g) => g[0] === ref)?.[1] ?? null, "aim"]);
+  const wish = [...(aim ? leadRefs(aim) : []), ...COMFORT.filter((c) => blind.includes(c.id)).flatMap((c) => c.refs)].filter((ref) => item && found(item, ref, 1)).map((ref) => [ref, guide.find((g) => g[0] === ref)?.[1] ?? null, "aim"]);
   const want = rows(guideFirst ? [...guide, ...lack, ...dry, ...best] : [...best, ...wish, ...lack, ...dry, ...guide]).slice(0, MOST + (gear ? 1 : 0));
   // Что уйдёт вместе с надетым и чего не видно в уроне и живучести. Уже названное выше не повторяем.
   const shown = new Set([...must, ...want].map((x) => x.id)), keep = [];
@@ -70,7 +72,7 @@ function wantsOf({ slot, item, r, search, aim = null, gear = null, guideFirst = 
 }
 // Какую долю вещи гайда закрывает надетое: среднее по его свойствам, сверх цели не засчитываем. Лук гайд просит любой самый сильный, доли у него нет.
 function guideShare(slot, { must, want }) {
-  const rows = slot === "bow" ? [] : [...must, ...want].filter((x) => x.from === "guide" && x.goal > 0);
+  const rows = slot === "bow" ? [] : [...must, ...want].map((x) => ({ now: x.now, goal: x.from === "guide" ? x.goal : x.guide })).filter((x) => x.goal > 0);
   return rows.length ? rows.reduce((n, x) => n + Math.max(0, Math.min(1, (x.now || 0) / x.goal)), 0) / rows.length : null;
 }
 module.exports = { nowOf, unitOf, guideShare, brief, wantsOf, locksOf, cleanLocks };

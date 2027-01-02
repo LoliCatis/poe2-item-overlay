@@ -57,7 +57,7 @@ function drawHome(c) {
 }
 
 // --- Подбор ---
-let spotted = null;
+let spotted = null, wished = null;
 const LEVELS = { high: "высокая", mid: "средняя", low: "низкая", trade: "спорно" };
 // Пример слабее надетого не значит, что на рынке нет лучше: минусами не пугаем, но искать предлагаем.
 const isDone = (s) => !!s.strong;
@@ -97,7 +97,7 @@ function pickRows(c, s) {
   const group = (title, rows, kind) => (rows.length ? [[title, kind], ...pickTable(c, s, rows)] : []);
   const table = (...rows) => el("table", "req", null, ...rows.map((r, i) => { if (!Array.isArray(r)) return r; const h = el("th", "", r[0]); h.colSpan = 2; return el("tr", `cap ${r[1]}`, null, h, el("td", "", i ? "" : "Сейчас"), el("td", "", i ? "" : target), el("td")); }));
   if (!goals.length && !keep.length) return [];
-  return [bar, now === "ideal" ? el("p", "note", "Это расчёт, а не товар: есть ли такая на рынке, не знаем.") : null, table(...group(c.goalNow ? `Обязательно, ${c.goalNow.name}` : "Обязательно", must, "must"), ...group("Не потерять", keep, "keep"), ...group("Желательно", want.slice(0, shown), "want")),
+  return [bar, now === "ideal" ? el("p", "note", "Это расчёт, а не товар: есть ли такая на рынке, не знаем.") : null, table(...group(c.goalNow && !c.wish ? `Обязательно, ${c.goalNow.name}` : "Обязательно", must, "must"), ...group("Не потерять", keep, "keep"), ...group("Желательно", want.slice(0, shown), "want")),
     want.length > shown ? more(`Ещё желательные: ${want.length - shown}`, table(...pickTable(c, s, want.slice(shown)))) : null].filter(Boolean);
 }
 // Из чего сложилось число в столбце и какие цели набора уже закрыты.
@@ -139,9 +139,14 @@ function mixPlate(c) {
 function wishPlate(c) {
   const x = c.wish;
   if (!x) return null;
-  const row = (r, i) => { const b = button(null, () => { spotted = r.place; draw(last); }, "wishrow"); b.setAttribute("aria-pressed", String(r.place === spotted)); b.append(el("span", "n", i + 1), icon(r.slot), el("span", "", null, el("b", "", placeName(r.slot, r.place)), r.prop && r.prop.toLowerCase() !== x.name.toLowerCase() ? el("small", "", r.prop) : null), el("span", "num", null, `${plain(r.now ?? 0, r.unit)} → `, el("b", "up", plain(r.can, r.unit))), el("small", r.loss ? "loss" : "", r.loss || "ничего не теряешь")); return b; };
-  const top = x.rows.slice(0, 4), rest = x.rows.slice(4);
-  return el("section", "plate wishes", null, el("h2", "", `${upper(x.name)}: где выгоднее взять`), x.rows.length ? el("div", "", null, ...top.map(row)) : null, rest.length ? more(`Ещё места: ${rest.length}`, ...rest.map((r, i) => row(r, i + 4))) : null, x.note ? el("p", "blind", x.note) : x.rows.length ? null : el("p", "", "На вещах это не взять."));
+  const row = (r, i) => {
+    const b = button(null, () => { spotted = r.place; draw(last); }, "wishrow"), prop = r.prop && r.prop.toLowerCase() !== x.name.toLowerCase() && x.id === "mana" ? r.prop : null;
+    b.setAttribute("aria-pressed", String(r.place === spotted));
+    b.append(icon(r.slot), el("span", "", null, el("b", "", `${i + 1}. ${placeName(r.slot, r.place)}`), el("span", "num", null, prop ? `${prop} ` : "", `${plain(r.now ?? 0, r.unit)} → `, el("b", "up", plain(r.can, r.unit))), el("small", r.loss ? "loss" : "", r.loss || "войдёт без потерь")));
+    return b;
+  };
+  const tiles = (list, from) => el("div", "wishrows", null, ...list.map((r, i) => row(r, i + from))), rest = x.rows.slice(4);
+  return el("section", "plate wishes", null, el("h2", "", `${upper(x.name)}: где взять`), x.rows.length ? tiles(x.rows.slice(0, 4), 0) : null, rest.length ? folded("wishmore", `Ещё места: ${rest.length}`, tiles(rest, 4)) : null, x.note ? el("p", "blind", `${x.note}.`) : x.rows.length ? null : el("p", "", "На вещах это не взять."));
 }
 // Цели: первые восемь на виду, «Стеклянная пушка» рядом со своей. Свои веса видны, только когда выбрано «Свой».
 function aimBar(c) {
@@ -180,6 +185,8 @@ function drawCompare(c) {
 const BASIC = [{ id: "damage", name: "Урон" }, { id: "life", name: "Живучесть" }];
 const cellOfSlot = (s, id) => s.cells ? s.cells[id] : s.gain?.[id] == null ? null : { text: bonus(s.gain[id]), tone: tone(s.gain[id]) };
 function drawPick(c) {
+  // Выбрал новое «Хочу больше»: сразу открываем лучшее для него место.
+  if ((c.wish?.id || "") !== wished && (c.wish?.rows.length || !c.wish)) { if (wished !== null && c.wish) spotted = c.wish.rows[0].place; wished = c.wish?.id || ""; }
   const list = c.slots, at = list.find((s) => s.place === spotted) || list[0], cols = (c.cols?.length ? c.cols : BASIC).slice(0, 4), levels = list.some((s) => s.level);
   const row = (s) => {
     const b = button(null, () => { spotted = s.place; draw(last); }, "place"), done = isDone(s), names = upper(s.seek.join(", "));
