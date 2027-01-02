@@ -129,8 +129,10 @@ function hope(x) {
   });
   if (!p) return null;
   const box = el("div", `block hope ${p.tone}`, null, el("b", "", p.label), p.steps.length ? null : el("span", "", upper(p.why)));
-  if (p.steps.length) box.append(el("ul", "", null, ...p.steps.map((s) => el("li", "", s.gives ? `${s.name}. ${upper(s.gives)}` : s.name, s.note ? el("small", "", s.note) : null))));
+  if (p.steps.length) box.append(el("ul", "", null, ...p.steps.map((s) => el("li", "", [`${s.name}${s.cost ? `, ${s.cost}` : ""}`, s.gives && upper(s.gives)].filter(Boolean).join(". "), s.note ? el("small", "", s.note) : null))));
+  if (p.ready) box.append(el("span", "", p.ready));
   if (p.best.length) box.append(el("small", "", `Лучшее, что может выпасть: ${p.best.map((b) => `${b.text} (${b.gives})`).join("; ")}. Что выпадет, случайно, шансы игра не раскрывает.`));
+  if (p.steps.some((s) => !s.sure)) box.append(el("small", "", p.ready ? "Цены валюты с обмена игры." : "Цены валюты с обмена игры. Почём такая же готовая, не знаю: у редких вещей открытой цены нет."));
   return box;
 }
 // Почему такой совет: всё, на чём он стоит.

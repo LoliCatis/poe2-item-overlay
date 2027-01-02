@@ -160,7 +160,7 @@ function parseItem(text) {
   const advanced = /^\{.+\}$/m.test(text);
   let seenLevel = false;
   for (const section of sections) {
-    let inMod = false, tier = 0;
+    let inMod = false, tier = 0, side = "", lock = false;
     const before = item.mods.length, silent = [];
     for (let i = 0; i < section.length; i++) {
       const line = section[i];
@@ -199,6 +199,8 @@ function parseItem(text) {
         inMod = true;
         // Занятые места считаем по заголовкам игры: одно свойство бывает в две строки.
         const kind = /префикс|prefix/i.test(line) ? "prefix" : /суффикс|suffix/i.test(line) ? "suffix" : "";
+        side = kind;
+        lock = /фрактур|расколот|fractured/i.test(line);
         if (kind) { item.affixes ||= { prefix: 0, suffix: 0 }; item.affixes[kind]++; }
         // Тир пишет сама игра, сами его не угадываем.
         tier = parseInt((line.match(/\((?:Tier|Уровень): (\d+)\)/) || [])[1], 10) || 0;
@@ -212,7 +214,7 @@ function parseItem(text) {
       // От руны это свойство или своё: по рунам видно, сколько гнёзд занято.
       const rune = RUNE.test(line.replace(UNSCALABLE, ""));
       if (rune && !hit) item.runeUnknown = true;
-      if (hit) item.mods.push({ ...hit, ...(tier ? { tier } : {}), ...(rune ? { rune } : {}) });
+      if (hit) item.mods.push({ ...hit, ...(tier ? { tier } : {}), ...(rune ? { rune } : {}), ...(side ? { side, of: item.affixes.prefix + item.affixes.suffix } : {}), ...(side && (lock || /\(fractured\)$/.test(line)) ? { lock: true } : {}), ...(side && /\(crafted\)$/.test(line) ? { crafted: true } : {}) });
       else if (inMod || marked || /\d/.test(line)) item.unknown.push(line.replace(/(\d)\(-?\d[^)]*\)/g, "$1"));
       else silent.push(line);
     }
