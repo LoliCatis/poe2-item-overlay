@@ -25,6 +25,13 @@ jobs:
           sparse-checkout: |
             src
             runtime
+      - name: Снимок панели наград для проверки чтения
+        uses: actions/checkout@v4
+        with:
+          repository: pedro-quiterio/PoeAncientsPriceHelper
+          ref: 1ab169b7fa8da9d689aba3784e111cc021084c34
+          path: panel
+          sparse-checkout: src/PoeAncientsPriceHelper/docs
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -32,6 +39,7 @@ jobs:
         shell: pwsh
         run: |
           $env:SELF_TEST_PNG = "$pwd\dist\self-test.png"
+          $env:SELF_TEST_PANEL = "$pwd\panel\src\PoeAncientsPriceHelper\docs\pricing.png"
           $env:SELF_TEST_POB = "$pwd\test\pob-sample.xml"
           $env:POB_ENGINE = "$pwd\pob"
           $p = Start-Process "dist\win-unpacked\PoE2 Item Overlay.exe" -ArgumentList "--self-test" -PassThru -RedirectStandardOutput dist\self-test.txt -RedirectStandardError dist\self-test-err.txt
@@ -58,6 +66,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
+      - name: Снимок панели наград для проверки чтения
+        uses: actions/checkout@v4
+        with:
+          repository: pedro-quiterio/PoeAncientsPriceHelper
+          ref: 1ab169b7fa8da9d689aba3784e111cc021084c34
+          path: panel
+          sparse-checkout: src/PoeAncientsPriceHelper/docs
       - uses: actions/download-artifact@v4
         with:
           name: windows
@@ -73,6 +88,7 @@ jobs:
           Expand-Archive (Get-ChildItem -Recurse -Filter *.zip)[0] app
           $env:SELF_TEST_OCR = "1"
           $env:SELF_TEST_LENS = "$pwd\lens.png"
+          $env:SELF_TEST_PANEL = "$pwd\panel\src\PoeAncientsPriceHelper\docs\pricing.png"
           $exe = (Get-ChildItem app -Recurse -Filter "PoE2 Item Overlay.exe")[0].FullName
           $p = Start-Process $exe -ArgumentList "--self-test" -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
           if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content out.txt, err.txt; throw "Самопроверка зависла" }

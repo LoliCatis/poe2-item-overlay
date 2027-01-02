@@ -57,6 +57,7 @@ function parse(text) {
   let s = fold(text), n = 1, m;
   const take = (x, raw) => { n = count(raw); s = x; }, led = HEAD.test(s);
   if ((m = HEAD.exec(s))) { take(s.slice(m[0].length), m[2]); if (TORN.test(m[1])) n = null; }
+  else if ((m = /\s*[(\[{][^\s()[\]{}]{0,3}$/.exec(s))) take(s.slice(0, m.index), ""); // скобка не закрыта: число могло прочитаться не целиком
   else if ((m = BRACKET.exec(s)) || (m = TAIL.exec(s))) take(s.slice(0, m.index), m[1]);
   const told = !!m;
   let level;
@@ -154,9 +155,11 @@ function look(piece) {
 
 // Два чтения одного кадра сводим по месту. Разошлись в названии или уровне: «?». Разошлись в числе или строка есть лишь в одном чтении: цена только за штуку.
 const same = (a, b) => Math.abs(a.y + a.h / 2 - b.y - b.h / 2) < 0.6 * Math.max(a.h, b.h) && a.x < b.x + b.w && b.x < a.x + a.w;
-function merge(reads) {
+// Строку видно лишь в одном чтении: число берём, если его подтвердило третье, беглое.
+function merge(reads, hint = []) {
+  const backed = (r, k) => reads[1 - k]?.some((o) => same(o, r)) || hint.some((o) => same(o, r) && o.v === r.v && o.n === r.n);
   const out = [];
-  for (const r of reads.flatMap((list, k) => list.map((r) => ({ ...r, n: reads[1 - k]?.some((o) => same(o, r)) ? r.n : null })))) {
+  for (const r of reads.flatMap((list, k) => list.map((r) => ({ ...r, n: backed(r, k) ? r.n : null })))) {
     const i = out.findIndex((o) => same(o, r)), o = out[i];
     if (!o) { out.push(r); continue; }
     if (o.unsure && !r.unsure && o.v === r.v) out[i] = { ...r, n: o.n === r.n ? r.n : null };
@@ -173,22 +176,37 @@ function merge(reads) {
 const ISLANDS = new Map(RUMOURS.flatMap((r) => [[clean(r.ru), { en: r.ru, r }], ...(r.en ? [[clean(r.en), { en: r.ru, r }]] : [])]));
 function rumour(piece) { const k = clean(piece.text), v = ISLANDS.get(k) || nearest(k, ISLANDS); return v ? { ...piece, rumour: v.r } : null; }
 
+// «Точность II» Windows может прочитать как «Точность I», и оба чтения совпадут. Цена тогда от младшего камня: просим глянуть на цифру.
+function numeral(key) {
+  if (/ [ivx]+$/.test(key)) return NAMES.has(`${key}i`) ? `проверь, что не ${key.split(" ").at(-1).toUpperCase()}I` : "";
+  return NAMES.has(`${key} i`) || NAMES.has(`${key} ii`) ? "проверь, нет ли цифры в конце" : "";
+}
 const TITLE = /остров|неизведанн|island rumours|uncharted/;
+// Где на кадре список: место вокруг узнанных строк с запасом на те, что с первого раза не прочитались.
+function region(lines, w, h) {
+  const title = (t) => /рунотворческ|runeshape/.test(t) || TITLE.test(t) || CUT.test(t), at = lines.flatMap(pieces).map((p) => ({ ...p, title: title(clean(p.text)) })).filter((p) => p.title || look(p));
+  if (!at.length) return null;
+  const tall = Math.max(...at.map((p) => p.h)), x0 = Math.max(0, Math.floor(Math.min(...at.map((p) => p.x)) - 14 * tall)), y0 = Math.max(0, Math.floor(Math.min(...at.map((p) => p.y)) - 12 * tall));
+  return { sure: at.length > 1 || at[0].title, x: x0, y: y0, w: Math.min(w, Math.ceil(Math.max(...at.map((p) => p.x + p.w)) + 14 * tall)) - x0, h: Math.min(h, Math.ceil(Math.max(...at.map((p) => p.y + p.h)) + 25 * tall)) - y0 };
+}
+// Награда «Уровень умения 20: Горькая смерть»: камень уже огранён, на обмен его не сдать.
+const CUT = /^(?:\d+ ?[xх] )?(?:уровень умения|умение уровня|skill level) \S{1,3} \S/;
 // passes: строки двух чтений, строка это список слов { text, x, y, w, h }. priceOf и rates из market.js.
 function priceList(passes, { priceOf, rates }) {
-  const read = passes.map((lines) => around(lines.flatMap(pieces))), rows = merge(read.map((list) => list.map(look).filter(Boolean)));
+  const read = passes.map((lines) => around(lines.flatMap(pieces))), known = read.map((list) => list.map(look).filter(Boolean)), rows = merge(known.slice(0, 2), known[2]);
   let best = null;
   const list = rows.map((r) => {
     const box = { x: r.x, y: r.y, w: r.w, h: r.h }, name = r.v.ru + (r.level ? `, ур. ${r.level}` : "");
     if (r.unsure) return { ...box, kind: "unsure", name, text: "?", sub: r.unsure === "level" ? "уровень не прочитал" : "название не прочитал" };
     const p = priceOf(r.en);
     if (!p) return THINGS[r.en] || r.level ? { ...box, kind: "none", name, text: "нет цены", sub: "" } : null;
-    const all = r.n > 1 ? r.n : 1, row = { ...box, kind: "price", name, n: r.n, div: p.div * all, text: say(p.div * all, rates), rough: p.few || p.old,
-      sub: [r.n > 1 ? `${r.n} шт. по ${say(p.div, rates)}` : r.n == null ? "за 1 шт., число не прочитал" : "", r.exact ? "" : `прочитал как «${name}»`, p.old ? "цена старая" : p.few ? "сделок мало" : ""].filter(Boolean).join(", ") };
+    const all = r.n > 1 ? r.n : 1, row = { ...box, kind: "price", name, n: r.n, div: p.div * all, text: r.n == null ? `${say(p.div, rates)} за 1 шт.` : say(p.div * all, rates), rough: p.few || p.old,
+      sub: [r.n > 1 ? `${r.n} шт. по ${say(p.div, rates)}` : r.n == null ? "количество не прочитал" : "", r.exact ? "" : `прочитал как «${name}»`, numeral(r.v.key), p.old ? "цена старая" : p.few ? "сделок мало" : ""].filter(Boolean).join(", ") };
     if (!p.old && (!best || row.div > best.div)) best = row;
     return row;
   }).filter(Boolean);
   if (best && list.filter((x) => x.kind === "price").length > 1) best.best = true;
+  for (const p of read[0]) if (CUT.test(clean(p.text)) && !list.some((x) => same(x, p))) list.push({ x: p.x, y: p.y, w: p.w, h: p.h, kind: "none", name: "", text: "нет цены", sub: "камень уже огранён" });
   // Слухи это обычные слова, поэтому ищем их, только когда на экране есть сам заголовок.
   const islands = read.some((l) => l.some((p) => TITLE.test(clean(p.text)))) ? read.flatMap((l) => l.map(rumour).filter(Boolean)) : [];
   for (const r of islands) {
@@ -197,4 +215,12 @@ function priceList(passes, { priceOf, rates }) {
   }
   return list.sort((a, b) => a.y - b.y || a.x - b.x);
 }
-module.exports = { priceList, parse, look, find, pieces, merge, clean, NAMES, ENDINGS };
+// Пример для окна: те же строки, что у Реликта, и настоящий расчёт цен. Без загруженных цен показываем выдуманные и говорим об этом.
+const EXAMPLE = ["Древняя руна осколков (1)", "Совершенная сфера превращения (1)", "Деталь доспеха (6)", "Неогранённый камень умения (Уровень 19) (1)"];
+const MADE_UP = [["1,2 экзальта"], ["60 экзальтов", "", true], ["3 экзальта", "6 шт. по 0,5 экзальта"], ["28 экзальтов"]];
+function example({ priceOf, rates }) {
+  const lines = EXAMPLE.map((t, i) => [{ text: t, x: 0, y: i * 60, w: 300, h: 20 }]), rows = rates ? priceList([lines, lines], { priceOf, rates }).filter((r) => r.kind === "price") : [];
+  const live = rows.length === EXAMPLE.length;
+  return { live, rows: EXAMPLE.map((name, i) => (live ? { name, text: (rows[i].rough ? "≈ " : "") + rows[i].text, sub: rows[i].n > 1 ? rows[i].sub : "", best: !!rows[i].best } : { name, text: MADE_UP[i][0], sub: MADE_UP[i][1] || "", best: !!MADE_UP[i][2] })) };
+}
+module.exports = { example, priceList, region, parse, look, find, pieces, merge, clean, NAMES, ENDINGS };

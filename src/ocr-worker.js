@@ -2,9 +2,10 @@
 // Отдельный процесс: один снимок окна игры на одно нажатие и чтение текста средствами Windows (Windows.Media.Ocr).
 // Снимок живёт только в памяти этого процесса: на диск и в сеть он не попадает. Упадёт процесс, а не окно поверх игры.
 const koffi = require("koffi");
+const { region } = require("./lists");
 
 const GAME = "Path of Exile 2";
-const MAX = 10000; // больше Windows не читает
+const MAX = 10000; // больше Windows не читает, в старых сборках предел меньше: спрашиваем у неё самой
 const READ_LIMIT = 8000;
 
 // --- Картинка ---
@@ -14,7 +15,19 @@ function grey(bgra, w, h) {
   for (let i = 0, j = 0; i < out.length; i++, j += 4) out[i] = (bgra[j] * 29 + bgra[j + 1] * 150 + bgra[j + 2] * 77) >> 8;
   return out;
 }
-const scaleOf = (w, h) => Math.max(1, Math.min(3, Math.round(2880 / h), Math.floor(MAX / Math.max(w, h))));
+// tall: высота всей игры. Буквы на ней одной величины, какой бы кусок мы ни взяли.
+const scaleOf = (w, h, tall = h, want = 2880, max = MAX) => Math.max(1, Math.min(3, Math.round(want / tall), Math.floor(max / Math.max(w, h))));
+// Вдвое меньше: нужно, только если Windows не берёт картинку целиком.
+function halve(src, w, h) {
+  const W = w >> 1, H = h >> 1, out = new Uint8Array(W * H);
+  for (let y = 0, o = 0; y < H; y++) for (let x = 0, i = y * 2 * w; x < W; x++, i += 2) out[o++] = (src[i] + src[i + 1] + src[i + w] + src[i + w + 1]) >> 2;
+  return out;
+}
+function crop(src, w, b) {
+  const out = new Uint8Array(b.w * b.h);
+  for (let y = 0; y < b.h; y++) out.set(src.subarray((b.y + y) * w + b.x, (b.y + y) * w + b.x + b.w), y * b.w);
+  return out;
+}
 // Билинейно, с серединой точки: так вертикальные штрихи букв не расползаются в сторону.
 function enlarge(src, w, h, k) {
   if (k === 1) return src;
@@ -114,6 +127,7 @@ function scope() {
 const textOf = (s) => { const n = [0], p = rt.raw(s, n), t = n[0] ? koffi.decode(p, "char16_t", n[0]) : ""; rt.free(s); return typeof t === "string" ? t : String.fromCharCode(...t); };
 function factory(s, name, iid) { const out = [null]; ok(winrt().factory(s.string(name), iid, out), name); return s.keep(out[0]); }
 
+let most = MAX;
 const engines = new Map();
 // Чтение на этом языке. null: в Windows его нет.
 function engine(tag) {
@@ -122,7 +136,8 @@ function engine(tag) {
   try {
     const { P } = winrt(), all = factory(s, "Windows.Media.Ocr.OcrEngine", IID.ocr), made = factory(s, "Windows.Globalization.Language", IID.language);
     const language = s.keep(get(made, 6, P.of, "язык", s.string(tag)));
-    const can = [0]; ok(invoke(all, 8, P.yes, language, can), "проверка языка");
+    const can = [0], size = [0]; ok(invoke(all, 8, P.yes, language, can), "проверка языка");
+    if (invoke(all, 6, P.num, size) >= 0 && size[0] > 0) most = Math.min(MAX, size[0]);
     const e = can[0] ? get(all, 9, P.of, "чтение текста", language) : null;
     if (e) engines.set(tag, e); // нет языка: в следующий раз проверим снова, его могли поставить
     return e || null;
@@ -158,12 +173,26 @@ async function recognise(e, pixels, w, h, k) {
     return out;
   } finally { s.end(); }
 }
-// Один кадр читаем дважды, светлым и тёмным: совпало, значит верно. Экран при этом снят один раз.
+// Сначала быстро ищем список на целом кадре, потом только его место читаем крупно и дважды, светлым и тёмным: совпало, значит верно.
+// Экран при этом снят один раз.
 async function readImage({ w, h, bgra }, tag) {
   const e = engine(tag);
   if (!e) return { missing: tag };
-  const k = scaleOf(w, h), plain = enlarge(grey(bgra, w, h), w, h, k);
-  return { passes: [await recognise(e, plain, w * k, h * k, k), await recognise(e, invert(plain), w * k, h * k, k)] };
+  const whole = grey(bgra, w, h);
+  let sum = 0, n = 0;
+  for (let i = 0; i < whole.length; i += 97, n++) sum += whole[i];
+  if (sum / n < 2) return { dark: true }; // вместо игры Windows отдала чёрный кадр
+  const pass = async (src, W, H, k, at = { x: 0, y: 0 }) => (await recognise(e, enlarge(src, W, H, k), W * k, H * k, k)).map((l) => l.map((x) => ({ ...x, x: x.x + at.x, y: x.y + at.y })));
+  const full = async (k) => {
+    if (Math.max(w, h) <= most) return pass(whole, w, h, k);
+    return (await pass(halve(whole, w, h), w >> 1, h >> 1, 1)).map((l) => l.map((x) => ({ text: x.text, x: x.x * 2, y: x.y * 2, w: x.w * 2, h: x.h * 2 })));
+  };
+  const quick = scaleOf(w, h, h, 1600, most), sharp = scaleOf(w, h, h, 2880, most);
+  let first = await full(quick), box = region(first, w, h);
+  if (!box?.sure && sharp > quick) { first = await full(sharp); box = region(first, w, h); }
+  if (!box) return { passes: [first, first] };
+  const part = crop(whole, w, box), k = scaleOf(box.w, box.h, h, 2880, most);
+  return { box, passes: [await pass(part, box.w, box.h, k, box), await pass(invert(part), box.w, box.h, k, box), first] };
 }
 
 async function handle(q) {
@@ -179,4 +208,4 @@ const send = (m) => (port ? port.postMessage(m) : process.send?.(m));
 const receive = async (q) => { let r; try { r = await handle(q); } catch (e) { r = { error: String(e.message || e) }; } send({ id: q.id, ...r }); };
 if (port) port.on("message", (e) => receive(e.data));
 else if (process.send) process.on("message", receive);
-module.exports = { grey, enlarge, invert, scaleOf, guid };
+module.exports = { grey, enlarge, invert, scaleOf, halve, crop, guid };

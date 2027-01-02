@@ -52,8 +52,28 @@ function drawHome(c) {
   $("page-home").replaceChildren(
     el("section", "self", null, ...[big.childElementCount ? big : null, sides.childElementCount ? sides : null, el("div", "shield defence side-of", null, el("h3", "", null, icon("evasion"), "Сопротивления"), orbs(s)), source, notes].filter(Boolean)),
     el("div", "todo", null, nextCard(c),
-      el("section", "plate", null, el("h2", "", alerts.length ? "Требует внимания" : "Всё в порядке"), ...shown(alerts.slice(0, 3)), alerts.length > 3 ? folded("alerts", `Ещё ${alerts.length - 3}`, el("div", "", null, ...shown(alerts.slice(3)))) : null, alerts.length ? null : el("p", "", "Срочного ничего нет."))));
+      el("section", "plate", null, el("h2", "", alerts.length ? "Требует внимания" : "Всё в порядке"), ...shown(alerts.slice(0, 3)), alerts.length > 3 ? folded("alerts", `Ещё ${alerts.length - 3}`, el("div", "", null, ...shown(alerts.slice(3)))) : null, alerts.length ? null : el("p", "", "Срочного ничего нет.")),
+      el("section", "plate", null, el("h2", "", "Награды у Реликта"), relic(c))));
   if (typing) grew.focus({ preventScroll: true });
+}
+
+// --- Пример для F3: своя нарисованная панель. Игру не трогаем, клавиш не жмём. ---
+const MARKS = ["M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 9v6", "M12 4v16M5 8l14 4M6 18l6-3", "M5 5l14 14M19 5L5 19M12 3v6", "M6 20V9a6 6 0 0 1 12 0v11M3 14h18"];
+let sample = null; // null: закрыт, { reading } или готовые строки
+function rune(d) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); p.setAttribute("d", d); s.append(p); return s; }
+async function playSample() {
+  if (sample) { sample = null; return draw(last); }
+  const mine = sample = { ...(await window.api.example()), reading: true };
+  draw(last);
+  setTimeout(() => { if (sample === mine) { mine.reading = false; draw(last); } }, 900);
+}
+function relic(c) {
+  const key = c.profile.listKey, box = el("div", "relic", null, el("p", "", `В экспедиции открой список наград у Реликта и нажми ${key}: рядом с каждой появится цена.`), el("div", "buttons", null, button(sample ? "Убрать пример" : "Показать пример", playSample)));
+  if (!sample) return box;
+  box.append(el("div", "slab", null, el("h3", "", "Рунотворческие комбинации"), ...sample.rows.map((r, i) => el("div", `reward ${!sample.reading && r.best ? "best" : ""}`, null,
+    el("div", "stone", null, el("span", "marks", null, ...MARKS.slice(0, 4 - i % 3).map(rune)), el("span", "", r.name)), sample.reading ? el("div", "cost wait", "…") : el("div", "cost", null, el("b", "", r.text), r.sub ? el("small", "", r.sub) : null)))),
+    el("p", "blind", sample.reading ? `Нажата ${key}, читаю…` : `Это рисунок, не игра. ${sample.live ? "Цены настоящие, сейчас с обмена" : "Цены выдуманы"}. Зелёная самая дорогая.`));
+  return box;
 }
 
 // --- Подбор ---
