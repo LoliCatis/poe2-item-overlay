@@ -189,7 +189,7 @@ function setSeen(next) {
   try { write(seenPath, JSON.stringify(seen)); } catch (e) { console.error(e); }
   pushCharacter();
 }
-const remember = (list, item) => { const on = worn(); return recall(list, item, Date.now(), (s) => on.some((w) => sameItem(w, s.item) || sameBody(w, s.item))); };
+const remember = (list, item, have) => { const on = worn(); return recall(list, item, Date.now(), (s) => on.some((w) => sameItem(w, s.item) || sameBody(w, s.item)), have); };
 // Проданное и выброшенное ни с чем не сравниваем и не считаем. Из чего советовать замены, выбирает игрок.
 const live = () => seen.filter((s) => !stock.lost(s)), pool = () => (profile.pool === "own" ? seen.filter(stock.owned) : live());
 let undoHave = null; // наличие записей до последней отметки списком
@@ -1038,13 +1038,13 @@ ipcMain.handle("shop", async (_, place, step) => {
   try { await shell.openExternal(trade.linkOf(found.query, market.state().league)); } catch (e) { journal({ error: String(e.stack || e) }); return { error: "Браузер не открылся. Проверь, какой браузер выбран в Windows по умолчанию" }; }
   return { ok: true };
 });
-// Вещь, которую игрок скопировал кнопкой на сайте, или вся страница поиска (Ctrl+A, Ctrl+C). Одно нажатие, одно чтение буфера.
-const SHOP_MOST = 30, SHOP_TEXT = 1e6; // больше не берём: в истории место ограничено, и вещи с сайта вытеснили бы твои
+// Вся страница поиска, которую игрок скопировал в браузере (Ctrl+A, Ctrl+C). Одно нажатие, одно чтение буфера.
+const SHOP_TEXT = 1e6;
 ipcMain.handle("shopItem", async () => {
   const text = (await clipboard.readText()) || "", whole = text.slice(0, SHOP_TEXT), all = isPage(whole) ? pageItems(whole) : trade.itemsIn(whole).map((t) => ({ text: t, sum: null, seller: "" })), got = [], on = worn();
-  if (!all.length) return { error: "В буфере нет вещи. На странице поиска нажми Ctrl+A и Ctrl+C или кнопку «Копировать» возле вещи и вернись сюда" };
+  if (!all.length) return { error: "В буфере нет вещей с сайта. Открой страницу поиска в браузере, нажми Ctrl+A, потом Ctrl+C и вернись сюда" };
   // Сумма на странице это та же польза, что в поиске: если взять можно не всё, берём лучшие.
-  const list = [...all].sort((a, b) => (b.sum ?? -1) - (a.sum ?? -1)).slice(0, SHOP_MOST);
+  const list = [...all].sort((a, b) => (b.sum ?? -1) - (a.sum ?? -1)).slice(0, stock.SHOP);
   let mine = 0;
   let next = seen;
   for (const { text: one, seller } of list) {
@@ -1052,9 +1052,9 @@ ipcMain.handle("shopItem", async () => {
     try { item = parseItem(one); } catch (e) { journal({ error: String(e.stack || e) }); }
     if (!item?.slot || judge(item, current(), named(worn())).error) continue;
     if (on.some((w) => sameItem(w, item) || sameBody(w, item))) { mine++; continue; } // на тебе уже надета такая же
-    next = remember(next, item);
-    const s = next.at(-1), ask = trade.askOf(one), kept = stock.owned(s) ? next : stock.put(next, [s.id], "shop");
-    next = kept.map((x) => (x.id === s.id && !stock.owned(x) ? { ...x, ask: ask && { ...ask, at: Date.now(), ...(seller ? { seller } : {}) } } : x));
+    next = remember(next, item, "shop");
+    const s = next.at(-1), ask = trade.askOf(one);
+    next = next.map((x) => (x.id === s.id && !stock.owned(x) ? { ...x, ask: ask && { ...ask, at: Date.now(), ...(seller ? { seller } : {}) } } : x));
     got.push(s.id);
   }
   if (!got.length && mine) return { error: "Это копия вещи, которая уже надета на тебе" };

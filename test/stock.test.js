@@ -91,3 +91,8 @@ test("край разброса отличает вещи, а руна нет", 
   const seen = remember([], magic(false)), own = stock.put(seen, [seen[0].id], "yes"), after = remember(own, magic(true));
   assert.deepEqual(after.map((s) => [s.id, s.have]), [[own[0].id, "yes"]]);
 });
+test("страница с сайта не вытесняет просмотренное в игре: у торговли свой предел", () => {
+  const list = [{ id: 1 }, { id: 2 }, { id: 3, have: "shop" }, { id: 4, have: "shop" }, { id: 5, have: "shop" }];
+  assert.deepEqual(stock.trim(list, undefined, 2, 2).map((s) => s.id), [1, 2, 4, 5]);
+  assert.deepEqual(stock.trim([...list, { id: 6 }], undefined, 2, 3).map((s) => s.id), [2, 3, 4, 5, 6]);
+});

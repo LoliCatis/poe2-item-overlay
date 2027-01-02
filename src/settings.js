@@ -222,7 +222,7 @@ const list_ = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} и ${a.at(-1)
 function shopBlock(r) {
   if (!r?.shop) return null;
   const { must, lends } = r.shop;
-  return el("div", "block", null, el("h3", "", "Замена на торговле"), el("span", "", `Поиск откроется в браузере. В нём только вещи, у которых сумма полезных тебе свойств выше, чем у надетой.${must.length ? ` Сначала требую ${list_(must)}, иначе потеряешь то, что держит эта вещь.` : ""}${lends.length ? ` Надетое даёт ${list_(lends)}: проверь, хватит ли без него на остальные вещи и камни.` : ""}`),
+  return el("div", "block", null, el("h3", "", "Замена на торговле"), el("span", "", `Поиск откроется в браузере. В нём только вещи, у которых сумма полезных тебе свойств выше, чем у надетой.${must.length ? ` Сначала требую ${list_(must)}, иначе потеряешь то, что держит эта вещь.` : ""}${lends.length ? ` Надетое даёт ${list_(lends)}: то, без чего не надеть остальное, поиск требует сам.` : ""}`),
     el("div", "buttons", null, button(tries.get(r.place) ? shopWord(r.place) : "Найти замену", () => shop(r.place))));
 }
 // Поле живёт между перерисовками, иначе цифры пропадали бы прямо под пальцами.
@@ -236,7 +236,7 @@ function shopBar(c, help) {
   money.value = c.profile.money;
   money.setAttribute("aria-label", "Валюта");
   money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
-  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Оценить вещь с сайта", shopItem), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Там нажми Ctrl+A и Ctrl+C, вернись и нажми «Оценить вещь с сайта»: я примерю на тебя всю страницу."));
+  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Найти лучшую на странице", shopItem), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Там нажми Ctrl+A и Ctrl+C, вернись и нажми «Найти лучшую на странице»: я примерю на тебя все вещи сразу и назову лучшую."));
 }
 
 // Вещи с сайта рядом: сколько каждая даёт тебе и во что это обходится.
@@ -244,6 +244,34 @@ let fresh = [], order = "gain";
 const MONEY_NAMES = { exalted: ["экзальт", "экзальта", "экзальтов"], divine: ["дивайн", "дивайна", "дивайнов"], chaos: ["сфера хаоса", "сферы хаоса", "сфер хаоса"] };
 const short = (n) => String(Math.round(n * (n < 10 ? 10 : 1)) / (n < 10 ? 10 : 1)).replace(".", ",");
 const asked = (a) => { const w = MONEY_NAMES[a.currency]; return !w ? `${short(a.amount)} ${a.currency}` : Number.isInteger(a.amount) ? MANY(a.amount, ...w) : `${short(a.amount)} ${w[1]}`; };
+// Что станет хуже: игрок должен увидеть это до покупки.
+const DROPS = { fire: "огонь", cold: "холод", lightning: "молния", chaos: "хаос" };
+function dropsOf(r) {
+  const { was, now } = r.e, out = [];
+  if (was?.fire == null || !now) return out;
+  for (const [k, n] of Object.entries(DROPS)) if (was[k] - now[k] >= 1) out.push(`${n} ${Math.round(was[k])} → ${Math.round(now[k])}%`);
+  for (const [k, n] of [["life", "здоровье"], ["pool", "мана"], ["spirit", "дух"]]) { const a = was[k], b = now[k]; if (Number.isFinite(a) && Number.isFinite(b) && a - b >= 1) out.push(`${n} ${Math.round(a)} → ${Math.round(b)}`); }
+  for (const x of r.x.compare.extra || []) if (x.drop > 0.5) out.push(`${x.name.toLowerCase()} ${short(x.from)} → ${short(x.to)}${x.unit || ""}`);
+  return out;
+}
+// Ответ на главный вопрос: какую вещь со страницы брать. Пока не посчитаны все, победителя не называем.
+function pageBest(c, rows) {
+  const page = rows.filter((r) => fresh.includes(r.id)), all = page.length ? page : rows, done = all.filter((r) => r.e), n = MANY(all.length, "вещи", "вещей", "вещей");
+  const box = (title, tone, ...kids) => { const s = el("section", `plate winner ${tone}`, null, el("h2", "", title), ...kids); s.setAttribute("aria-live", "polite"); return s; };
+  if (!done.length && !c.exact.on && !c.exact.busy) return box("Сравнить пока не могу", "unknown", el("p", "", "Нужен Path of Building рядом с программой и импортированный персонаж."));
+  if (done.length < all.length && !c.settled) return box("Примеряю вещи на тебя", "unknown", el("p", "", `Готово ${done.length} из ${all.length}.`));
+  const byGain = done.filter((r) => !r.over).sort((a, b) => b.gain - a.gain), good = byGain.find((r) => puts(r.x)), near = !good && byGain.find((r) => r.gain > 0 && ["Спорная замена", "Недостаточно данных"].includes(r.x.advice.label)), best = good || near;
+  const left = all.length - done.length, rest = [left && `Не смог примерить: ${left}.`, all.some((r) => r.over) && `Дороже твоего предела: ${all.filter((r) => r.over).length}.`].filter(Boolean).join(" ");
+  if (!best) return box(`Ни одна из ${n} не лучше твоей`, "trash", el("p", "", `Ничего с этой страницы не покупай.${rest ? ` ${rest}` : ""}`));
+  const drops = dropsOf(best), { ask } = best, part = good && best.x.advice.label !== "Надень"; // «с оговоркой»: лучше, но не даром
+  return box(good ? `Лучшая из ${n}${part ? ", но не без потерь" : ""}: ${best.x.name}` : `Уверенно лучшей нет. Ближе всех: ${best.x.name}`, good && !part ? "good" : "mid",
+    el("p", "sum", null, el("strong", "", ask ? asked(ask) : "цены нет"), ` ${upper(say(best.e))}`),
+    el("p", "", `${placeName(best.x.slot, best.x.compare?.place)} вместо «${best.x.compare?.name || "пустого места"}». ${drops.length ? `Потеряешь: ${drops.join(", ")}.` : "Ничего заметного не теряешь."}`),
+    near || part ? el("p", "warn", upper(best.x.advice.why.replace(/^урон [^а-я]+живучесть [^а-я]+но /i, ""))) : null,
+    el("p", "", `${ask?.seller ? `Продавец ${ask.seller}. Найди его на странице сайта через Ctrl+F и нажми там Travel to Hideout.` : "Найди её на сайте по названию."} Вещь могли уже купить.${rest ? ` ${rest}` : ""}`),
+    c.next.some((x) => x.kind === "runes") ? el("p", "", "Сначала вставь ", button("руны", () => go("runes"), "link"), ": они дешёвые, и с ними ответ может стать другим.") : null,
+    el("div", "buttons", null, button("Подробнее", () => open(best.x.slot, best.id))));
+}
 function drawMarket(c) {
   const rows = c.shop.map((s) => ({ ...s, x: c.seen.find((v) => v.id === s.id) })).filter((r) => r.x).map((r) => {
     const e = r.x.compare?.exact, { gain } = r;
@@ -259,8 +287,8 @@ function drawMarket(c) {
     el("div", "cost", null, el("strong", "", r.ask ? asked(r.ask) : "цены нет"), el("small", "", r.over ? "дороже твоего предела" : r.rate ? `${short(r.rate)} экз. за 1% пользы` : !r.ask ? "продавец её не указал" : r.ask.firm ? "" : "можно торговаться")),
     el("div", "buttons", null, button("Купил", () => window.api.have([r.id], "yes")), button("Убрать", () => window.api.forget(r.id))));
   const typing = document.activeElement === purse;
-  $("page-market").replaceChildren(el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Пролистай страницу поиска вниз, нажми на ней Ctrl+A и Ctrl+C, потом здесь «Оценить вещь с сайта». Можно и одну вещь. Выбрал: найди её на сайте по продавцу и нажми там Travel to Hideout."), rows.length > 1 ? sort : null),
-    el("div", "plate", null, ...(rows.length ? rows.map(line) : [el("div", "block", null, "Пока пусто. ", button("Открой поиск", () => go("plan"), "link"), ", скопируй на сайте понравившуюся вещь и нажми «Оценить вещь с сайта».")])));
+  $("page-market").replaceChildren(...(rows.length ? [pageBest(c, rows)] : []), el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Пролистай страницу поиска вниз, нажми на ней Ctrl+A и Ctrl+C, потом здесь «Найти лучшую на странице». Сам я сайт открыть не могу: правила игры запрещают программам читать его."), rows.length > 1 ? sort : null),
+    el("div", "plate", null, ...(rows.length ? rows.map(line) : [el("div", "block", null, "Пока пусто. ", button("Открой поиск", () => go("plan"), "link"), ", на странице сайта нажми Ctrl+A и Ctrl+C и вернись сюда.")])));
   if (typing) purse.focus();
 }
 

@@ -50,12 +50,12 @@ function twins(seen) {
 // Номер записи не повторяется никогда, даже после «Забыть» и перезапуска: по номерам хранятся посчитанные комплекты и улучшения.
 let lastId = 0;
 // Увидел ту же вещь ещё раз: номер записи и отметка «есть у меня» остаются. Проданную или выброшенную снова видно в игре: наличие опять не известно.
-// worn: какие записи лежат на персонаже, их предел истории не трогает.
-function remember(seen, item, time = Date.now(), worn) {
+// worn: какие записи лежат на персонаже, их предел истории не трогает. have: отметка для вещи, которая ещё не твоя (с торговли).
+function remember(seen, item, time = Date.now(), worn, have = "") {
   const same = seen.filter((s) => copy(s.item, item)), near = same.length ? null : seen.findLast((s) => again(s.item, item)), old = near ? [near] : same;
   const mark = old.find(owned), before = mark || old.at(-1);
   if (!before) lastId = Math.max(Date.now(), lastId + 1, ...seen.map((s) => s.id + 1));
-  return trim([...seen.filter((s) => !old.includes(s)), { id: before ? before.id : lastId, time, item, ...(mark ? { have: mark.have, haveAt: mark.haveAt, ...(mark.haveBy ? { haveBy: mark.haveBy } : {}) } : {}) }], worn);
+  return trim([...seen.filter((s) => !old.includes(s)), { id: before ? before.id : lastId, time, item, ...(mark ? { have: mark.have, haveAt: mark.haveAt, ...(mark.haveBy ? { haveBy: mark.haveBy } : {}) } : have ? { have, haveAt: time } : {}) }], worn);
 }
 // Игрок сказал, что это одна вещь после перековки: прежняя запись уходит, её отметка переходит к новой.
 function merge(seen, id, from) {

@@ -531,7 +531,7 @@ test("вещь не для билда: вместо ошибки видно, ч�
 
 test("вещь с сайта торговли: читаем буфер один раз, в «есть у меня» она не попадает", async () => {
   clip = "просто текст";
-  assert.match((await ipc.shopItem()).error, /нет вещи/);
+  assert.match((await ipc.shopItem()).error, /нет вещей/);
   clip = ring("From Site", 90);
   clip += "\n--------\nNote: ~price 5 exalted\n";
   const { ids: [id] } = await ipc.shopItem(), r = { id };
@@ -547,11 +547,11 @@ test("вещь с сайта торговли: читаем буфер один 
 });
 test("страница поиска целиком: сколько прочитано, лучшие по сумме, продавец", async () => {
   const one = (i) => `Site${i}\nGold Ring\nRing\nItem Level: 60\n+${10 + i} to maximum Life\nSum: ${i}\n~b/o ${i + 1} exalted\nseller${i}#1000 listed an hour ago\n`;
-  clip = `Showing 33 results\n${Array.from({ length: 33 }, (_, i) => one(i)).join("")}`;
+  clip = `Showing 63 results\n${Array.from({ length: 63 }, (_, i) => one(i)).join("")}`;
   const r = await ipc.shopItem();
-  assert.deepEqual([r.read, r.left, r.ids.length], [33, 3, 30]);
-  assert.equal(row("Site0"), undefined); assert.ok(row("Site32"));
-  assert.equal(ipc.character().shop.find((x) => x.id === row("Site32").id).ask.seller, "seller32#1000");
+  assert.deepEqual([r.read, r.left, r.ids.length], [63, 3, 60]);
+  assert.equal(row("Site0"), undefined); assert.ok(row("Site62"));
+  assert.equal(ipc.character().shop.find((x) => x.id === row("Site62").id).ask.seller, "seller62#1000");
   for (const id of r.ids) ipc.forget(id);
 });
 test("поиск открываем, только когда польза свойств посчитана, и только на сайт торговли", async () => {
