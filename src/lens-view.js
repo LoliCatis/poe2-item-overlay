@@ -13,10 +13,12 @@ window.api.onLens(({ rows, width }) => {
   });
   document.body.replaceChildren(...made);
   // Справа от строки. Не влезает или закроет соседнюю строку справа: встаём слева.
+  const taken = [];
   made.forEach((tag, i) => {
     const r = rows[i], w = tag.offsetWidth, right = r.x + r.w + GAP, left = r.x - GAP - w;
-    const covers = (x) => rows.some((o, j) => j !== i && Math.abs(o.y + o.h / 2 - r.y - r.h / 2) < tag.offsetHeight / 2 + o.h / 2 && x < o.x + o.w && o.x < x + w);
+    const covers = (x) => [...rows.filter((_, j) => j !== i), ...taken].some((o) => Math.abs(o.y + o.h / 2 - r.y - r.h / 2) < tag.offsetHeight / 2 + o.h / 2 && x < o.x + o.w && o.x < x + w);
     const fits = (x) => x >= 0 && x + w <= width && !covers(x);
     tag.style.left = `${fits(right) || !fits(left) ? Math.max(0, Math.min(width - w, right)) : left}px`;
+    taken.push({ x: parseFloat(tag.style.left), w, y: r.y + r.h / 2 - tag.offsetHeight / 2, h: tag.offsetHeight });
   });
 });
