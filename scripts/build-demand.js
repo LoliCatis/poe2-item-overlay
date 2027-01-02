@@ -62,7 +62,7 @@ const alone = [
   { id: "VAL-A2", slots: ["amulet"], ref: SPIRIT, from: 47, why: "дух почти предельный, такие амулеты ищут", src: "SRC-08" },
   ...["Spell", "Melee", "Projectile", "Minion", "Trap"].map((x, i) => ({ id: `VAL-A3${"abcde"[i]}`, slots: ["amulet"], ref: L(x), from: 3, why: "+3 к уровню умений на амулете", src: "SRC-08 SRC-09" })),
   { id: "VAL-A4", slots: ["helmet"], prop: "es", from: 500, why: "от 500 энергощита на шлеме", src: "SRC-09" },
-  { id: "VAL-A5", slots: MARTIAL, ref: "#% increased Physical Damage", from: 155, why: "физический урон в двух верхних ступенях", src: "SRC-08 SRC-09" },
+  { id: "VAL-A5", slots: MARTIAL, ref: "#% increased Physical Damage", from: 155, why: "физического урона в сумме от 155%, как у двух верхних ступеней", src: "SRC-08 SRC-09" },
 ];
 // Опечатка в названии свойства молча выключила бы правило: сверяем с таблицами игры.
 const known = new Set(DATA.tables.flatMap((t) => Object.keys(t.mods).flatMap((k) => k.split(" + "))));

@@ -15,7 +15,7 @@ fs.mkdirSync(path.join(root, "Builds"));
 fs.copyFileSync(path.join(__dirname, "pob-sample.xml"), path.join(root, "Builds", "Sample.xml"));
 fs.writeFileSync(path.join(home, "profile.json"), JSON.stringify({ pobFile: path.join(root, "Builds", "Sample.xml") }));
 
-const keys = {}, ipc = {}, on = {}, sent = { result: [], character: [] }, asked = [];
+const keys = {}, ipc = {}, on = {}, sent = { result: [], character: [] }, asked = [], opened = [];
 let clip = "", stamp = 1;
 class Window {
   constructor() { this.webContents = { send: (name, data) => sent[name].push(structuredClone(data)) }; }
@@ -33,7 +33,7 @@ const electron = {
   BrowserWindow: Window, utilityProcess: { fork: () => engine }, Menu: { buildFromTemplate: () => ({}) },
   Tray: class { setContextMenu() {} on() {} setToolTip() {} displayBalloon() {} },
   clipboard: { readText: async () => clip }, globalShortcut: { register: (k, f) => { keys[k] = f; return true; }, unregister() {}, unregisterAll() {} },
-  dialog: {}, ipcMain: { on: (name, f) => { on[name] = f; }, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
+  shell: { openExternal: async (url) => { opened.push(url); } }, dialog: {}, ipcMain: { on: (name, f) => { on[name] = f; }, handle: (name, f) => { ipc[name] = (...a) => f(null, ...a); } }, nativeImage: { createFromPath: () => ({}) },
   screen: { getCursorScreenPoint: () => ({ x: 5, y: 5 }), getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display, getDisplayMatching: () => display },
 };
 const win = { activeTitle: () => "Path of Exile 2", pressCopy: () => { stamp++; }, clipboardStamp: () => stamp, clipboardHasText: () => true };
@@ -510,4 +510,27 @@ test("вещь не для билда: вместо ошибки видно, ч�
   assert.equal(card().error, undefined); assert.equal(card().advice.label, "Не для твоего билда"); assert.equal(card().market.warn, "Не продавай торговцу");
   await press("F4", "просто текст");
   assert.ok(card().error); assert.equal(card().market, undefined);
+});
+
+test("вещь с сайта торговли: читаем буфер один раз, в «есть у меня» она не попадает", async () => {
+  clip = "просто текст";
+  assert.match((await ipc.shopItem()).error, /нет вещи/);
+  clip = ring("From Site", 90);
+  const r = await ipc.shopItem();
+  assert.equal(r.slot, "ring");
+  assert.equal(row("From Site").have, "shop");
+  assert.ok(!ipc.character().own?.some((x) => x.id === r.id));
+  // Купил и отметил: отметка обычная, повторное чтение с сайта её не портит.
+  ipc.have([r.id], "yes");
+  await ipc.shopItem();
+  assert.equal(row("From Site").have, "yes");
+  ipc.forget(r.id);
+});
+test("поиск открываем, только когда польза свойств посчитана, и только на сайт торговли", async () => {
+  assert.match((await ipc.shop("Ring 1")).error, /ещё не посчитана/);
+  assert.match((await ipc.shop("https://example.com")).error, /ещё не посчитана/);
+  assert.deepEqual(opened, []);
+  await ipc.save({ budget: -5, money: "рубли" });
+  const p = ipc.character().profile;
+  assert.equal(p.budget, 0); assert.equal(p.money, "exalted");
 });

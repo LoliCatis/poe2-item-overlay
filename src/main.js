@@ -1,12 +1,13 @@
 "use strict";
-const { app, net, BrowserWindow, utilityProcess, Tray, Menu, clipboard, globalShortcut, dialog, ipcMain, nativeImage, screen } = require("electron");
+const { app, net, BrowserWindow, utilityProcess, Tray, Menu, clipboard, globalShortcut, dialog, ipcMain, nativeImage, screen, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
-const { parseItem } = require("./item");
+const { parseItem, isItem } = require("./item");
 const { judge, inspect, sameItem } = require("./judge");
 const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active, peakOf, levelled } = require("./wear");
 const stock = require("./stock");
 const { nextSteps, aboutFind } = require("./next");
+const trade = require("./trade");
 const { own: linesOf } = require("./advice");
 const { openCalc } = require("./calc");
 const { remember: recall, clean, rank, sameBody, twins, merge, GO, LOSES } = require("./seen");
@@ -98,6 +99,9 @@ function cleanProfile(raw) {
   out.runeSkip = Object.fromEntries(Object.entries(raw?.runeSkip || {}).filter(([k, v]) => Object.values(runes.SOCKETED).includes(k) && typeof v === "string").map(([k, v]) => [k, v.slice(0, 120)]));
   out.saveUnknown = raw?.saveUnknown === true;
   out.prices = raw?.prices !== false;
+  // Сколько игрок готов отдать за вещь. Ноль: без предела.
+  out.budget = Number.isFinite(raw?.budget) ? Math.max(0, Math.min(1e6, Math.round(raw.budget * 10) / 10)) : 0;
+  out.money = trade.MONEY[raw?.money] ? raw.money : "exalted";
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
   out.numbersAt = Number.isFinite(raw?.numbersAt) ? raw.numbersAt : untouched ? DEFAULT_PROFILE.numbersAt : 0;
@@ -443,6 +447,9 @@ function trustOf(prizes) {
   const line = (id, name, at, note = "", ok = !old(at)) => ({ id, name, at, note, ok });
   return [line("gear", "Вещи", Math.max(file, good, ...mine), mine.length ? `после файла отмечено: ${mine.length}` : ""), line("tree", "Дерево", Math.max(file, ...took.map((t) => learnt[owner][t.id].at)), took.length ? `после файла отмечено: ${took.length}` : ""), line("gems", "Умения", file), line("rewards", "Награды", Math.max(file, ...told), ask ? `проверь: ${ask}` : "", !ask && !old(file))];
 }
+// Поиск замены на сайте торговли для места. Собираем только адрес, открывает его игрок.
+const later = () => (profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0);
+const tradeFor = (r, p, wide = false) => trade.searchFor(r, worn().find((w) => w.place === r.place), { now: p, focus: profile.focus, drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), wide });
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
   askMore();
@@ -453,7 +460,8 @@ function character() {
     const w = on.find((x) => x.place === r.place), here = found.filter((s) => s.slot === r.slot && s.compare?.exact), missed = exact.state().wornMissed?.[r.place] || [];
     // hidden: чего движок не считает на надетом. Без этого прибавка к нему выглядит больше, чем есть.
     const more = { ...r, gain: gain(r, profile.focus), seen: here.length, better: here.some((s) => s.advice.go), hidden: w && missed.length ? linesOf(seen.find((s) => sameItem(s.item, w))?.item || w, missed) : [] };
-    return { ...more, about: aboutFind(more) };
+    const shop = tradeFor(r, p);
+    return { ...more, about: aboutFind(more), shop: shop && { must: shop.must, lends: shop.lends } };
   }).sort((a, b) => b.gain - a.gain);
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const out = {
@@ -1011,6 +1019,25 @@ ipcMain.handle("checkGame", (_, raw) => {
   pushCharacter();
 });
 ipcMain.handle("moveCard", (_, step, sample) => { if (step === "start") startMoving(sample); else stopMoving(step === "done"); });
+// Адрес собираем здесь сами: окно называет только место, чужую ссылку через него не открыть.
+ipcMain.handle("shop", async (_, place, wide) => {
+  const r = (exact.room() || []).find((x) => x.place === place), found = r && tradeFor(r, current(), wide === true);
+  if (!found) return { error: "Для этого места поиск собрать не из чего: польза свойств ещё не посчитана" };
+  await shell.openExternal(trade.linkOf(found.query, market.state().league));
+  return { ok: true };
+});
+// Вещь, которую игрок скопировал кнопкой на сайте. Одно нажатие, одно чтение буфера.
+ipcMain.handle("shopItem", async () => {
+  const text = await clipboard.readText();
+  if (!isItem(text || "")) return { error: "В буфере нет вещи. Нажми на сайте «Копировать» возле вещи и вернись сюда" };
+  let item = null;
+  try { item = parseItem(text); } catch (e) { journal({ error: String(e.stack || e) }); }
+  if (!item?.slot || judge(item, current(), named(worn())).error) return { error: "Такую вещь я не оцениваю: она не для твоего персонажа или её текст не узнал" };
+  const next = remember(seen, item), s = next.at(-1);
+  setSeen(stock.owned(s) ? next : stock.put(next, [s.id], "shop"));
+  updateExact();
+  return { slot: item.slot, id: s.id };
+});
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());
 ipcMain.handle("runes", () => askRunes());

@@ -99,3 +99,18 @@ test("уровень неогранённого камня отдельной с
   assert.equal(gem("Неогранённый камень умения", "Уровень: 19"), "Неогранённый камень умения (уровень 19)");
   assert.equal(gem("Uncut Skill Gem (Level 19)", "x"), "Uncut Skill Gem (Level 19)");
 });
+
+test("испорченная строка снимка не роняет карточку, остальные цены остаются", async () => {
+  const u = uniques(); u.items.Broken = "нет"; u.items.Half = [["Iron Ring", "x", 1], ["Gold Ring", 2, 30]];
+  const { m } = rig({ list: () => u });
+  await m.refresh();
+  assert.equal(m.uniqueOf("Broken", "Iron Ring"), null);
+  assert.equal(m.uniqueOf("Half", "Gold Ring").div, 2);
+  assert.equal(m.uniqueOf("Headhunter", "Heavy Belt").div, 280);
+});
+test("обмен не загрузился: лигу снимка сверить не с чем, и карточка об этом говорит", async () => {
+  const { m, t } = rig({ trades: () => new Error("нет сети") });
+  await m.refresh();
+  const a = appraise(unique("Blackheart", "Iron Ring"), m, t);
+  assert.match(a.note, /лигу цены сверить пока не с чем/); assert.match(a.note, /с лучшими числами бывает дороже/); assert.equal(a.sure, "low");
+});

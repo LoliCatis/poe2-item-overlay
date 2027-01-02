@@ -1,8 +1,8 @@
 "use strict";
 // Что из просмотренного у игрока на самом деле есть. Отмечает он сам: сундук и торговлю программа не видит и не угадывает.
-const HAVE = { yes: "Есть у меня", stash: "В сундуке", later: "На будущее", sold: "Продано", gone: "Выброшено" };
+const HAVE = { yes: "Есть у меня", stash: "В сундуке", later: "На будущее", shop: "На торговле", sold: "Продано", gone: "Выброшено" };
 // То же на карточке, где программа говорит с игроком.
-const SAY = { yes: "есть у тебя", stash: "в сундуке", later: "на будущее", sold: "продано", gone: "выброшено" };
+const SAY = { yes: "есть у тебя", stash: "в сундуке", later: "на будущее", shop: "на торговле", sold: "продано", gone: "выброшено" };
 const OWN = new Set(["yes", "stash", "later"]), LOST = new Set(["sold", "gone"]);
 const owned = (s) => OWN.has(s.have), lost = (s) => LOST.has(s.have);
 const LIMIT = 200;

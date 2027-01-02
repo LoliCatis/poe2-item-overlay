@@ -1,0 +1,58 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { gunzipSync } = require("zlib");
+const { searchFor, linkOf } = require("../src/trade");
+const { parseItem } = require("../src/item");
+
+const COLD = "#% to Cold Resistance", FIRE = "#% to Fire Resistance", LIFE = "# to maximum Life", ALL = "#% to all Elemental Resistances";
+const ring = (...lines) => ({ ...parseItem(`Item Class: Rings\nRarity: Rare\nOld\nIron Ring\n--------\nItem Level: 60\n--------\n${lines.join("\n")}`), place: "Ring 1" });
+const now = { level: 66, str: 101, dex: 122, int: 58, fire: 80, cold: 45, lightning: 60 };
+const worth = { [COLD]: { damage: 0, life: 14, at: 28 }, [LIFE]: { damage: 0, life: 6, at: 100 }, [FIRE]: { damage: 0, life: 0, at: 28 }, [ALL]: { damage: 0, life: 5, at: 10 } };
+const find = (item, more = {}) => searchFor({ place: "Ring 1", slot: "ring", worth }, item, { now, focus: "even", ...more });
+const weight = (r) => Object.fromEntries(r.query.stats[0].filters.map((f) => [f.id, f.value.weight]));
+
+test("вес это польза одного очка, бесполезное в поиск не идёт, «ко всем стихиям» дважды не считаем", () => {
+  const r = find(ring("+28% to Cold Resistance")), w = weight(r);
+  assert.deepEqual(Object.keys(w), ["pseudo.pseudo_total_cold_resistance", "pseudo.pseudo_total_life"]);
+  assert.ok(w["pseudo.pseudo_total_cold_resistance"] > w["pseudo.pseudo_total_life"]);
+  // Найденное должно быть лучше надетого, а шире значит ближе к нему.
+  assert.ok(r.min > r.worn); assert.ok(find(ring("+28% to Cold Resistance"), { wide: true }).min < r.min);
+});
+test("дух и стихия, которая без вещи упадёт ниже предела, обязательны", () => {
+  const r = find(ring("+20% to Fire Resistance", "+33 to Spirit"));
+  const must = Object.fromEntries(r.query.stats[1].filters.map((f) => [f.id, f.value.min]));
+  assert.deepEqual(must, { "explicit.stat_3981240776": 33, "pseudo.pseudo_total_fire_resistance": 15 }); // 80 − 20 + 15 = 75
+  // Запаса хватает: требовать нечего. После кампании игра снимет ещё 10, и запаса уже нет.
+  assert.equal(find(ring("+5% to Fire Resistance")).query.stats.length, 1);
+  assert.equal(find(ring("+5% to Fire Resistance"), { drop: 10 }).query.stats[1].filters[0].value.min, 5);
+});
+test("требования по персонажу без того, что давала сама вещь", () => {
+  const r = find(ring("+20 to Dexterity"));
+  assert.deepEqual(r.query.filters.req_filters.filters, { lvl: { max: 66 }, str: { max: 101 }, dex: { max: 102 }, int: { max: 58 } });
+  assert.deepEqual(r.lends, ["ловкости 20"]);
+});
+test("бюджет: без предела фильтра нет, дивайны по курсу, без курса в самих дивайнах", () => {
+  const price = (o) => find(ring("+20 to Dexterity"), o).query.filters.trade_filters?.filters.price;
+  assert.equal(price({}), undefined);
+  assert.deepEqual(price({ budget: 50 }), { max: 50 });
+  assert.deepEqual(price({ budget: 2, money: "div", rates: { exalted: 400 } }), { max: 800 });
+  assert.deepEqual(price({ budget: 2, money: "div" }), { max: 2, option: "divine" });
+});
+test("адрес: только сайт торговли, внутри тот же поиск, об игроке ни слова", () => {
+  const r = find(ring("+20 to Dexterity")), url = linkOf(r.query, "Conquerors of Wraeclast");
+  assert.match(url, /^https:\/\/www\.pathofexile\.com\/trade2\/search\/poe2\/Conquerors%20of%20Wraeclast\/H4sIAAAAAAAACq?[\w-]+$/);
+  assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(url.split("/").pop(), "base64url"))), r.query);
+});
+test("пользы нет или места на сайте нет: поиска тоже нет", () => {
+  assert.equal(searchFor({ place: "Ring 1", slot: "ring", worth: {} }, ring("+5 to Dexterity"), { now, focus: "even" }), null);
+  assert.equal(searchFor({ place: "x", slot: "jewel", worth }, ring("+5 to Dexterity"), { now, focus: "even" }), null);
+  assert.equal(find(undefined), null);
+});
+test("у местных и общих свойств разные номера", () => {
+  const { stats } = require("../src/data/trade.json"), { TIERS = require("../src/data/tiers.json").slots } = {};
+  const need = new Set(Object.entries(TIERS).filter(([s]) => !s.startsWith("jewel")).flatMap(([, g]) => Object.keys(g).flatMap((k) => k.split(" + "))));
+  for (const ref of need) assert.ok(stats[ref], ref);
+  const [local, global] = stats["#% increased Attack Speed"];
+  assert.notEqual(local, global);
+});

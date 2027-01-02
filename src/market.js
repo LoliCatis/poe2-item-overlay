@@ -18,7 +18,12 @@ for (const [en, ru] of Object.entries(DATA.names)) if (!ID.has(key(ru)) && ID.ha
 const knows = (name) => ID.has(key(name)); // такое бывает на обмене
 
 const plain = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const goodUniques = (u) => (plain(u) && plain(u.items) && Number.isFinite(u.at) && typeof u.league === "string" ? u : null);
+// Строка цены: [основа, цена в дивайнах, сколько объявлений]. Испорченную пропускаем, остальные остаются.
+const goodRow = (x) => Array.isArray(x) && Number.isFinite(x[1]) && x[1] >= 0 && Number.isFinite(x[2]);
+function goodUniques(u) {
+  if (!plain(u) || !plain(u.items) || !Number.isFinite(u.at) || typeof u.league !== "string") return null;
+  return { ...u, items: Object.fromEntries(Object.entries(u.items).map(([n, list]) => [n, Array.isArray(list) ? list.filter(goodRow) : []]).filter(([, list]) => list.length)) };
+}
 const goodTrade = (t) => (plain(t) && plain(t.goods) && plain(t.rates) && t.rates.exalted > 0 && t.rates.chaos > 0 && Number.isFinite(t.at) && typeof t.league === "string" ? t : null);
 
 function createMarket({ file, version = "", get = globalThis.fetch, now = Date.now, changed = () => {}, log = () => {} }) {
@@ -76,7 +81,7 @@ function createMarket({ file, version = "", get = globalThis.fetch, now = Date.n
     if (!list?.length) return null;
     const exact = list.filter((x) => x[0] === base), pick = exact.length ? exact : list;
     const sorted = [...pick].sort((a, b) => a[1] - b[1]), n = pick.reduce((s, x) => s + x[2], 0);
-    return { div: sorted[0][1], low: sorted[0][1], high: sorted.at(-1)[1], listed: n, at: uniques.at, league: uniques.league, few: n < THIN, old: now() - uniques.at > OLD.list, loose: !exact.length && list.length > 1, source: "list" };
+    return { div: sorted[0][1], low: sorted[0][1], high: sorted.at(-1)[1], listed: n, at: uniques.at, league: uniques.league, few: n < THIN, old: now() - uniques.at > OLD.list, loose: !exact.length && list.length > 1, unsure: !trade, source: "list" };
   }
   return {
     refresh, priceOf, uniqueOf,

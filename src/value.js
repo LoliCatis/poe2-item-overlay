@@ -14,6 +14,10 @@ const LEVELS = {
   low: { label: "Низкий потенциал", tone: "trash", keep: false },
 };
 const STRONG = 0.7, FAIR = 0.45; // доля от лучшей ступени: две верхние ступени сильные, следующие две средние
+// Ровная вещь: ни одной выдающейся строки, но нужного сразу много. EVEN: сколько верхних ступеней это даёт в сумме, EVEN_OF: из скольких свойств.
+// Числа наши: настоящих продаж, чтобы их сверить, нет (VAL-R6).
+const EVEN = 2.4, EVEN_OF = 3, WEAK = 0.3;
+const ALL_RES = "#% to all Elemental Resistances", RES = /^#% to (Fire|Cold|Lightning) Resistance$/;
 const TOP_LEVEL = 82, TOP_CASTER = 81; // с этого уровня предмета доступны все ступени
 const CASTER = ["wand", "staff", "focus"], WEAPON = ["sword1", "sword2", "axe1", "axe2", "mace1", "mace2", "spear", "dagger", "claw", "quarterstaff", "flail", "bow", "crossbow", "talisman"];
 const HOLES = { body_armour: 2, bow: 2, crossbow: 2, sword2: 2, axe2: 2, mace2: 2, quarterstaff: 2, staff: 2, talisman: 2 }; // обычный предел гнёзд, у остальных 1
@@ -77,25 +81,29 @@ function worth(item) {
   if (!base) return out("check", { why: "не узнал основу этой вещи", rules: ["VAL-00"] });
   const { table } = base, slot = table.slot, lvl = item.props.ilvl || 0, rules = [];
   const mods = ownMods(item, base), refs = new Map(mods.map((m) => [m.ref, m.value]));
-  const seen = mods.map((m) => ({ ...m, ...(rankOf(table, m, refs) || { q: null }) }));
+  const seen = whole(mods.map((m) => ({ ...m, ...(rankOf(table, m, refs) || { q: null }) })), table, slot);
   const q = (ref) => Math.max(0, ...seen.filter((m) => m.ref === ref && m.q != null).map((m) => m.q));
   const strange = [...item.unknown, ...seen.filter((m) => m.q == null).map((m) => m.text)];
 
   // --- Кому нужно ---
-  const fits = [];
+  const fits = [], evens = [];
   for (const a of DEMAND.archetypes) {
     if (a.slots && !a.slots.includes(slot)) continue;
-    let sum = 0, strong = 0, key = false, own = 0;
+    let sum = 0, strong = 0, key = false, own = 0, even = 0, of = 0;
     for (const m of seen) {
       const w = a.wants[m.ref];
       if (!w || m.q == null) continue;
       sum += w * m.q;
+      // Ко всем стихиям сразу: одна строка, а закрывает три.
+      if (w >= 2 && m.q >= WEAK) { even += m.q * (m.ref === ALL_RES ? 2 : 1); of++; }
       if (m.q >= STRONG && w >= 2) { strong++; own++; if (w >= 3) key = true; }
     }
     // Здоровье, сопротивления и скорость бега нужны всем: они усиливают свойство билда, но сами его не создают.
     const common = a.id === "any" ? 0 : seen.filter((m) => m.q >= STRONG && DEMAND.archetypes[0].wants[m.ref] >= 2 && !a.wants[m.ref]).length;
     if (strong) fits.push({ id: a.id, name: a.name, sum, strong: strong + common, key, own });
+    if (even >= EVEN && of >= EVEN_OF) evens.push({ id: a.id, name: a.name, even, of, refs: seen.filter((m) => a.wants[m.ref] >= 2 && m.q >= WEAK).map((m) => m.ref) });
   }
+  evens.sort((x, y) => y.even - x.even);
   fits.sort((x, y) => y.key - x.key || y.strong - x.strong || y.sum - x.sum);
   const best = fits[0], top = Math.max(0, ...fits.map((f) => f.strong));
 
@@ -134,13 +142,35 @@ function worth(item) {
   }
   // Свойство понято, но обычным путём на такой основе не выпадает: сущность, осквернение, кузница. Это бывает и мелочь, и редкость.
   if (strange.length) return say("check", item.unknown.length ? "одно из свойств мне незнакомо, по остальным судить рано" : "есть свойство, которого на такой основе обычно не бывает", [item.unknown.length ? "VAL-00" : "VAL-S1"]);
+  if (evens.length && !(top >= 2 && best)) return say("hope", together(evens[0], seen, item, slot), ["VAL-R6"]);
+  // Свойства для союзников и прочее, о чём наши правила молчат: сильное назвать ненужным нельзя, можно только не знать.
+  const quiet = seen.filter((m) => m.q >= STRONG && !wanted(m));
+  if (top < 2 && (quiet.length >= 3 || (slot === "sceptre" && quiet.length >= 2))) return say("check", "есть сильные свойства, спрос на которые я не изучил", ["VAL-S2"]);
   if (slot === "jewel") return top >= 2 ? say("hope", "несколько свойств для одного билда", ["VAL-J1"]) : say("plain", "особых сочетаний не вижу. Спрос на самоцветы изучен слабо", ["VAL-J2"]);
   if (top >= 2 && best) return say("hope", open ? "два сильных свойства, и есть место ещё" : "два сильных свойства для одного билда", ["VAL-R2"]);
   if (best?.key && open) return say("hope", "одно очень нужное свойство, и есть место ещё", ["VAL-R3"]);
   if (extra.length) return say("base", extra.join(", "), ["VAL-B3"]);
-  const some = seen.filter((m) => m.q >= FAIR && wanted(m) >= 2).length;
+  const some = seen.filter((m) => m.q >= FAIR && wanted(m) >= 2).reduce((n, m) => n + (m.lines || 1), 0);
   if (good.length || some >= 2) return say("plain", good.length ? "сильное свойство одно, остальное слабое" : "свойства нужные, но средние", ["VAL-R4"]);
   return say("low", item.rarity === "normal" ? "обычная основа без особенностей" : "нужных другим сильных свойств нет", ["VAL-R5"]);
+}
+// Физический урон на оружии бывает двумя строками, чистой и двойной, а бьёт их сумма: судим её как одну строку.
+const PHYS = "#% increased Physical Damage";
+function whole(seen, table, slot) {
+  const two = WEAPON.includes(slot) ? seen.filter((m) => m.ref === PHYS && m.q != null) : [];
+  if (two.length < 2) return seen;
+  const value = two.reduce((n, m) => n + m.value, 0), text = `${value}% физического урона двумя строками`;
+  const all = rankOf(table, { ref: PHYS, value }, new Map([[PHYS, value]])), top = two.reduce((a, b) => (b.q > a.q ? b : a));
+  // Сумма только добавляет: сильная двойная строка от слабой соседки хуже не становится.
+  const one = { ...top, value, lines: two.length, ...(all.q > top.q ? { ...all, text } : {}) };
+  return [one, ...seen.filter((m) => !two.includes(m))];
+}
+// Что складывается у ровной вещи: сопротивления вместе, урон оружия целиком, иначе сколько нужных свойств.
+function together(e, seen, item, slot) {
+  const mine = seen.filter((m) => e.refs.includes(m.ref)), sum = mine.reduce((n, m) => n + (RES.test(m.ref) ? m.value : m.ref === ALL_RES ? 3 * m.value : 0), 0);
+  const life = mine.find((m) => m.ref === "# to maximum Life"), dps = WEAPON.includes(slot) && item.props.aps ? Math.round((item.props.phys || 0) * item.props.aps) : 0;
+  const parts = [dps && mine.some((m) => /Physical Damage/.test(m.ref)) && `физический урон в секунду ${dps}`, sum >= 60 && `сопротивлений вместе ${Math.round(sum)}%`, life && `здоровье ${Math.round(life.value)}`].filter(Boolean);
+  return `сильна не одной строкой, а всем сразу: нужных свойств ${e.of}${parts.length ? ` (${parts.join(", ")})` : ""}`;
 }
 // Можно ли спокойно избавиться: слово для карточки. Денег не обещаем.
 const warn = (w) => (w && w.keep ? (w.level === "check" ? "Торговцу пока не продавай" : "Не продавай торговцу") : "");

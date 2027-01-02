@@ -1,0 +1,71 @@
+"use strict";
+// Поиск замены на сайте торговли. Программа к сайту не обращается: адрес поиска и есть сам поиск (JSON, gzip, base64url),
+// мы только собираем его, а открывает страницу игрок. Покупает и пишет продавцу тоже он.
+// Сайт умеет складывать свойства с весами. Вес здесь это польза одного очка свойства этому персонажу, её измерил движок,
+// поэтому ищем не «больше свойств», а «больше пользы». 100 очков это находка из прикидки «Что искать».
+const { gzipSync } = require("zlib");
+const TIERS = require("./data/tiers.json");
+const { stats: STATS } = require("./data/trade.json");
+const { slotKey } = require("./judge");
+const { gain } = require("./exact");
+
+const SITE = "https://www.pathofexile.com/trade2/search/poe2/";
+const LEAGUE = "Conquerors of Wraeclast"; // пока не загрузили цены, своей лиги программа не знает
+const CATEGORY = { ring: "accessory.ring", amulet: "accessory.amulet", belt: "accessory.belt", body_armour: "armour.chest", helmet: "armour.helmet", gloves: "armour.gloves", boots: "armour.boots", quiver: "armour.quiver", bow: "weapon.bow" };
+// Сайт отказывает слишком тяжёлым запросам: пользы от пятнадцатого свойства всё равно нет.
+const MOST = 14, CAP = 75;
+// strict: вещь должна закрыть хотя бы такую долю пути от надетой до находки. Мало вариантов: ищем шире.
+const SHARE = { usual: 0.4, wide: 0.1 };
+const MONEY = { exalted: "экзальты", div: "дивайны" };
+
+const idOf = (ref, slot) => { const s = STATS[ref]; return Array.isArray(s) ? s[s[2].includes(slot) ? 0 : 1] : s || null; };
+const ELEMENTS = { fire: "#% to Fire Resistance", cold: "#% to Cold Resistance", lightning: "#% to Lightning Resistance" };
+const ALL_RES = "#% to all Elemental Resistances", ALL_ATTR = "# to all Attributes";
+const ATTRS = { str: "# to Strength", dex: "# to Dexterity", int: "# to Intelligence" };
+// Сколько свойства на вещи. Руны не считаем: они останутся в старой, у новой будут свои.
+function has(item, ref) {
+  const wide = Object.values(ELEMENTS).includes(ref) ? ALL_RES : Object.values(ATTRS).includes(ref) ? ALL_ATTR : null;
+  return item.mods.filter((m) => !m.rune && (m.ref === ref || m.ref === wide)).reduce((n, m) => n + m.value, 0);
+}
+const round = (n, k) => Math.round(n * k) / k;
+
+// place: строка из exact.room() с пользой каждого свойства. item: что сейчас на этом месте. now: персонаж. drop: сколько стихий снимет игра после кампании.
+function searchFor({ slot, worth = {} }, item, { now, focus, drop = 0, budget = 0, money = "exalted", rates = null, wide = false }) {
+  if (!CATEGORY[slot] || !item) return null;
+  const table = TIERS.slots[slotKey(item)] || {};
+  const good = Object.entries(worth).map(([ref, e]) => ({ ref, id: idOf(ref, slot), g: gain(e, focus), at: e.at, type: table[ref]?.type }))
+    // «Ко всем стихиям» и «ко всем характеристикам» сайт уже сложил в каждую по отдельности: взять их ещё раз значит посчитать дважды.
+    .filter((x) => x.id && x.at > 0 && x.g >= 0.1 && x.ref !== ALL_RES && x.ref !== ALL_ATTR).sort((a, b) => b.g - a.g).slice(0, MOST);
+  if (!good.length) return null;
+  const top = (type) => good.filter((x) => x.type === type).slice(0, 2), find = [...top("prefix"), ...top("suffix")].reduce((n, x) => n + x.g, 0);
+  if (!(find > 0)) return null;
+  const k = 100 / find, weights = good.map((x) => ({ id: x.id, value: { weight: round(k * x.g / x.at, 1000) } })).filter((x) => x.value.weight > 0);
+  const worn = good.reduce((n, x) => n + k * x.g * has(item, x.ref) / x.at, 0);
+  const min = Math.round(worn + Math.max(5, (100 - worn) * SHARE[wide ? "wide" : "usual"]));
+
+  const must = [], notes = [], need = (ref, v) => must.push({ id: idOf(ref, slot), value: { min: Math.floor(v) } });
+  // Дух держит включённые умения: вещь беднее духом выключит одно из них.
+  const spirit = has(item, "# to Spirit");
+  if (spirit > 0) { need("# to Spirit", spirit); notes.push(`дух не меньше ${spirit}`); }
+  // Сверх предела стихия пользы не даёт, и вес у неё ноль. Но снимешь вещь, и окажешься ниже предела: столько новая должна вернуть.
+  if (!wide) for (const [el, ref] of Object.entries(ELEMENTS)) {
+    const own = has(item, ref), spare = now[el] - drop - CAP;
+    if (now[el] >= CAP && own > 0 && own - Math.max(0, spare) >= 1) { const v = Math.floor(own - Math.max(0, spare)); need(ref, v); notes.push(`${{ fire: "огонь", cold: "холод", lightning: "молния" }[el]} не меньше ${v}%`); }
+  }
+  const lends = Object.entries(ATTRS).map(([a, ref]) => [a, has(item, ref)]).filter(([, v]) => v > 0);
+  const req = Object.fromEntries([["lvl", now.level], ...Object.keys(ATTRS).map((a) => [a, now[a] - (lends.find(([x]) => x === a)?.[1] || 0)])].filter(([, v]) => v > 0 && Number.isFinite(v)).map(([n, v]) => [n, { max: Math.floor(v) }]));
+  const filters = { type_filters: { filters: { category: { option: CATEGORY[slot] }, rarity: { option: "nonunique" } } }, req_filters: { filters: req } };
+  // Без валюты сайт сам сравнивает любые цены, считая их в экзальтах.
+  const inEx = money === "div" ? (rates?.exalted ? budget * rates.exalted : null) : budget;
+  if (budget > 0) filters.trade_filters = { filters: { price: inEx ? { max: round(inEx, 10) } : { max: budget, option: "divine" } } };
+  const query = { status: { option: "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : [])], filters };
+  return { query, min, worn: Math.round(worn), must: notes, lends: lends.map(([a, v]) => `${{ str: "силы", dex: "ловкости", int: "интеллекта" }[a]} ${v}`) };
+}
+
+function encode(query) {
+  const z = gzipSync(JSON.stringify(query), { level: 9 });
+  z[8] = 0; z[9] = 10; // такую же шапку ставит сам сайт
+  return z.toString("base64url");
+}
+const linkOf = (query, league) => `${SITE}${encodeURIComponent(league || LEAGUE)}/${encode(query)}`;
+module.exports = { searchFor, linkOf, MONEY, SITE, CATEGORY };

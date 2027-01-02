@@ -4,7 +4,7 @@
 - Шрифты Philosopher и Fira Sans: SIL Open Font License 1.1, тексты лицензий лежат в `src/fonts`.
 - `src/data/tiers.json`, `src/data/passives.json`, `src/data/flasks.json`, `src/data/gems.json`, `src/data/uniques.json`, `src/data/supports.json`, `src/data/loot.json`, `src/data/market.json` и `src/data/treelines.json` собраны из [repoe-fork/poe2](https://github.com/repoe-fork/poe2), версия игры 1.0.1.2.3. Исходные данные принадлежат Grinding Gear Games.
 - `src/engine.lua` сделан по HeadlessWrapper.lua, а `src/data/bows.json` по основам луков из [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), лицензия MIT. Исходные данные принадлежат Grinding Gear Games.
-- `src/data/lines.json`, `src/data/bases.json` и `src/data/names.json` собраны из [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2) по лицензии MIT:
+- `src/data/lines.json`, `src/data/bases.json`, `src/data/names.json` и номера свойств в `src/data/trade.json` собраны из [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2) по лицензии MIT:
 
 ```
 MIT License
@@ -31,3 +31,5 @@ SOFTWARE.
 ```
 
 Цены уникальных вещей в ветке `market-data` взяты с [poe.ninja](https://poe.ninja), цены обмена программа берёт из официальной выгрузки Grinding Gear Games.
+
+- Вид ссылки на поиск торговли в `src/trade.js` повторяет [PoB Verdict](https://github.com/Swih/pob-verdict) (лицензия MIT, Copyright (c) 2026 Swih).

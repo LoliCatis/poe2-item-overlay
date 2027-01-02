@@ -16,7 +16,7 @@ function level(div, rates, shaky) {
 }
 // Насколько верить цене. Одна причина, самая важная.
 const doubt = (p) => (p.old ? "цена старая, проверь" : p.loose ? "основу не узнал, поэтому назван разброс" : p.few ? (p.source === "trade" ? "сделок мало, цена примерная" : "объявлений мало, цена примерная") : "");
-const sureOf = (p) => (p.old || p.loose || p.few ? "low" : p.source === "trade" ? "high" : "mid");
+const sureOf = (p) => (p.old || p.loose || p.few || p.unsure ? "low" : p.source === "trade" ? "high" : "mid");
 
 // Вещь, которую надевают.
 function appraise(item, market, now = Date.now()) {
@@ -29,9 +29,12 @@ function appraise(item, market, now = Date.now()) {
   if (!p) return { ...view, why: "цены на неё у меня нет", note: "" };
   const l = level(p.high, rates, p.few || p.old || p.loose), notes = [doubt(p)];
   if (item.corrupted) notes.push("осквернённая стоит иначе");
+  if (p.unsure) notes.push("лигу цены сверить пока не с чем");
+  // В коротком виде тоже: дешёвая в среднем уникальная с лучшими числами бывает дорогой.
+  notes.push("с лучшими числами бывает дороже");
   return { ...view, ...l, warn: l.keep ? "Не продавай торговцу" : "", why: "", sure: sureOf(p),
     price: { text: p.loose ? say(p.low, rates, p.high) : `примерно ${say(p.div, rates)}`, sub: `просят игроки, ${many(p.listed, "объявление", "объявления", "объявлений")}, ${clock(p.at, now)}` },
-    note: notes.filter(Boolean).join(", "), more: "Это цена обычной такой вещи. С лучшими числами бывает заметно дороже", source: "poe.ninja", league: p.league };
+    note: notes.filter(Boolean).join(", "), more: "Это цена обычной такой вещи, своих чисел твоей она не учитывает", source: "poe.ninja", league: p.league };
 }
 // Валюта, руны, сущности, камни. Путевой камень со свойствами на обмене не продают, у него цены нет.
 function appraiseLoot(thing, market, now = Date.now()) {

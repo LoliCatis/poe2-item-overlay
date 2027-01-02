@@ -59,3 +59,15 @@ test("обычное копирование без строк о префикс�
   assert.equal(see("Bows", "Heavy Bow", ["+5 to Level of all Projectile Skills", "+20 to Dexterity"]).level, "hope");
   assert.match(see("Rings", "Iron Ring", ["+6 to Dexterity"]).craft, /не меньше 5/);
 });
+
+test("ровная вещь не теряется: сопротивления вместе и весь физический урон", () => {
+  const ring = see("Rings", "Iron Ring", ["+100 to maximum Life", "+30% to Fire Resistance", "+30% to Cold Resistance", "+30% to Lightning Resistance"]);
+  assert.ok(ring.keep); assert.deepEqual(ring.rules, ["VAL-R6"]); assert.match(ring.why, /сопротивлений вместе 90%, здоровье 100/);
+  assert.equal(see("Rings", "Iron Ring", ["+40 to maximum Life", "+15% to Fire Resistance", "+15% to Cold Resistance", "+15% to Lightning Resistance"]).keep, false);
+  const bow = ["Adds 22 to 38 Physical Damage", "12% increased Attack Speed"];
+  assert.ok(see("Bows", "Dualstring Bow", ["130% increased Physical Damage", "45% increased Physical Damage", ...bow]).keep);
+});
+test("сильные свойства, спрос на которые не изучен, не зовём низким потенциалом", () => {
+  const w = see("Sceptres", "Rattling Sceptre", ["Allies in your Presence have 15% increased Attack Speed", "Allies in your Presence have 15% increased Cast Speed"]);
+  assert.notEqual(w.level, "low");
+});
