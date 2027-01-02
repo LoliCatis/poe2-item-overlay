@@ -13,6 +13,7 @@ const { pickBest, hiddenLosses } = require("./pick");
 const { own: linesOf, bar } = require("./advice");
 const outfit = require("./outfit");
 const basket = require("./basket");
+const forge = require("./forge");
 const death = require("./death");
 const { REASONS, report } = require("./disagree");
 const { openCalc } = require("./calc");
@@ -1045,6 +1046,27 @@ async function hold(item, ms) {
   await new Promise((go) => { held = { item, go }; setTimeout(go, ms); });
   held = null;
 }
+// «Было и стало»: прежний вид вещи держим, пока её не изменят снова, чтобы повторное F4 не стёрло ответ.
+let forged = null;
+function noteForge(item) {
+  const got = forge.previous(seen, item);
+  if (got) forged = { ...got, item, at: Date.now() };
+  else if (forged && Date.now() - forged.at < forge.LATELY && !forge.diff(forged.item, item) && forged.item.slot === item.slot && forged.item.name === item.name) forged.item = item;
+  else forged = null;
+}
+// Старый и новый вид движок примеряет на одно и то же место, поэтому неважно, надета вещь или нет.
+function forgeShown(item, at) {
+  if (forged?.item !== item) return null;
+  const place = (forged.place ||= at || (PLACES[item.slot] || [])[0]), { old, change } = forged;
+  if (!place || isFlask(item.slot)) return { change };
+  if (!exact.state().ready) return { change, waiting: exact.state().busy };
+  const key = JSON.stringify([idOf(old), idOf(item), place, laterPenalty()]);
+  exact.askOutfit("forge", key, laterPenalty(), (compare) => outfit.measure({ set: { [place]: -1 }, extra: -2, places: [place] }, compare), (id) => (id === -1 ? old : item));
+  const got = exact.outfit("forge", key);
+  if (got === "wait") return { change, waiting: true };
+  const e = got?.picks?.[0]?.e;
+  return { change, ...(e ? forge.verdict(e, profile, linesOf(item, exact.get(item)?.missed || []).filter((t) => change.came.includes(t) || change.moved.some((m) => m.text === t))) : {}) };
+}
 async function judgeItem(item) {
   if (took !== item) took = null;
   renewWorn(item);
@@ -1055,6 +1077,7 @@ async function judgeItem(item) {
     store();
   }
   if (!result.error) {
+    noteForge(item);
     const next = remember(seen, item);
     const id = next[next.length - 1].id;
     if (rank([next[next.length - 1]], current(), worn()).length) latest = id;
@@ -1086,7 +1109,7 @@ function draw(item) {
   const on = named(worn()).find((w) => sameItem(w, item));
   const result = { ...(found || (on ? wornCard(on, item, near) : judge(item, current(), named(worn())))), wearKey: profile.wearKey, fresh: freshness() };
   // Надетую вещь с новыми рунами соперницей самой себе не считаем.
-  const own = !on && !result.error && named(worn()).find((w) => w.slot === item.slot && sameBody(w, item));
+  const own = !on && !result.error && named(worn()).find((w) => w.slot === item.slot && sameBody(w, item)), spot = on || own || named(worn()).find((w) => reforged(w, item)), turned = result.error ? null : forgeShown(item, spot?.place || result.compare?.place);
   if (own) Object.assign(result, { compare: null, runes: null, waiting: false, sure: null, advice: { label: "Это твоя вещь", why: `руны в ней изменились. Нажми ${profile.wearKey}, и я их учту`, tone: "good", go: false } });
   // Имя, основа и уровень те же, но разошлось многое. Сами не решаем, её ли это новый вид.
   else if (!on && !result.error && named(worn()).some((w) => reforged(w, item))) Object.assign(result, { compare: null, runes: null, waiting: false, sure: null, advice: { label: "Похоже, твоя вещь", why: `свойства в ней изменились. Если она на тебе, нажми ${profile.wearKey}`, tone: "good", go: false } });
@@ -1101,7 +1124,7 @@ function draw(item) {
   // Сравнили ещё не со всеми соперницами этого места или не посчитали руны: слово может смениться, и это видно.
   if (!on && !result.error && !result.waiting && result.advice && result.compare?.exact && (result.unfitted || near.some((x) => x.waiting))) result.advice = { ...result.advice, early: true };
   const fresh = on || result.error ? null : draftFor(item, seen.find((s) => s.item === item));
-  show({ ...result, ...(fresh?.view ? { compare: fresh.view, runes: null, waiting: false } : {}), draft: fresh, slip: on && slipOn(item) ? { name: slip.name } : null, ask: !on && doubt(item), sold: !on && !!asks.get(item), have: !on && returned?.item === item ? returned.say : on ? (renewed?.item === item ? renewed.say : "") : mine && mine !== "shop" ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, owned: !!on || ["yes", "stash", "later"].includes(mine), rule: runes.empty(item) ? runes.ruleOf(item) : "", runes: result.runes && { ...result.runes, cost: runesCost(result.runes.put) }, market: valued(item), source: item }, shownAt);
+  show({ ...result, forged: turned, ...(fresh?.view ? { compare: fresh.view, runes: null, waiting: false } : {}), draft: fresh, slip: on && slipOn(item) ? { name: slip.name } : null, ask: !on && doubt(item), sold: !on && !!asks.get(item), have: !on && returned?.item === item ? returned.say : on ? (renewed?.item === item ? renewed.say : "") : mine && mine !== "shop" ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, owned: !!on || ["yes", "stash", "later"].includes(mine), rule: runes.empty(item) ? runes.ruleOf(item) : "", runes: result.runes && { ...result.runes, cost: runesCost(result.runes.put) }, market: valued(item), source: item }, shownAt);
   // В журнал: через сколько после нажатия готовы руны и ответ про улучшение.
   if (slow?.item !== item) return;
   const o = options(item, current()), list = (item.slot === "jewel" || (o && !o.stop)) && place && exact.get(item)?.exact && (item.slot === "jewel" || !exact.get(item).missed.length) && variants(item, o);

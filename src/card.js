@@ -89,6 +89,16 @@ function compareBlock(c, full, why) {
   const real = parts.filter(Boolean);
   return real.length ? el("div", "block", null, ...real) : null;
 }
+// «Было и стало» после сферы или руны. Коротко три перемены, остальные по F7.
+function forgeBlock(f, full) {
+  if (!f) return null;
+  const line = (tone, mark, ...kids) => el("li", `${tone} turn`, null, el("b", "", mark), el("span", "", null, ...kids)), { gone, came, moved } = f.change;
+  const all = [...gone.map((t) => line("down", "−", t)), ...moved.map((m) => line("even", "", m.text, el("small", "", ` было ${m.from}`))), ...came.map((t) => line("up", "+", t))], shown = full ? all : all.slice(0, 4);
+  const part = (name, n) => el("span", trend(n), null, `${name} `, el("b", "", percent(n)));
+  return el("div", "block forged", null, el("h3", f.tone || "", f.label || (f.waiting ? "Изменилась. Считаю, лучше ли стало…" : "Что изменилось")),
+    f.e && el("div", "sums", null, "К прежнему виду:", part("урон", f.e.damage), part("живучесть", f.e.life), f.e.later && Math.abs(f.e.later.life - f.e.life) >= 1 ? part("после кампании живучесть", f.e.later.life) : null), f.why && el("span", "warn", upper(f.why)),
+    el("ul", "moves", null, ...shown), all.length > shown.length ? el("small", "", `И ещё перемен: ${all.length - shown.length}`) : null);
+}
 // Три самых заметных перемены. Особые свойства, которые пропадут, сверх них, а остальное открывает F7.
 const MATTERS = { "Здоровье": 0.15, "Мана": 0.05, "Дух": 0.5, "Урон по боссу": 1, "Мана при стрельбе": 3, "Шанс уклониться": 1.5, "Огонь": 1.5, "Холод": 1.5, "Молния": 1.5, "Хаос": 1, "Атак в секунду": 300, "Здоровье за убийство": 0.3, "Скорость атаки": 2, "Скорость бега": 3, "Число снарядов": 50, "Пробивание целей": 0.3, "Бонус к уровню камней": 15, "Места под обереги": 20, "Редкость находок": 0.3 };
 function shortChanges(c) {
@@ -180,6 +190,7 @@ function drawCard(card, r) {
   const add = (to, ...list) => to.append(...list.filter(Boolean));
   const said = answer(r, c);
   add(a, head(r), verdictBox(r.icon || r.slot, said));
+  if (!r.worn) add(a, forgeBlock(r.forged, full));
   // На надетой вещи рынок мешал бы: его открывает F7.
   if (r.market && (!r.mine || full)) add(a, marketBlock(r, full));
   if (c?.exact) add(a, hero(c.exact, false, c.again && c.exact.damage > 0 ? "Урон по расчёту" : undefined), againBlock(c, full));

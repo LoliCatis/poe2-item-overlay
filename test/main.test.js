@@ -663,3 +663,15 @@ test("«Отчего умер»: отметка хранится у персон
   d = ipc.character().death;
   assert.equal(d.told, null); assert.ok(d.causes.length > 5);
 });
+test("«Было и стало»: F4 до и после сферы, повторное F4 ответ не стирает", async () => {
+  const text = (...l) => ["Item Class: Rings", "Rarity: Rare", "Forge Loop", "Gold Ring", "--------", "Item Level: 61", "--------", "+41 to maximum Life", "+17% to Fire Resistance", ...l].join("\n");
+  await press("F4", text());
+  assert.equal(card().forged, null);
+  await press("F4", text("+20% to Cold Resistance"));
+  assert.deepEqual(card().forged.change, { gone: [], came: ["+20% to Cold Resistance"], moved: [] });
+  await press("F4", text("+20% to Cold Resistance"));
+  assert.equal(card().forged.change.came.length, 1);
+  await press("F4", ring("Other Loop", 30));
+  assert.equal(card().forged, null);
+  for (const n of ["Forge Loop", "Other Loop"]) ipc.forget(row(n).id);
+});
