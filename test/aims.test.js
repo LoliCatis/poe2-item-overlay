@@ -64,6 +64,9 @@ test("закреплённое держится на любой ступени �
   assert.equal(look(gloves).fits(gloves), true);
 });
 test("закрепить то, чего сайт не найдёт, нельзя, а мусор в настройках пропадает", () => {
+  // 17 сложились из основы (8) и свойства (9): одним свойством столько не бывает, держим то, что написано в «Ищем».
+  const ALL = "#% to all Elemental Resistances", ring = make("Rings", "Prismatic Ring", [], "+9% to all Elemental Resistances", "+8% to all Elemental Resistances");
+  assert.deepEqual(locksOf([ALL], { slot: "ring", item: ring, worth: { [ALL]: { at: 13 } } }), { [ALL]: 13 });
   assert.deepEqual(locksOf(["#% Surpassing chance to Pierce a target"], { slot: "quiver", item: make("Quivers", "Broadhead Quiver", [], "100% chance to Pierce an Enemy"), worth: { "#% Surpassing chance to Pierce a target": { at: 500 } } }), {});
   assert.deepEqual(cleanLocks({ Gloves: ["# to maximum Life", "# to maximum Life", 5, "ерунда"], Нос: ["# to maximum Life"], Belt: "x" }, ["Gloves", "Belt"]), { Gloves: ["# to maximum Life"] });
   assert.deepEqual(cleanLocks(null, ["Gloves"]), {});
