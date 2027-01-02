@@ -1697,7 +1697,16 @@ async function steadyTest() {
 async function lensTest() {
   const has = await lens.ask({ cmd: "has", tag: "ru-RU" });
   console.log("OCR", JSON.stringify(has));
-  if (!has.has) { if (process.env.SELF_TEST_OCR) throw new Error("В Windows нет чтения русского текста"); return; }
+  if (!has.has) {
+    if (process.env.SELF_TEST_OCR) throw new Error("В Windows нет чтения русского текста");
+    // Русского нет: проверяем хотя бы снимок экрана и само чтение на английском.
+    if ((await lens.ask({ cmd: "has", tag: "en-US" })).has) {
+      const r = await lens.ask({ cmd: "read", tag: "en-US", any: true });
+      console.log("OCR EN", JSON.stringify({ ms: r.ms, rect: r.rect, error: r.error, lines: r.passes?.map((p) => p.length) }));
+      if (!r.passes) throw new Error("Экран не прочитан");
+    }
+    return lens.stop();
+  }
   const page = new BrowserWindow({ width: 1500, height: 480, frame: false, alwaysOnTop: true, webPreferences });
   await page.loadFile(path.join(__dirname, "lens-sample.html"));
   page.focus();
