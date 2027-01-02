@@ -1031,7 +1031,8 @@ const lens = createLens({
   },
   spawn: () => utilityProcess.fork(path.join(__dirname, "ocr-worker.js"), [], { serviceName: "Чтение списка" }),
   toDip: (rect) => (rect ? screen.screenToDipRect(null, rect) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds),
-  market, active: () => gameActive(), pressed: (vk) => win.pressed(vk), log: journal,
+  market, active: () => SELF_TEST || gameActive(), // в самопроверке игры нет, а окно, спрятанное посреди снимка, снимок не отдаёт никогда
+  pressed: (vk) => win.pressed(vk), log: journal,
   keys: () => ({ list: profile.listKey, item: profile.hotkey }),
 });
 async function readList() {
@@ -1768,7 +1769,7 @@ async function lensTest() {
     console.log("LENS", JSON.stringify({ from: q.any ? "экран" : "картинка", ms: r.ms, rect: r.rect, lost, odd, text: lost.length || odd.length ? r.passes.map((p) => p.map((l) => l.map((x) => x.text).join(" "))) : undefined }));
     if (odd.length || lost.length) throw new Error("Список на экране прочитан неверно");
     if (q.any && process.env.SELF_TEST_LENS) {
-      const shown = lens.display(rows, r.rect); // игры на экране нет, поэтому цены сразу уйдут: снимаем раньше
+      const shown = lens.display(rows, r.rect);
       await shown;
       await sleep(60);
       fs.writeFileSync(process.env.SELF_TEST_LENS, (await lens.picture()).toPNG());
