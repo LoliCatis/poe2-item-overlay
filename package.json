@@ -1,7 +1,7 @@
 {
   "name": "poe2-item-overlay",
   "productName": "PoE2 Item Overlay",
-  "version": "0.1.0",
+  "version": "0.31.0",
   "description": "Оценка вещей Path of Exile 2 поверх игры",
   "author": "LoliCatis",
   "private": true,
@@ -11,13 +11,27 @@
     "test": "node --test test/*.test.js",
     "build": "electron-builder --win zip --publish never"
   },
-  "dependencies": { "koffi": "3.6.0" },
-  "devDependencies": { "electron": "45.8.3", "electron-builder": "26.18.0" },
+  "dependencies": {
+    "koffi": "3.6.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
   "build": {
     "appId": "io.github.lolicatis.poe2itemoverlay",
-    "files": ["src/**/*", "package.json", "THIRD_PARTY.md"],
-    "asarUnpack": ["**/*.node"],
+    "files": [
+      "src/**/*",
+      "package.json",
+      "THIRD_PARTY.md"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
     "artifactName": "PoE2-Item-Overlay-${version}.zip",
-    "win": { "target": "zip", "signAndEditExecutable": false }
+    "win": {
+      "target": "zip",
+      "signAndEditExecutable": false
+    }
   }
 }

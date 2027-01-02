@@ -16,6 +16,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Path of Building для проверки точного расчёта
+        uses: actions/checkout@v4
+        with:
+          repository: PathOfBuildingCommunity/PathOfBuilding-PoE2
+          ref: 60e8e7c4b761f12421c6b883e17cf6fa7a94ab65 # выпуск 0.28.1, он же стоит у игроков
+          path: pob
+          sparse-checkout: |
+            src
+            runtime
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -23,8 +32,11 @@ jobs:
         shell: pwsh
         run: |
           $env:SELF_TEST_PNG = "$pwd\dist\self-test.png"
-          $p = Start-Process "dist\win-unpacked\PoE2 Item Overlay.exe" -ArgumentList "--self-test" -PassThru
-          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Самопроверка зависла" }
+          $env:SELF_TEST_POB = "$pwd\test\pob-sample.xml"
+          $env:POB_ENGINE = "$pwd\pob"
+          $p = Start-Process "dist\win-unpacked\PoE2 Item Overlay.exe" -ArgumentList "--self-test" -PassThru -RedirectStandardOutput dist\self-test.txt -RedirectStandardError dist\self-test-err.txt
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content dist\self-test.txt, dist\self-test-err.txt; throw "Самопроверка зависла" }
+          Get-Content dist\self-test.txt, dist\self-test-err.txt
           if ($p.ExitCode -ne 0) { throw "Самопроверка не прошла: $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:

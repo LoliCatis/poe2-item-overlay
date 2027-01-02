@@ -2,6 +2,7 @@
 // Разбирает текст, который игра кладёт в буфер обмена, на русском и английском.
 const LINES = require("./data/lines.json");
 const BASES = require("./data/bases.json");
+const FLASKS = Object.entries(require("./data/flasks.json")).flatMap(([en, b]) => [[en.toLowerCase(), b.kind], [b.ru.toLowerCase(), b.kind]]);
 
 const CLASSES = {
   "Bows": "bow", "Луки": "bow",
@@ -13,6 +14,10 @@ const CLASSES = {
   "Helmets": "helmet", "Шлемы": "helmet",
   "Gloves": "gloves", "Перчатки": "gloves",
   "Boots": "boots", "Обувь": "boots",
+  "Life Flasks": "life_flask", "Флаконы жизни": "life_flask",
+  "Mana Flasks": "mana_flask", "Флаконы маны": "mana_flask",
+  "Charms": "charm", "Обереги": "charm",
+  "Jewels": "jewel", "Самоцветы": "jewel",
 };
 const RARITY = {
   Normal: "normal", Magic: "magic", Rare: "rare", Unique: "unique",
@@ -28,14 +33,49 @@ const PROPS = {
   "Cold Damage": "ele", "Урон от холода": "ele",
   "Fire Damage": "ele", "Урон от огня": "ele",
   "Attacks per Second": "aps", "Атак в секунду": "aps",
+  "Quality": "quality", "Качество": "quality",
   "Item Level": "ilvl", "Уровень предмета": "ilvl",
 };
 const MARK = /\s*\((implicit|rune|added rune|enchant|crafted|fractured|desecrated)\)$/;
+const RUNE = /\((?:added )?rune\)$/;
 const UNSCALABLE = /\s+—\s+(Unscalable Value|Неизменяемое значение)$/;
 const NUMBER = /[+-]?\d+(?:[.,]\d+)?(?:\(-?\d[^)]*\))?/g;
+// В русских данных у редкости находок два имени: на вещи «#% повышение редкости найденных предметов».
+const ALIAS = { "#% increased Rarity of Items found": "#% increased Rarity of Items found in Map" };
 const BASE_NAMES = Object.keys(BASES).sort((a, b) => b.length - a.length);
 
-const isItem = (text) => /^(Item Class|Класс предмета): /.test(text);
+// Русский текст стата по его английскому имени, числа подставляем свои.
+const RU = {};
+for (const [text, [ref, sign]] of Object.entries(LINES.ru)) if (!sign && !RU[ref]) RU[ref] = text;
+for (const [from, to] of Object.entries(ALIAS)) if (RU[from]) RU[to] = RU[from];
+// По-русски похищение на самом луке и на кольце написано одинаково, а свойства это разные.
+const ON_WEAPON = Object.fromEntries(["Life", "Mana"].map((x) => [`Leech #% of Physical Attack Damage as ${x}`, `Leeches #% of Physical Damage as ${x}`]));
+for (const [from, to] of Object.entries(ON_WEAPON)) RU[to] ||= RU[from];
+function russian(ref, values) {
+  let i = 0;
+  const t = (RU[ref] || ref).replace(/#/g, () => String(Math.round((values[i++] ?? 0) * 100) / 100).replace(".", ","));
+  const plus = /^# (к|to) |^#% (к|to) /.test(RU[ref] || ref) && values[0] > 0 ? "+" : "";
+  return plus + t[0].toUpperCase() + t.slice(1);
+}
+
+function slotOf(itemClass, base) {
+  const key = BASES[base] ? base : BASE_NAMES.find((b) => BASES[b] !== "jewel" && base.includes(b));
+  const flask = !CLASSES[itemClass] && !key && FLASKS.find(([n]) => base.toLowerCase().includes(n));
+  return CLASSES[itemClass] || (flask && (flask[1] === "charm" ? "charm" : `${flask[1]}_flask`)) || (key && BASES[key]) || (/jewel|самоцвет/i.test(itemClass) ? "jewel" : null);
+}
+// Основа самоцвета по-английски. У волшебных она внутри имени и с маленькой буквы.
+const JEWELS = { "вневременной самоцвет": "Timeless Jewel", "утерянный рубин": "Time-Lost Ruby", "утерянный изумруд": "Time-Lost Emerald", "утерянный сапфир": "Time-Lost Sapphire", "утерянный алмаз": "Time-Lost Diamond",
+  "рубин": "Ruby", "изумруд": "Emerald", "сапфир": "Sapphire", "алмаз": "Diamond" };
+const JEWEL_RU = Object.fromEntries(Object.entries(JEWELS).map(([ru, en]) => [en, ru[0].toUpperCase() + ru.slice(1)]));
+function jewelBase(name) {
+  const low = name.toLowerCase();
+  return (Object.entries(JEWELS).find(([ru, en]) => low.includes(ru) || low.includes(en.toLowerCase())) || [])[1] || null;
+}
+const RADIUS = [[/^(Very Large|Очень больш)/i, "Very Large"], [/^(Small|Мал)/i, "Small"], [/^(Medium|Средн)/i, "Medium"], [/^(Large|Больш)/i, "Large"]];
+
+// В начале бывает метка кодировки или пустая строка, \s убирает и то и другое.
+const isItem = (text) => /^\s*(Item Class|Класс предмета):\s/.test(text);
+const looksLikeItem = (text) => isItem(text) || (/^-{8}\r?$/m.test(text) && /^\s*(Rarity|Редкость):/m.test(text));
 const num = (s) => parseFloat(s.replace(",", "."));
 const ranges = (s) =>
   [...s.matchAll(/(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)/g)].reduce((sum, m) => sum + (num(m[1]) + num(m[2])) / 2, 0);
@@ -59,10 +99,30 @@ function matchLine(raw) {
     const hit = LINES.ru[out] || LINES.en[out];
     if (hit) {
       const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 1;
-      return { ref: hit[0], value: avg * (hit[1] || 1), text: line.replace(/(\d)\(-?\d[^)]*\)/g, "$1") };
+      return { ref: ALIAS[hit[0]] || hit[0], value: avg * (hit[1] || 1), values, text: line.replace(/(\d)\(-?\d[^)]*\)/g, "$1") };
     }
   }
   return null;
+}
+
+// Одно свойство бывает в несколько строк: «Меняется каждые 5 секунд: …». По частям смысл другой.
+function takeMod(lines, i) {
+  for (const n of [4, 3, 2, 1]) {
+    const part = lines.slice(i, i + n);
+    if (part.length < n || (n > 1 && part.some((l) => /^[{(]/.test(l)))) continue;
+    const hit = matchLine(part.join(" "));
+    if (hit) return { hit, used: n };
+  }
+  return { hit: null, used: 1 };
+}
+
+// Игра пишет на флаконе готовые числа, уже со всеми его свойствами: «Восстанавливает 1310 здоровья за 4 с», «Тратит 10 из 75 зарядов».
+const FLASK_SLOT = /_flask$|^charm$/;
+function readFlask(item, line) {
+  const clean = line.replace(/\((augmented|усилено)\)/gi, ""), n = (clean.match(/\d+(?:[.,]\d+)?/g) || []).map(num), put = (o) => { item.flask = { ...item.flask, ...o }; };
+  if (/заряд|charges/i.test(clean)) { if (n.length === 2) put({ use: n[0], max: n[1] }); }
+  else if (/^(Recovers|Восст)/i.test(clean) && n.length === 2) put({ amount: n[0], seconds: n[1] });
+  else if (/^(Lasts|Длит|Действ)/i.test(clean) && n.length === 1) put({ seconds: n[0] });
 }
 
 function parseItem(text) {
@@ -79,20 +139,27 @@ function parseItem(text) {
     if (!names.length && sections.length) names = sections.shift();
   }
   const base = names[names.length - 1] || "";
-  const baseKey = BASES[base] ? base : BASE_NAMES.find((b) => base.includes(b));
-  const slot = CLASSES[itemClass] || (baseKey && BASES[baseKey]) || null;
+  const slot = slotOf(itemClass, base);
 
   const item = {
     itemClass, rarity, slot,
     name: names[0] || "", base: names.length > 1 ? base : "",
     props: {}, requires: {}, mods: [], unknown: [], unidentified: false,
+    v: 3, // со второй версии запись хранит качество и многострочные свойства, с третьей гнёзда и отметку рун
   };
+  // Гнёзда под руны. Строки нет, значит нет и гнёзд: игра пишет её всегда.
+  item.sockets = 0;
   const advanced = /^\{.+\}$/m.test(text);
   let seenLevel = false;
   for (const section of sections) {
-    let inMod = false;
-    for (const line of section) {
+    let inMod = false, tier = 0;
+    const before = item.mods.length, silent = [];
+    for (let i = 0; i < section.length; i++) {
+      const line = section[i];
+      if (/^(Twice Corrupted|Corrupted|Sanctified|Осквернено|Дважды осквернено|Освящено|Неизменяемый|Отражено|Mirrored)$/.test(line)) { item.corrupted = true; continue; }
       if (/^(Unidentified|Неопознано)/.test(line)) { item.unidentified = true; continue; }
+      if (/^[^:]{1,20}: ~(b\/o|price)\s/i.test(line)) continue; // цена, которую продавец написал на вещи: «Note: ~b/o 5 exalted»
+      if (/^(?:[^:]{1,20}:\s*)?\d+\s*[xх×]?\s*(Сфера хаоса|Сфера возвышения|Божественная сфера|Chaos Orb|Exalted Orb|Divine Orb)$/i.test(line)) continue; // то же словами
       const req = line.match(/^(?:Requires|Требуется): (.+)$/);
       if (req) {
         const r = req[1];
@@ -105,6 +172,10 @@ function parseItem(text) {
         };
         continue;
       }
+      const holes = !inMod && line.match(/^(?:Sockets|Гн[её]зда): ([S ]+)$/);
+      if (holes) { item.sockets = holes[1].replace(/ /g, "").length; continue; }
+      // Строка про гнёзда есть, но записана незнакомо: это «не знаю», а не «пустых нет».
+      if (!inMod && /^(?:Rune Sockets|Sockets|Гн[её]зд[а-яё]*)[^:]*:/i.test(line)) { item.sockets = null; item.socketsUnread = true; continue; }
       const prop = !inMod && line.match(/^([^:{]+): (.+)$/);
       if (prop && PROPS[prop[1]]) {
         const key = PROPS[prop[1]];
@@ -113,16 +184,36 @@ function parseItem(text) {
         else item.props[key] = num(prop[2]);
         continue;
       }
-      if (/^\{.+\}$/.test(line)) { inMod = true; continue; }
+      if (FLASK_SLOT.test(slot) && !inMod && !seenLevel) readFlask(item, line);
+      const radius = slot === "jewel" && !inMod && line.match(/^(?:Radius|Радиус): (.+)$/);
+      if (radius) { item.props.radius = (RADIUS.find(([re]) => re.test(radius[1])) || [])[1]; continue; }
+      if (/^\{.+\}$/.test(line)) {
+        inMod = true;
+        // Занятые места считаем по заголовкам игры: одно свойство бывает в две строки.
+        const kind = /префикс|prefix/i.test(line) ? "prefix" : /суффикс|suffix/i.test(line) ? "suffix" : "";
+        if (kind) { item.affixes ||= { prefix: 0, suffix: 0 }; item.affixes[kind]++; }
+        // Тир пишет сама игра, сами его не угадываем.
+        tier = parseInt((line.match(/\((?:Tier|Уровень): (\d+)\)/) || [])[1], 10) || 0;
+        continue;
+      }
       if (line.startsWith("(")) continue;
       const marked = MARK.test(line);
       if (!(inMod || marked || (!advanced && seenLevel))) continue;
-      const hit = matchLine(line);
-      if (hit) item.mods.push(hit);
+      const { hit, used } = takeMod(section, i);
+      i += used - 1;
+      // От руны это свойство или своё: по рунам видно, сколько гнёзд занято.
+      const rune = RUNE.test(line.replace(UNSCALABLE, ""));
+      if (rune && !hit) item.runeUnknown = true;
+      if (hit) item.mods.push({ ...hit, ...(tier ? { tier } : {}), ...(rune ? { rune } : {}) });
       else if (inMod || marked || /\d/.test(line)) item.unknown.push(line.replace(/(\d)\(-?\d[^)]*\)/g, "$1"));
+      else silent.push(line);
     }
+    // Свойство без чисел в тексте без подробностей узнаём по соседям: пояснения игра пишет отдельным блоком.
+    // Художественное описание уникальной вещи тоже стоит отдельно, сюда оно не попадёт.
+    if (item.mods.length > before && ["rare", "magic", "unique"].includes(rarity)) item.unknown.push(...silent);
   }
+  if (slot === "bow") for (const m of item.mods) m.ref = ON_WEAPON[m.ref] || m.ref;
   return item;
 }
 
-module.exports = { isItem, parseItem, matchLine };
+module.exports = { jewelBase, JEWEL_RU, isItem, looksLikeItem, parseItem, matchLine, takeMod, slotOf, russian, RARITY };

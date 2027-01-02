@@ -6,6 +6,7 @@ const user32 = koffi.load("user32.dll");
 const GetForegroundWindow = user32.func("void* __stdcall GetForegroundWindow()");
 const GetWindowTextW = user32.func("int __stdcall GetWindowTextW(void* hwnd, _Out_ uint16_t* text, int max)");
 const GetClipboardSequenceNumber = user32.func("uint32_t __stdcall GetClipboardSequenceNumber()");
+const IsClipboardFormatAvailable = user32.func("int __stdcall IsClipboardFormatAvailable(uint32_t format)");
 const keybd_event = user32.func("void __stdcall keybd_event(uint8_t vk, uint8_t scan, uint32_t flags, uintptr_t extra)");
 
 const CTRL = [0x11, 0x1d], C = [0x43, 0x2e], UP = 2;
@@ -27,4 +28,5 @@ function pressCopy() {
   }, 25);
 }
 
-module.exports = { activeTitle, pressCopy, clipboardStamp: () => GetClipboardSequenceNumber() };
+const UNICODE_TEXT = 13;
+module.exports = { activeTitle, pressCopy, clipboardHasText: () => IsClipboardFormatAvailable(UNICODE_TEXT) !== 0, clipboardStamp: () => GetClipboardSequenceNumber() };
