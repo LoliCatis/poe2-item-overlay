@@ -231,6 +231,9 @@ function shopBlock(r) {
 const purse = el("input");
 Object.assign(purse, { type: "number", min: 0, step: "any", placeholder: "без предела", id: "budget" });
 purse.addEventListener("change", () => { tries.clear(); save({ budget: purse.value === "" ? 0 : Number(purse.value) }); });
+const upto = el("input");
+Object.assign(upto, { type: "number", min: 0, max: 100, step: 1, placeholder: "любой", id: "upto" });
+upto.addEventListener("change", () => { tries.clear(); save({ upto: upto.value === "" ? 0 : Number(upto.value) }); });
 function shopBar(c, help) {
   if (document.activeElement !== purse) purse.value = c.profile.budget || "";
   const money = el("select");
@@ -240,7 +243,8 @@ function shopBar(c, help) {
   money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
   const choose = (name, list, value, done) => { const s = el("select"); s.append(...list.map(([v, t]) => new Option(t, v))); s.value = value; s.addEventListener("change", () => { tries.clear(); done(s.value); }); return el("label", "", name, s); };
   const how = c.refits ? choose("Покупаю", [["farmer", `Весь набор заново: ${c.refits}`], ["", "По одной вещи"]], c.profile.refit, (v) => save({ refit: v })) : null;
-  const level = choose("Уровень вещи", [[0, `до ${c.now.level}, мой`], ...[3, 5, 10].map((n) => [n, `до ${c.now.level + n}`]), [-1, "любой"]], c.profile.reach, (v) => save({ reach: Number(v) }));
+  if (document.activeElement !== upto) upto.value = c.profile.upto || "";
+  const level = el("label", "", "Уровень вещи до", upto);
   return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Найти лучшую на странице", shopItem), el("div", "purse-more", null, how, level), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Там нажми Ctrl+A и Ctrl+C, вернись и нажми «Найти лучшую на странице»: я примерю на тебя все вещи сразу и назову лучшую."));
 }
 
@@ -262,7 +266,7 @@ function dropsOf(x) {
 // Ответ на главный вопрос: какую вещь со страницы брать. Выбирает main.js (src/pick.js). Пока не посчитаны все, победителя не называем.
 function pageBest(c) {
   const r = c.pick, n = MANY(r.all, "вещи", "вещей", "вещей"), { best } = r;
-  const set = c.refit && best && best.set != null, later = best?.tall ? el("p", "warn", `Наденешь с ${best.level} уровня, у тебя ${c.now.level}.`) : null;
+  const set = c.refit && best && best.set != null, later = best?.tall ? el("p", "warn", `Наденешь с ${best.level} уровня.`) : null;
   const box = (title, tone, ...kids) => { const s = el("section", `plate winner ${tone}`, null, el("h2", "", title), ...kids); s.setAttribute("aria-live", "polite"); return s; };
   if (!r.done && !r.waiting && !c.exact.on && !c.exact.busy) return box("Сравнить пока не могу", "unknown", el("p", "", "Нужен Path of Building рядом с программой и импортированный персонаж."));
   if (r.waiting || (!r.done && r.fits && c.exact.busy)) return box("Примеряю вещи на тебя", "unknown", el("p", "", `Осталось ${r.waiting || r.fits} из ${r.all}.`));
@@ -297,10 +301,10 @@ function drawMarket(c) {
     el("div", "", null, el("b", "", r.x.advice.label), el("small", "", r.e ? say(r.e) : upper(r.x.advice.why))),
     el("div", "cost", null, el("strong", "", r.ask ? asked(r.ask) : "цены нет"), el("small", "", r.over ? "дороже твоего предела" : r.rate ? `${short(r.rate)} экз. за 1% пользы` : !r.ask ? "продавец её не указал" : r.ask.firm ? "" : "можно торговаться")),
     el("div", "buttons", null, button("Купил", () => window.api.have([r.id], "yes")), button("Убрать", () => window.api.forget(r.id))));
-  const typing = document.activeElement === purse;
+  const typing = [purse, upto].find((x) => x === document.activeElement);
   $("page-market").replaceChildren(...(c.pick ? [pageBest(c)] : []), el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Пролистай страницу поиска вниз, нажми на ней Ctrl+A и Ctrl+C, потом здесь «Найти лучшую на странице». Сам я сайт открыть не могу: правила игры запрещают программам читать его."), rows.length > 1 ? sort : null),
     el("div", "plate", null, ...(rows.length ? rows.map(line) : [el("div", "block", null, "Пока пусто. ", button("Открой поиск", () => go("plan"), "link"), ", на странице сайта нажми Ctrl+A и Ctrl+C и вернись сюда.")])));
-  if (typing) purse.focus({ preventScroll: true });
+  if (typing) typing.focus({ preventScroll: true });
 }
 
 // --- Что менять ---
@@ -351,9 +355,9 @@ function drawPlan(c) {
       find?.setAttribute("aria-label", `Найти на торговле: ${placeName(r.slot, r.place)}`);
       return el("div", "seek", null, b, find);
     }))] : [wait]));
-  const typing = document.activeElement === purse;
+  const typing = [purse, upto].find((x) => x === document.activeElement);
   $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), nextPlate(c), weak, finds), el("div", "stack", null, slots)));
-  if (typing) purse.focus({ preventScroll: true });
+  if (typing) typing.focus({ preventScroll: true });
 }
 
 // --- Комплект ---
