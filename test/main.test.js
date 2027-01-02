@@ -675,3 +675,11 @@ test("«Было и стало»: F4 до и после сферы, повтор
   assert.equal(card().forged, null);
   for (const n of ["Forge Loop", "Other Loop"]) ipc.forget(row(n).id);
 });
+
+test("уровень, указанный рукой, действует, пока файл его не догнал, и файл не меняет", async () => {
+  const was = (await ipc.character()).build.level, at = async (n) => { await ipc.save({ levelNow: n }); return ipc.character(); };
+  const up = await at(was + 3);
+  assert.equal(up.now.level, was + 3); assert.equal(up.build.level, was);
+  assert.equal((await at(was - 1)).now.level, was, "ниже файла не опускаем");
+  assert.equal((await at(0)).now.level, was);
+});

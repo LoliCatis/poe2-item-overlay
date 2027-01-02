@@ -280,7 +280,7 @@ details[open]:not(.deed)>summary::before{transform:rotate(45deg)}
 .orbs b,.orbs span{display:block}.orbs b{font-size:21px;line-height:1.15}.orbs span,.orbs small{color:var(--dim)}.orbs small{display:block;font-size:15px}
 .orbs .low b{color:#f58370}.orbs .warnish b{color:#efc35c}.orbs .then{color:#efc35c}
 .orbs .fire{--e:#a8431f}.orbs .cold{--e:#2c6f9e}.orbs .lightning{--e:#9a8420}.orbs .chaos{--e:#74408c}
-.source{color:var(--dim)}.source .link{padding:0;min-height:0}
+.source{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;color:var(--dim);margin-bottom:8px}.source label{display:flex;align-items:center;gap:8px}.source input{width:70px;min-height:32px;padding-block:2px;color:var(--text)}.source .link{padding:0;min-height:0}
 .todo{display:grid;gap:18px}.todo .plate{padding:18px 20px}
 .todo details p,.self details p,.picker details p{color:var(--dim);margin-top:6px}
 .self .facts{display:flex;flex-wrap:wrap;gap:4px 22px;margin:10px 0;color:var(--dim)}.self .facts b{color:var(--text)}

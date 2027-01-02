@@ -35,6 +35,9 @@ function nextCard(c) {
   const why = [n.why, ...(s?.more || [])].filter(Boolean);
   return box(el("p", "deedname", title), n.e ? el("div", "gains", null, ...[["Урон", n.e.damage], ["Живучесть", n.e.life]].filter((x) => tone(x[1]) !== "even").map((x) => shift(...x)), then && !soon ? shift("Живучесть", n.e.later.life) : null) : null, el("p", "stage", stage), el("div", "buttons", null, look, all), why.length ? more("Почему", ...why.map((t) => el("p", "", t))) : null);
 }
+const grew = el("input");
+Object.assign(grew, { type: "number", min: 1, max: 100, step: 1, id: "levelNow" });
+grew.addEventListener("change", () => { if (grew.reportValidity() && grew.value) save({ levelNow: grew.valueAsNumber }); });
 function drawHome(c) {
   const s = c.sheet, n = s.now, auto = c.build && !c.profile.manual, dry = n.mana?.seconds != null;
   const big = el("div", "bigs", null, ...[["attack", "physical", "Урон", n.damage], ["attack", "accuracy", "По боссу", n.boss], ["defence", "life", "Здоровье", n.life], ["defence", "evasion", "Уклонение", n.evade, "%"]].filter((x) => x[3] != null).map(([kind, ic, name, v, unit = ""]) => el("div", kind, null, el("strong", "", number(v) + unit), el("span", "", null, icon(ic), name))));
@@ -42,13 +45,15 @@ function drawHome(c) {
     sideOf("attack", "physical", "Атака", pair("Атак в секунду", n.rate ? two(n.rate) : null), pair("Снарядов", n.arrows ?? null), pair("Скорость снарядов", n.flight != null ? signed(n.flight) + "%" : null), pair("Пронзание", n.pierce != null ? `${number(n.pierce)}%` : null)),
     sideOf("supply", "mana", "Ресурсы", pair("Мана", n.pool != null ? number(n.pool) : null, n.mana ? (dry ? `на ${n.mana.seconds} с` : "не кончается") : "", dry && n.mana.seconds < 30), pair("Возврат маны", n.manaRegen != null ? `${two(n.manaRegen, 1)} в с` : null), pair("Дух", n.spirit != null ? number(n.spirit) : null, n.spiritFree != null ? `свободно ${number(n.spiritFree)}` : ""), pair("Бег", n.run != null ? `+${n.run}%` : null))].filter(Boolean));
   const notes = auto && c.exact.damage ? more("Подробнее о числах", el("div", "facts", null, ...[["Сила", c.now.str], ["Ловкость", c.now.dex], ["Интеллект", c.now.int]].filter((x) => x[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", number(v))))), damageNote(c.exact)) : null;
-  // Уровень в игре растёт, а файл нет: говорим, откуда он, и даём обновить тут же.
-  const source = auto ? el("p", "source", null, `Числа и ${c.now.level} уровень из файла, ${when(c.sync?.changed || c.build.time)}. `, button("В игре уже выше?", () => go("sync"), "link")) : el("p", "source", "Числа вписаны вручную.");
-  const alerts = c.alerts, shown = (list) => list.map((a) => { const b = button(null, () => go(a.tab), `alert ${a.level === "bad" ? "bad" : ""}`); b.append(el("i", "", "!"), el("span", "", a.text, a.more ? el("small", "", a.more) : null)); return b; });
+  // Уровень в игре растёт раньше файла. Указать его можно тут же: вещи откроются, остальные числа обновит файл.
+  if (document.activeElement !== grew) grew.value = c.now.level;
+  const hand = auto && c.build.level < c.now.level, source = auto ? el("div", "source", null, el("label", "", "Уровень сейчас", grew), el("span", "", `${hand ? `В файле ${c.build.level}, остальные числа тоже` : "Числа"} из файла, ${when(c.sync?.changed || c.build.time)}.`), button("Обновить файл", () => go("sync"), "link")) : el("p", "source", "Числа вписаны вручную.");
+  const typing = document.activeElement === grew, alerts = c.alerts, shown = (list) => list.map((a) => { const b = button(null, () => go(a.tab), `alert ${a.level === "bad" ? "bad" : ""}`); b.append(el("i", "", "!"), el("span", "", a.text, a.more ? el("small", "", a.more) : null)); return b; });
   $("page-home").replaceChildren(
     el("section", "self", null, ...[big.childElementCount ? big : null, sides.childElementCount ? sides : null, el("div", "shield defence side-of", null, el("h3", "", null, icon("evasion"), "Сопротивления"), orbs(s)), source, notes].filter(Boolean)),
     el("div", "todo", null, nextCard(c),
       el("section", "plate", null, el("h2", "", alerts.length ? "Требует внимания" : "Всё в порядке"), ...shown(alerts.slice(0, 3)), alerts.length > 3 ? folded("alerts", `Ещё ${alerts.length - 3}`, el("div", "", null, ...shown(alerts.slice(3)))) : null, alerts.length ? null : el("p", "", "Срочного ничего нет."))));
+  if (typing) grew.focus({ preventScroll: true });
 }
 
 // --- Подбор ---

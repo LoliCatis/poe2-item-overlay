@@ -973,7 +973,7 @@ function render(c) {
   if (first && !picked) tab = "settings";
 
   $("name").textContent = b ? b.name : "Мой персонаж";
-  $("from").textContent = [`${c.now.level} уровень${auto ? " из файла" : ""}`, auto && (ASCENDANCY[b.className] || b.className), c.exact.skillName, c.goalNow ? c.goalNow.name : c.guide.title].filter(Boolean).join(", ");
+  $("from").textContent = [`${c.now.level} уровень${auto && b.level >= c.now.level ? " по файлу" : ""}`, auto && (ASCENDANCY[b.className] || b.className), c.exact.skillName, c.goalNow ? c.goalNow.name : c.guide.title].filter(Boolean).join(", ");
   const waits = toCheck(c).length + (c.sync?.newer ? 1 : 0), sync = $("refresh");
   sync.className = `btn ${c.fresh.old || waits ? "old" : ""}`;
   sync.replaceChildren("Обновить", el("small", "", b && !c.profile.manual ? `файл ${ago(c.sync?.changed || b.time)}` : c.profile.manual ? "числа вручную" : "нет персонажа"));
