@@ -19,16 +19,20 @@ function pairs(main, off) {
   if (["shield", "focus", "sceptre"].includes(off)) return true;
   return ONE.includes(main) && ONE.includes(off) && off !== "spear";
 }
+// «Кровь гиганта» держит двуручный меч, топор или булаву одной рукой. Видим это по надетой паре, тогда и замена из той же тройки вторую руку не снимает.
+const BIG = ["sword2", "axe2", "mace2"];
+const giant = (main, off) => !!off && off !== "quiver" && BIG.includes(main);
+const sameHold = (main, off, was, wasOff) => (was === main && wasOff === off) || (giant(main, off) && giant(was, wasOff));
 function placesFor(slot, worn) {
   const all = PLACES[slot] || [];
   if (!isWeapon(slot) || !worn) return all;
   const at = (p) => worn.find((w) => w.place === p)?.slot, main = at(M), off = at(O), kind = (s) => (ONE.includes(s) ? "one" : s);
-  return all.filter((p) => p === M || (off && kind(off) === kind(slot)) || pairs(main, slot) && (!off || OFF.includes(slot)));
+  return all.filter((p) => p === M || (off && kind(off) === kind(slot)) || (giant(main, off) && ["shield", "focus", "sceptre"].includes(slot)) || pairs(main, slot) && (!off || OFF.includes(slot)));
 }
 // Почему вещь этому персонажу сейчас не взять в руки.
 const handsFull = (slot, worn) => (placesFor(slot, worn).length ? "" : slot === "quiver" ? "колчан работает только с луком" : worn.find((w) => w.place === M)?.slot === "bow" ? "с луком во второй руке держат только колчан" : "твоё оружие занимает обе руки");
 // Что уйдёт с другой руки, если надеть эту вещь.
-const frees = (slot, worn) => { const off = worn.find((w) => w.place === O); return off && MAIN.includes(slot) && !pairs(slot, off.slot) && worn.find((w) => w.place === M)?.slot !== slot ? off : null; };
+const frees = (slot, worn) => { const off = worn.find((w) => w.place === O), main = worn.find((w) => w.place === M)?.slot; return off && MAIN.includes(slot) && !pairs(slot, off.slot) && !sameHold(slot, off.slot, main, off.slot) ? off : null; };
 // Какие вещи делят одно место: копьё сравнивают с надетым жезлом, а не только с копьём.
 const shares = (item, worn) => { const at = placesFor(item.slot, worn); return isWeapon(item.slot) ? worn.filter((w) => at.includes(w.place)) : worn.filter((w) => w.slot === item.slot); };
 
@@ -37,7 +41,7 @@ const groupOf = (slot, worn) => (isWeapon(slot) ? placesFor(slot, worn)[0] || `�
 // Что остаётся на персонаже, если вещи не помещаются в руки: двуручное оружие снимает вторую руку. native: пара из самого билда, она законна.
 function settle(worn, native = []) {
   const at = (list, p) => list.find((w) => w.place === p)?.slot, main = at(worn, M), off = at(worn, O);
-  if (!main || !off || pairs(main, off) || (at(native, M) === main && at(native, O) === off)) return worn;
+  if (!main || !off || pairs(main, off) || sameHold(main, off, at(native, M), at(native, O))) return worn;
   return worn.filter((w) => w.place !== O);
 }
 

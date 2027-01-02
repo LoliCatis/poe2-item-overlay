@@ -24,6 +24,9 @@ test("двуручное снимает вторую руку, а законна
   assert.equal(frees("sceptre", on("wand", "focus")), null);
   assert.deepEqual(settle(on("staff", "focus")).map((w) => w.slot), ["staff"]);
   assert.equal(settle(on("mace2", "shield"), on("mace2", "shield")).length, 2);
+  assert.equal(frees("sword2", on("mace2", "shield")), null, "«Кровь гиганта»: двуручный меч щит не снимет");
+  assert.equal(frees("staff", on("mace2", "shield")).slot, "shield");
+  assert.equal(settle(on("axe2", "shield"), on("mace2", "shield")).length, 2);
   assert.equal(groupOf("spear", on("wand", "focus")), groupOf("wand", on("wand", "focus")), "оружие сравнивают между собой");
 });
 test("у каждого вида оружия есть имя, значок и раздел торговли", () => {

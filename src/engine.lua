@@ -259,16 +259,23 @@ end
 -- PoB не следит, помещаются ли вещи в руки: с двуручным мечом он посчитал бы и щит. Лишнее из второй руки убираем сами.
 -- native: пара из самого билда. Её разрешили таланты, её не трогаем.
 local native
+local SHIELDS = { ["Targe"] = true, ["Buckler"] = true, ["Crest Shield"] = true, ["Tower Shield"] = true }
 local function kindAt(slot, over)
 	local item = over and over.repSlotName == slot and over.repItem or build.itemsTab.items[build.itemsTab.slots[slot].selItemId]
-	return item and item.base and item.base.type
+	local kind = item and item.base and item.base.type
+	return SHIELDS[kind or ""] and "Shield" or kind
 end
+-- «Кровь гиганта» разрешает любое двуручное железо, поэтому меч, топор и булава здесь одно и то же.
+local BIG = { ["Two Hand Sword"] = "Big", ["Two Hand Axe"] = "Big", ["Two Hand Mace"] = "Big" }
+local function pairOf(main, off) return (BIG[main] or main or "") .. "|" .. (BIG[main] and off ~= "Quiver" and "any" or off or "") end
+-- Скипетра в списке оружия PoB нет, и при примерке он считался бы двуручным: пропадала вторая рука. Урона у скипетра нет, больше эта запись ни на что не влияет.
+if not data.weaponTypeInfo["Sceptre"] then data.weaponTypeInfo["Sceptre"] = { oneHand = true, melee = false, flag = "Unarmed" } end
 local function fitsHands(main, off)
-	if not main or not off or main .. "|" .. off == native then return true end
+	if not main or not off or pairOf(main, off) == native then return true end
 	if off == "Quiver" or main == "Bow" then return off == "Quiver" and main == "Bow" end
 	local info = data.weaponTypeInfo[main]
 	if info and not info.oneHand then return false end
-	return off ~= "Spear" and (off == "Shield" or off == "Focus" or off == "Sceptre" or not (main == "Wand" or main == "Sceptre"))
+	return off ~= "Spear" and off ~= "Wand" and (off == "Shield" or off == "Focus" or off == "Sceptre" or not (main == "Wand" or main == "Sceptre"))
 end
 local function handling(over, f)
 	local m, o = spot("Weapon 1"), spot("Weapon 2")
@@ -545,7 +552,8 @@ function commands.load(q)
 	aim(pick_)
 	local unknown = {}
 	absent = {}
-	native = (kindAt(spot("Weapon 1")) or "") .. "|" .. (kindAt(spot("Weapon 2")) or "")
+	local first, second = kindAt(spot("Weapon 1")), kindAt(spot("Weapon 2"))
+	native = first and second and pairOf(first, second) or ""
 	for slot, source in pairs(q.worn or {}) do
 		local item, missed = makeItem(source)
 		build.itemsTab:AddItem(item, true)
