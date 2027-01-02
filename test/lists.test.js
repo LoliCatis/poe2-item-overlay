@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { priceList, look, NAMES, ENDINGS } = require("../src/lists");
+const { priceList, look, clean, NAMES, ENDINGS } = require("../src/lists");
 
 const H = 20;
 // Строка на экране: слова шириной по 10 точек на букву, между ними обычный пробел.
@@ -56,4 +56,37 @@ test("слухи только рядом с заголовком, спорный
   assert.deepEqual(go([line("Конец круга...")]), []);
   const r = go([line("Слухи об острове"), line("Конец круга...", 100, 150), line("Что-то нечисто...", 100, 200)]);
   assert.deepEqual(r.map((x) => [x.text, x.sub]), [["Разросшиеся джунгли", "босс Медведь"], ["остров неясен", "источники расходятся"]]);
+});
+test("название на двух строках и слово перед числом: цены части нет", () => {
+  for (const top of ["Совершенная", "1x Совершенная", "Совершеная"]) assert.ok(go([line(top), line("сфера превращения", 100, 128)]).every((x) => x.text === "?"), top);
+  assert.deepEqual(go([line("Совершенная", 100), line("2x сфера превращения", 250)]).map((x) => x.text), ["?"]);
+  assert.ok(go([line("Совершенная 2x сфера превращения")]).every((x) => x.text === "?"));
+  assert.deepEqual(go([line("14x Сфера хаоса"), line("1x Сфера превращения", 100, 128), line("Божественная сфера (3)", 100, 156)]).map((x) => x.text), ["28 экзальтов", "0,1 экзальта", "3 дивайна"]);
+});
+test("разорвано любое название с ценной другой частью: цены части нет", () => {
+  const priced = { priceOf: () => ({ div: 1 }), rates: market.rates };
+  let n = 0;
+  for (const v of NAMES.values()) {
+    if (v.twin || v.levels) continue;
+    const w = v.key.split(" ");
+    for (let i = 1; i < w.length; i++) {
+      const a = [line(w.slice(0, i).join(" ")), line(w.slice(i).join(" "), 100, 128)];
+      const b = [[...a[0], ...line(w.slice(i).join(" "), a[0].at(-1).x + a[0].at(-1).w + 30)]];
+      for (const x of [...priceList([a, a], priced), ...priceList([b, b], priced)]) { assert.equal(x.text, "?", v.key); n++; }
+    }
+  }
+  assert.ok(n > 100, String(n));
+});
+test("число прочитано ненадёжно: цена только за штуку, и это сказано", () => {
+  const per = (a, b) => { const r = go(a, b); assert.equal(r.length, 1, JSON.stringify(a)); if (r[0].text !== "?") assert.match(r[0].sub, /за 1 шт/, a[0]?.map((w) => w.text).join(" ")); return r[0].text; };
+  for (const name of ["Сфера хаоса", "Божественная сфера"]) {
+    const ok = [name === "Сфера хаоса" ? "2 экзальта" : "1 дивайн", "?"];
+    for (const t of ["Ч4x @", "B4x @", "/4x @", "1 4x @", "1 0x @", "0x @", "@ 3", "@ (3", "@ З", "@ (1Ч)", "@ (1 4)", "@3"]) assert.ok(ok.includes(per([line(t.replace("@", name))])), t);
+    assert.equal(per([line(`14x ${name}`)], []), ok[0]);
+    for (const [t, x] of [["14x", 20], ["(3)", 400], ["14", 460]]) assert.ok(ok.includes(per([line(t, x), line(name, 110)])), t);
+  }
+  assert.equal(per([line("Ч4x Божественная сфера")]), "1 дивайн");
+});
+test("«ур» внутри слова это не уровень", () => {
+  for (const v of NAMES.values()) if (!v.twin && !v.levels && v.key.length > 3 && v.key === clean(v.ru)) assert.equal(one(v.ru)?.en, v.en, v.ru);
 });

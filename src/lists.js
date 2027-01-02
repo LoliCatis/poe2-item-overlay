@@ -28,26 +28,40 @@ function pieces(words) {
     run.push(w);
   }
   if (run.length) out.push(run);
-  return out.map((list, i) => {
-    const x = Math.min(...list.map((w) => w.x)), y = Math.min(...list.map((w) => w.y)), left = out[i - 1]?.at(-1);
-    return { text: list.map((w) => w.text).join(" "), x, y, w: Math.max(...list.map((w) => w.x + w.w)) - x, h: Math.max(...list.map((w) => w.y + w.h)) - y, close: !!left && x - (left.x + left.w) < 2.5 * list[0].h };
+  return out.map((list) => {
+    const x = Math.min(...list.map((w) => w.x)), y = Math.min(...list.map((w) => w.y));
+    return { text: list.map((w) => w.text).join(" "), x, y, w: Math.max(...list.map((w) => w.x + w.w)) - x, h: Math.max(...list.map((w) => w.y + w.h)) - y };
+  });
+}
+// Соседи строки: слева и справа на той же высоте, сверху и снизу вплотную. Там бывает остаток названия или число.
+const ALONE = /^[^\p{L}\p{N}]*(?:[xх×]\s?)?[\dli|oоз]{1,4}\s?[xх×]?[^\p{L}\p{N}]*$/u;
+function around(list) {
+  return list.map((p) => {
+    const line = list.filter((q) => q !== p && Math.abs(q.y + q.h / 2 - p.y - p.h / 2) < 0.6 * Math.max(p.h, q.h));
+    const left = line.filter((q) => q.x + q.w <= p.x + 2).sort((a, b) => b.x + b.w - a.x - a.w)[0], right = line.filter((q) => q.x >= p.x + p.w - 2).sort((a, b) => a.x - b.x)[0];
+    const over = (q) => q !== p && q.x < p.x + p.w && p.x < q.x + q.w, gap = (top, low) => { const g = low.y - top.y - top.h; return g > -0.3 * p.h && g < 1.6 * p.h; };
+    return { ...p, close: !!left && p.x - left.x - left.w < 2.5 * p.h, before: [left && p.x - left.x - left.w < 6 * p.h ? left : null, ...list.filter((q) => over(q) && gap(q, p))].filter(Boolean).map((q) => q.text),
+      after: [right && right.x - p.x - p.w < 6 * p.h ? right : null, ...list.filter((q) => over(q) && gap(p, q))].filter(Boolean).map((q) => q.text),
+      loose: [left, right].some((q) => q && ALONE.test(fold(q.text)) && Math.max(q.x - p.x - p.w, p.x - q.x - q.w) < 15 * p.h) };
   });
 }
 
 // --- Сколько штук и какой уровень ---
 const LOOKS = { l: "1", i: "1", "|": "1", o: "0", "о": "0", "з": "3" };
 const count = (s) => { const t = [...s].map((c) => LOOKS[c] ?? c).join(""); return /^[1-9]\d{0,3}$/.test(t) ? Number(t) : null; };
-const DIG = "[\\dli|oоз]{1,4}", HEAD = new RegExp(`^\\W*(${DIG})\\s*[xх×](?!\\d)\\s*`), BRACKET = new RegExp(`\\s*[(\\[{]\\s*(${DIG})\\s*[)\\]}]\\s*$`), TAIL = new RegExp(`\\s+[xх×]\\s?(${DIG})\\s*$`);
-const LEVEL = /\s*[(\[{]?\s*(?:(?:уровень|уровня|ур\.?|level|lvl)\s*([^\s)\]}]+)|(\d+)\s+уровня)\s*[)\]}]?\s*$/;
-// Текст строки: { name, n, level, led }. led: название начинается сразу после числа, значит его начало на месте. n: null, если число рядом есть, но прочитано ненадёжно. level: undefined нет, null не прочитан.
+const DIG = "[\\dli|oоз]{1,4}", HEAD = new RegExp(`^([^\\p{L}\\p{N}|]*)(${DIG})\\s*[xх×](?!\\d)(?:(?<=\\d\\D*)|(?!\\p{L}))\\s*`, "u"), BRACKET = new RegExp(`\\s*[(\\[{]\\s*(${DIG})\\s*[)\\]}]\\s*$`), TAIL = new RegExp(`\\s+[xх×]\\s?(${DIG})\\s*$`);
+const LEVEL = /\s*[(\[{]?\s*(?<!\p{L})(?:(?:уровень|уровня|ур\.?|level|lvl)\s*([^\s)\]}]+)|(\d+)\s+уровня)\s*[)\]}]?\s*$/u;
+const TORN = /[/\\!()[\]{}]$/; // так Windows видит потерянную единицу: «/4x» это, может быть, «14x»
+// Текст строки: { name, n, level, led, told }. told: число в строке было. led: название начинается сразу после числа, значит его начало на месте. n: null, если число рядом есть, но прочитано ненадёжно. level: undefined нет, null не прочитан.
 function parse(text) {
   let s = fold(text), n = 1, m;
   const take = (x, raw) => { n = count(raw); s = x; }, led = HEAD.test(s);
-  if ((m = HEAD.exec(s))) take(s.slice(m[0].length), m[1]);
+  if ((m = HEAD.exec(s))) { take(s.slice(m[0].length), m[2]); if (TORN.test(m[1])) n = null; }
   else if ((m = BRACKET.exec(s)) || (m = TAIL.exec(s))) take(s.slice(0, m.index), m[1]);
+  const told = !!m;
   let level;
   if ((m = LEVEL.exec(s))) { const t = m[1] ?? m[2]; level = /^\d{1,2}$/.test(t) ? Number(t) : null; s = s.slice(0, m.index); }
-  return { name: clean(s), n, level, led };
+  return { name: clean(s), n, level, led, told };
 }
 
 // --- Названия ---
@@ -67,8 +81,8 @@ for (const en of new Set([...Object.values(DATA.goods), ...Object.keys(THINGS)])
 // Уровень есть и у тех, чьё русское имя с уровнем в данных неполное: собираем по английскому.
 for (const v of NAMES.values()) if (v.levels) { const full = NAMES.get(clean(v.en)); for (const [l, en] of full?.levels || []) v.levels.set(l, en); }
 // Если от названия отрезать начало, может выйти другой товар: «Сфера превращения» и «Совершенная сфера превращения».
-const ENDINGS = new Set();
-for (const k of NAMES.keys()) { const w = k.split(" "); for (let i = 1; i < w.length; i++) { const end = w.slice(i).join(" "); if (NAMES.has(end)) ENDINGS.add(end); } }
+const ENDINGS = new Set(), STARTS = new Set(); // STARTS: то же с отрезанным концом
+for (const k of NAMES.keys()) { const w = k.split(" "); for (let i = 1; i < w.length; i++) { const end = w.slice(i).join(" "); if (NAMES.has(end)) ENDINGS.add(end); const start = w.slice(0, i).join(" "); if (NAMES.has(start)) STARTS.add(start); } }
 
 // Сколько букв надо поправить. Дальше предела не считаем.
 function distance(a, b, limit) {
@@ -105,21 +119,32 @@ function find(name) {
   const r = seen.get(name);
   return r.v && !r.v.twin ? r : null;
 }
-// Слева от названия бывают значки, которые Windows принимает за буквы. Убираем их по одному, начало самого названия не трогаем.
+// Вместе с соседом получается другой товар: название разорвано, цена одной его части неверна.
+function torn(name, v, piece) {
+  // Сосед сам целое название: тогда соединяем только буква в букву, поправка дала бы ложные совпадения.
+  let whole;
+  const other = (t) => { const k = NAMES.get(t) || (whole ? null : find(t)?.v); return !!k && (k.twin || k.en !== v.en); };
+  const words = (t) => { const k = parse(t).name; whole = NAMES.has(k); return k.split(" ").filter(Boolean); };
+  for (const t of piece.before || []) { const w = words(t); for (let i = 1; i <= Math.min(8, w.length); i++) if (other(`${w.slice(-i).join(" ")} ${name}`)) return true; }
+  for (const t of piece.after || []) { const w = words(t); for (let i = 1; i <= Math.min(8, w.length); i++) if (other(`${name} ${w.slice(0, i).join(" ")}`)) return true; }
+  return false;
+}
+// По краям названия бывают значки и обломки чисел. Убираем их по одному, само название не трогаем. Убрали хоть что-то: числу не верим.
 function look(piece) {
   const p = parse(piece.text);
   if (p.name.length < 4) return null;
-  let r = find(p.name), name = p.name, cut = false;
+  let r = find(p.name), name = p.name, cut = false, tail = false;
+  if (!r?.exact) for (let s = name, m; (m = /^(.+) (\S{1,2}|\S*\d\S*)$/.exec(s)); s = m[1]) if (NAMES.has(m[1])) { r = find(m[1]); name = m[1]; p.n = null; tail = true; break; }
   while (!r) {
     const m = /^(\S{1,2}|\S*\d\S*) (.+)$/.exec(name);
     if (!m) break;
-    const again = /^(\d+)\s?[xх] (.+)$/.exec(name);
-    if (again) { name = again[2]; p.n = Number(again[1]); } else name = m[2];
-    cut = true;
+    name = m[2]; p.n = null; cut = true;
     r = find(name);
   }
   if (!r) return null;
   const v = r.v;
+  if (!r.exact && /\d/.test(name) || (!p.told && piece.loose)) p.n = null;
+  if ([...new Set([v.key, name, p.name])].some((t) => torn(t, v, piece)) || (tail && STARTS.has(v.key))) return { ...piece, v, n: p.n, unsure: "name" };
   // Начало могло пропасть, а с ним и слово «совершенная». Вплотную слева что-то стоит: возможно, это оно.
   if ((cut || (piece.close && !p.led)) && ENDINGS.has(v.key)) return { ...piece, v, n: p.n, unsure: "name" };
   if (!v.levels) return p.level === undefined ? { ...piece, v, en: v.en, n: p.n, exact: r.exact } : null;
@@ -127,11 +152,11 @@ function look(piece) {
   return en ? { ...piece, v, en, level: p.level, n: p.n, exact: r.exact } : { ...piece, v, n: p.n, unsure: "level" };
 }
 
-// Два чтения одного кадра сводим по месту. Разошлись в названии или уровне: «?». Разошлись в числе: цена только за штуку.
+// Два чтения одного кадра сводим по месту. Разошлись в названии или уровне: «?». Разошлись в числе или строка есть лишь в одном чтении: цена только за штуку.
 const same = (a, b) => Math.abs(a.y + a.h / 2 - b.y - b.h / 2) < 0.6 * Math.max(a.h, b.h) && a.x < b.x + b.w && b.x < a.x + a.w;
 function merge(reads) {
   const out = [];
-  for (const r of reads.flat()) {
+  for (const r of reads.flatMap((list, k) => list.map((r) => ({ ...r, n: reads[1 - k]?.some((o) => same(o, r)) ? r.n : null })))) {
     const i = out.findIndex((o) => same(o, r)), o = out[i];
     if (!o) { out.push(r); continue; }
     if (o.unsure && !r.unsure && o.v === r.v) out[i] = { ...r, n: o.n === r.n ? r.n : null };
@@ -151,7 +176,7 @@ function rumour(piece) { const k = clean(piece.text), v = ISLANDS.get(k) || near
 const TITLE = /остров|неизведанн|island rumours|uncharted/;
 // passes: строки двух чтений, строка это список слов { text, x, y, w, h }. priceOf и rates из market.js.
 function priceList(passes, { priceOf, rates }) {
-  const read = passes.map((lines) => lines.flatMap(pieces)), rows = merge(read.map((list) => list.map(look).filter(Boolean)));
+  const read = passes.map((lines) => around(lines.flatMap(pieces))), rows = merge(read.map((list) => list.map(look).filter(Boolean)));
   let best = null;
   const list = rows.map((r) => {
     const box = { x: r.x, y: r.y, w: r.w, h: r.h }, name = r.v.ru + (r.level ? `, ур. ${r.level}` : "");
