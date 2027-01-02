@@ -30,7 +30,7 @@ test("моя, гайд и возможная: строки одни и те же
 test("слагаемые сходятся с «Пользой» в любой цели", () => {
   const sum = (l) => l.reduce((n, x) => n + x.v, 0), near = (a, b) => assert.ok(Math.abs(a - b) < 0.3, `${a} ${b}`);
   for (const id of ["clear", "boss", "farm", "life", "loot", "even"]) { const r = { damage: 12, boss: 7, life: -4, hits: 3, run: 5, loot: 8 }; near(sum(go({ r, aim: aims.resolve(id) }).parts), aims.gain(r, id)); }
-  const guide = go({ set: { guide: true } }); near(sum(guide.parts), (1 - (30 / 80 + 1 + 0) / 3) * 100);
+  const guide = go({ set: { guide: true, rows: [30 / 80, 1, 0].map((done) => ({ name: "x", done })) } }); near(sum(guide.parts), (1 - (30 / 80 + 1 + 0) / 3) * 100);
   const e = Object.fromEntries(Object.entries(worth).map(([ref, x]) => [ref, { at: x.at, damage: x.g, life: 0 }])), shop = trade.searchFor({ slot: "gloves", worth: e }, gloves, { now: { level: 69, fire: 0, cold: 0, lightning: 0, chaos: 0, caps: {} }, focus: aims.resolve("even") });
   near(sum(shop.parts.map((x) => x)), (100 - shop.worn) * shop.unit); assert.ok(go({ shop, set: { done: 0.3 } }).parts.length <= 4); near(sum(go({ shop, set: { done: 0.3 } }).parts), sum(shop.parts));
 });

@@ -6,9 +6,9 @@ const aims = require("../src/aims");
 const { parseItem } = require("../src/item");
 const { searchFor, fullGoals } = require("../src/trade");
 const { roomPlan, bestFind } = require("../src/room");
-const { wantsOf, guideShare, locksOf, cleanLocks } = require("../src/wants");
+const { wantsOf, guideRows, guideShare, locksOf, cleanLocks } = require("../src/wants");
 const { slotsOf, colsOf, reachOf, PLACES } = require("../src/slots"), { alertsOf, sheetOf, nextOne } = require("../src/board");
-const { GUIDES } = require("../src/build");
+const { GUIDES } = require("../src/build"), { viewsOf } = require("../src/views"), { stats: STATS } = require("../src/data/trade.json");
 
 const SET = GUIDES.farmer.set, make = (cls, base, head, ...mods) => parseItem([`Item Class: ${cls}`, "Rarity: Rare", "Test Thing", base, "--------", ...head, "Item Level: 70", "--------", ...mods].join("\n"));
 const e = (damage, life, was = {}, now = {}) => ({ damage, life, was, now });
@@ -92,9 +92,63 @@ test("у каждой цели свои столбцы, не больше чет
   assert.equal(go("guide", { set: { done: 0.58, guide: true } }).done.text, "58%");
 });
 test("доля гайда: среднее по его свойствам, сверх цели не засчитываем", () => {
-  const r = (now, goal, from = "guide") => ({ now, goal, from });
-  assert.equal(guideShare("ring", { must: [r(60, 30)], want: [r(10, 20), r(0, 9), r(99, 9, "calc")] }), 0.5);
-  assert.equal(guideShare("bow", { must: [], want: [r(1, 2)] }), null, "лук любой самый сильный");
+  const bow = (dmg) => make("Bows", "Obliterator Bow", [`Physical Damage: ${dmg}-${dmg}`, "Attacks per Second: 1.00"], "+5% to Cold Resistance"), share = (slot, item, set = SET) => guideShare(guideRows(slot, item, set));
+  assert.equal(share("gloves", gloves, { gear: { gloves: [["# to maximum Life", 80], ["#% to Cold Resistance", 10], ["#% increased Attack Speed", 14], ["#% to Fire Resistance", 20]] } }), 0.375);
+  assert.equal(share("gloves", gloves, {}), null, "гайд молчит");
+  assert.equal(share("bow", bow(SET.dps / 3)), 1 / 3); assert.equal(share("bow", bow(SET.dps * 2)), 1, "лук любой самый сильный, мерим урон в секунду");
+  for (const slot of Object.keys(SET.gear)) assert.ok(guideRows(slot, gloves, SET).every((x) => x.name) && guideRows(slot, gloves, SET).length >= (slot === "bow" ? 1 : SET.gear[slot].length), slot);
+});
+test("булавка не меняет долю гайда и место в рейтинге, пока вещь та же", () => {
+  for (const item of [gloves, quiver]) {
+    const see = (ids) => { const full = fullOf(item), locks = locksOf(ids, { slot: item.slot, item, gear: SET.gear, worth }), rows = guideRows(item.slot, item, SET); return { share: guideShare(rows), parts: viewsOf({ slot: item.slot, item, r: null, shop: look(item, { full, locks }), req: wantsOf({ slot: item.slot, item, r: { worth, made: [] }, search: look(item, { full, locks }), aim: aims.resolve("guide"), gear: SET.gear, guideFirst: true, locks }), set: { guide: true, done: guideShare(rows), rows }, aim: aims.resolve("guide"), gear: SET.gear, level: 69 }).parts }; };
+    const free = see([]);
+    assert.ok(Math.abs(free.parts.reduce((n, x) => n + x.v, 0) - (1 - free.share) * 100) < 0.3, "слагаемые сходятся с долей");
+    for (const ref of [...SET.gear[item.slot].map(([r]) => r), "# to maximum Mana", "# to maximum Life"]) assert.deepEqual(see([ref]), free, ref);
+  }
+});
+test("закреплённое число доходит до поиска целиком: сверяем сами числа на всех ступенях", () => {
+  const RUN = "#% increased Movement Speed", boots = make("Boots", "Laced Boots", ["Evasion Rating: 100"], "20% increased Movement Speed", "+40 to maximum Life");
+  const asked = (s, ref) => s.query.stats.filter((x) => x.type === "and").flatMap((x) => x.filters).filter((f) => [STATS[ref]].flat().includes(f.id)).map((f) => f.value.min);
+  const mins = (item, ref, more) => [0, 1, 2, 3].map((step) => { const s = look(item, { ...more, step }), got = asked(s, ref), row = s.asks.filter((a) => a.ref === ref); assert.equal(got.length, 1, `${ref}: условие одно`); assert.deepEqual(row.map((a) => a.min), got, "окно показывает то же"); return got[0]; });
+  const full = fullOf(boots), locks = locksOf([RUN], { slot: "boots", item: boots, gear: SET.gear, worth });
+  assert.deepEqual(mins(boots, RUN, { full }), [30, 30, 25, 25]);
+  assert.deepEqual(mins(boots, RUN, { full, locks }), [35, 35, 35, 35]);
+  assert.match(look(boots, { full, locks }).must.join(), /бега не меньше 35%/);
+  assert.deepEqual(mins(boots, RUN, { full, locks: { [RUN]: 10 } }), [30, 30, 30, 30], "булавка условие не ослабляет и со ступенями держит");
+  assert.deepEqual(mins(quiver, "#% increased Attack Speed", { full: fullOf(quiver), locks: { "#% increased Attack Speed": 16 } }), [16, 16, 16, 16]);
+  for (const [item, place] of [[gloves, "gloves"], [boots, "boots"], [quiver, "quiver"]]) for (const mode of [{}, { full: fullOf(item) }, { rule: SET }]) for (const [ref] of SET.gear[place]) {
+    const held = locksOf([ref], { slot: place, item, gear: SET.gear, worth });
+    if (STATS[ref] && held[ref]) for (const min of mins(item, ref, { ...mode, locks: held })) assert.ok(min >= Math.floor(held[ref]), `${place} ${ref} ${min}`);
+  }
+  // Урон лука и уклонение нагрудника: булавка держит число, которое видно в окне, обычный поиск его ослабляет.
+  const bow = make("Bows", "Obliterator Bow", ["Physical Damage: 100-100", "Attacks per Second: 1.00"], "20% increased Attack Speed"), vest = make("Body Armours", "Layered Vest", ["Evasion Rating: 400"], "+40 to maximum Life"), at = (item, k, more) => [0, 1, 2, 3].map((step) => look(item, { ...more, step }).query.filters.equipment_filters?.filters[k]?.min ?? null);
+  const dps = at(bow, "dps", { locks: { dps: 1 } }), ev = at(vest, "ev", { full: fullOf(vest), locks: { ev: 1 } });
+  assert.deepEqual(dps, [130, 130, 130, 130]); assert.ok(ev[0] > 700 && ev.every((v) => v === ev[0]), String(ev));
+  assert.equal(look(bow, { locks: { dps: 1 } }).fits(bow), false);
+});
+test("колчан набора без сильных свойств поиску не подходит", () => {
+  const s = look(quiver, { full: fullOf(quiver) }), q = (...mods) => make("Quivers", "Broadhead Quiver", [], ...mods);
+  assert.equal(s.fits(q("+9 to Dexterity")), false); assert.equal(s.fits(q("+1 to Level of all Projectile Skills")), false);
+  assert.equal(s.fits(q("+1 to Level of all Projectile Skills", "12% increased Attack Speed")), true);
+  assert.equal(look(quiver).fits(q("+9 to Dexterity")), true, "одной вещи гайд условий не ставит");
+});
+test("мана в поиске: измеренное важнее нашей оценки, но вместе они не складываются", () => {
+  const REGEN = "#% increased Mana Regeneration Rate", ring = make("Rings", "Gold Ring", [], "+40 to maximum Life"), at = (manaGain, focus = "boss") => searchFor({ slot: "ring", worth: { ...worth, [REGEN]: { damage: 0, life: 0, at: 30, manaGain, manaBoss: manaGain } } }, ring, { now, focus, full: fullOf(ring) });
+  const low = at(0), high = at(50);
+  assert.ok(high.worth[REGEN].g > low.worth[REGEN].g); assert.equal(high.worth[REGEN].g, aims.gain({ damage: 0, life: 0, manaBoss: 50 }, "boss"));
+  assert.ok(low.rough.includes(REGEN) && !high.rough.includes(REGEN), "про свою оценку говорим, про измеренное нет");
+  assert.equal(at(50, "even").worth[REGEN].g, at(0, "even").worth[REGEN].g, "цели без маны она не нужна");
+});
+test("скорость снарядов колчана: берём большее из расчёта и оценки, а не сумму", () => {
+  const F = "#% increased Projectile Speed", at = (damage) => searchFor({ slot: "quiver", worth: { ...worth, "#% increased Attack Speed": { damage: 6, life: 0, at: 12 }, [F]: { damage, life: 0, at: 30 } } }, quiver, { now, focus: "even", full: fullOf(quiver) });
+  assert.equal(at(0).worth[F].g, 0.15 * 30 * 6 / 12); assert.ok(at(0).rough.includes(F));
+  assert.equal(at(9).worth[F].g, 9); assert.ok(!at(9).rough.includes(F));
+});
+test("ману у босса считаем по бою с боссом", () => {
+  const n = (net, boss) => ({ mana: { net, seconds: 20 }, manaBoss: { net: boss, seconds: -700 / boss } }), x = { damage: 0, life: 0, was: n(-35, -35), now: n(-35, -28) };
+  assert.equal(aims.gain(x, "clear"), 0); assert.ok(aims.gain(x, "boss") > 0);
+  assert.equal(aims.gain(aims.axes(x), "boss"), aims.gain(x, "boss"), "сохранённая мерка даёт то же");
+  const old = { ...x, was: { mana: x.was.mana }, now: { mana: x.now.mana } }; assert.equal(aims.gain(old, "boss"), 0, "без боя с боссом берём обычную");
 });
 test("в новом наборе пример не теряет стихии старой вещи: их добирает остальной набор", () => {
   const plan = roomPlan([{ ...gloves, place: "Gloves" }], { level: 66 })[0], each = [...plan.adds.prefix, ...plan.adds.suffix].map((a) => ({ damage: a.refs[0] === "#% increased Attack Speed" ? 9 : 0, life: 0 }));

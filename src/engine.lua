@@ -268,6 +268,8 @@ local function against(kind, penalty)
 	e.calc, e.base = build.calcsTab:GetMiscCalculator()
 	return e
 end
+-- Мана за секунду боя. Похищение маны зависит от врага, поэтому у босса число своё.
+local function manaNet(o) return (o.ManaRegenRecovery or 0) + (o.ManaLeechGainRate or 0) - (o.ManaPerSecondCost or 0) end
 -- Четыре расчёта каждой замены: обычный враг и босс, со всеми эффектами и обычным выстрелом.
 local function measure(list)
 	local out = {}
@@ -275,15 +277,15 @@ local function measure(list)
 		enter(e)
 		for i, over in ipairs(list) do put(i, e.calc(over, nil, nil, not full)) end
 	end
-	local boss, hit, hitBoss = {}, {}, {}
-	each(enemies.boss, false, function(i, o) boss[i] = o.CombinedDPS end)
+	local boss, hit, hitBoss, drain = {}, {}, {}, {}
+	each(enemies.boss, false, function(i, o) boss[i], drain[i] = o.CombinedDPS, manaNet(o) end)
 	plainly(function()
 		each(enemies.boss, false, function(i, o) hitBoss[i] = o.CombinedDPS end)
 		each(enemies.usual, false, function(i, o) hit[i] = o.CombinedDPS end)
 	end)
 	each(enemies.usual, true, function(i, o)
 		out[i] = pick(o)
-		out[i].BossDPS, out[i].HitDPS, out[i].HitBossDPS = boss[i], hit[i], hitBoss[i]
+		out[i].BossDPS, out[i].HitDPS, out[i].HitBossDPS, out[i].BossManaNet = boss[i], hit[i], hitBoss[i], drain[i]
 	end)
 	return out
 end
@@ -660,7 +662,8 @@ local function quick(over, bossy)
 	local o = pick(enemies.usual.calc(over))
 	if bossy then
 		enter(enemies.boss)
-		o.BossDPS = enemies.boss.calc(over, nil, nil, true).CombinedDPS
+		local b = enemies.boss.calc(over, nil, nil, true)
+		o.BossDPS, o.BossManaNet = b.CombinedDPS, manaNet(b)
 		enter(enemies.usual)
 	end
 	return o
@@ -692,7 +695,7 @@ function commands.sets(q)
 		out[i] = wearing(set, function(over)
 			if not q.final then return quick(over, q.boss) end
 			local o = measure({ over })[1]
-			return { BossDPS = o.BossDPS, HitDPS = o.HitDPS, HitBossDPS = o.HitBossDPS }
+			return { BossDPS = o.BossDPS, HitDPS = o.HitDPS, HitBossDPS = o.HitBossDPS, BossManaNet = o.BossManaNet }
 		end)
 	end
 	return { list = out }
@@ -808,7 +811,7 @@ function commands.variants(q)
 		out[i] = over[i] and pick(enemies.usual.calc(over[i])) or { bad = true }
 	end
 	enter(enemies.boss)
-	for i, x in ipairs(over) do if x then out[i].BossDPS = enemies.boss.calc(x, nil, nil, true).CombinedDPS end end
+	for i, x in ipairs(over) do if x then local b = enemies.boss.calc(x, nil, nil, true) out[i].BossDPS, out[i].BossManaNet = b.CombinedDPS, manaNet(b) end end
 	enter(enemies.usual)
 	return { list = out }
 end

@@ -75,10 +75,9 @@ function idealOf({ slot, item, level, worth = {}, must = [], vest = false }) {
 }
 // Строка без числа у этой стороны: none. low: меньше, чем ищем.
 const stateOf = (v, goal) => (!(v > 0) ? "none" : goal == null || v >= goal ? "ok" : "low");
-function partsOf({ r, shop, req, set, aim }) {
+function partsOf({ r, shop, set, aim }) {
   if (set?.guide) {
-    const rows = [...req.must, ...req.want].filter((x) => x.from === "guide" && x.goal > 0);
-    return rows.map((x) => ({ name: x.name, v: (1 - Math.max(0, Math.min(1, (x.now || 0) / x.goal))) * 100 / rows.length }));
+    return set.rows.map((x, _, all) => ({ name: x.name, v: (1 - x.done) * 100 / all.length }));
   }
   if (set && shop?.parts) return shop.parts.map((x) => ({ name: x.ref ? brief(x.ref) : "потеряешь с надетой", v: x.v }));
   if (!r) return [];
@@ -116,7 +115,7 @@ function viewsOf({ slot, item, r, shop, req, set = null, aim, gear = null, title
   };
   const aimed = rows.filter((x) => x.goal != null), near = offers.filter((o) => Number.isFinite(o.cost) && (limit == null || o.cost <= limit) && o.gain > 0).sort((a, b) => b.gain - a.gain)[0];
   const beat = strong && item ? strongOf(item, rows, r, aim) : [];
-  return { views, parts: short(partsOf({ r, shop, req, set, aim })), closed: { done: aimed.filter((x) => x.ok).map((x) => x.name), left: aimed.filter((x) => !x.ok).map((x) => x.name) },
+  return { views, parts: short(partsOf({ r, shop, set, aim })), closed: { done: aimed.filter((x) => x.ok).map((x) => x.name), left: aimed.filter((x) => !x.ok).map((x) => x.name) },
     beat: beat.length ? beat : null, reach: near ? { id: near.id, name: near.name, cost: near.cost, sure: true, gain: tenth(near.gain), rows: rows.map((x) => base(x, x.id.includes("#") ? has(near.item, x.id) : null)) } : null, sure: false };
 }
 module.exports = { viewsOf, idealOf, mostOf };

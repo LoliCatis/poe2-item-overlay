@@ -24,7 +24,7 @@ function roomPlan(worn, profile, set = null) {
       const least = set && ASKED[w.slot]?.[0] === key && open.some((t) => t[1][0][1] >= set[ASKED[w.slot][1]]) ? set[ASKED[w.slot][1]] : 0;
       const middle = (i) => Math.max(least, Math.round((tier[1][i][0] + tier[1][i][1]) / 2));
       const say = (ref, v) => russian(ref, Array((ref.match(/#/g) || []).length).fill(v));
-      adds[group.type].push({ refs, at: middle(0), says: refs.map((ref, i) => say(ref, middle(i))).join(" и ").replace(/от (\S+) до \1(?= )/g, "около $1"), mods: refs.map((ref, i) => {
+      adds[group.type].push({ refs, groups: group.groups || [], at: middle(0), says: refs.map((ref, i) => say(ref, middle(i))).join(" и ").replace(/от (\S+) до \1(?= )/g, "около $1"), mods: refs.map((ref, i) => {
         const v = middle(i), count = (ref.match(/#/g) || []).length;
         return lines({ ref, value: v, values: Array(count).fill(v) });
       }) });
@@ -45,7 +45,8 @@ const filled = (plan, found) => RES.map((ref) => [ref, Math.round((plan.gives?.[
 // points: цена свойства по целям нового набора, та же, что в поиске. Чего в ней нет, судим по пользе от движка.
 function bestFind(plan, each, focus, points = null) {
   const all = [...plan.adds.prefix.map((m) => ["prefix", m]), ...plan.adds.suffix.map((m) => ["suffix", m])].map(([type, m], i) => ({ type, m, g: each[i].error ? -1 : points && plan.slot in ASKED && m.refs.length === 1 && m.refs[0] === ASKED[plan.slot][0] ? 1e6 : (m.refs.length === 1 && points?.[m.refs[0]]?.g) || gain(each[i], focus) }));
-  const top = (type) => all.filter((x) => x.type === type && x.g > 0).sort((a, b) => b.g - a.g).slice(0, GOOD);
+  // Двух свойств одной группы на вещи не бывает: такой пример никто бы не нашёл.
+  const top = (type) => all.filter((x) => x.type === type && x.g > 0).sort((a, b) => b.g - a.g).reduce((got, x) => (got.length < GOOD && !got.some((y) => y.m.groups?.some((g) => x.m.groups?.includes(g))) ? [...got, x] : got), []);
   const found = [...top("prefix"), ...top("suffix")];
   return { ...plan.blank, mods: [...found.flatMap((x) => x.m.mods), ...(points ? filled(plan, found) : [])], want: found.sort((a, b) => b.g - a.g).map((x) => x.m.says), refs: found.map((x) => x.m.refs[0]), made: found.map((x) => ({ ref: x.m.refs[0], at: x.m.at })) };
 }

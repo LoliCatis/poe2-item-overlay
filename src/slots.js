@@ -2,7 +2,7 @@
 // Рейтинг всех десяти мест для подбора: столбцы цели, важность, что искать. Показатели и предупреждения Главной в board.js.
 // Ничего не считает заново: берёт ответы движка и раскладывает их в одном виде. Чего движок не посчитал, остаётся null.
 const { brief } = require("./wants");
-const { leadOf } = require("./aims");
+const { leadOf, onBoss } = require("./aims");
 const comma = (n, d = 1) => String(Math.round(Math.abs(n) * 10 ** d) / 10 ** d).replace(".", ",");
 const PLACES = [["Weapon 1", "bow"], ["Weapon 2", "quiver"], ["Body Armour", "body_armour"], ["Helmet", "helmet"], ["Gloves", "gloves"], ["Boots", "boots"], ["Belt", "belt"], ["Amulet", "amulet"], ["Ring 1", "ring"], ["Ring 2", "ring"]];
 const AXES = [["damage", "урон"], ["boss", "урон по боссу"], ["life", "живучесть"], ["hits", "сильный удар"], ["run", "бег"], ["arrows", "снаряды"], ["loot", "редкость находок"]];
@@ -15,7 +15,7 @@ const COLS = {
   resist: { name: "До предела", unit: "%", move: "resist" }, run: { name: "Бег", unit: "%", field: (n) => n.run }, loot: { name: "Редкость", unit: "%", field: (n) => n.loot }, arrows: { name: "Снаряды", unit: "", field: (n) => n.arrows },
   rate: { name: "Атаки/с", unit: "", digits: 2, field: (n) => n.rate }, pierce: { name: "Пронзание", unit: "", field: (n) => n.pierce }, flight: { name: "Полёт стрел", unit: "%", field: (n) => n.flight },
   score: { name: "Польза", unit: "", digits: 0, move: "score" }, done: { name: "По гайду", unit: "%" },
-  crit: { name: "Крит", unit: "%", field: (n) => n.crit }, drain: { name: "Мана/с", unit: "", field: (n) => n.mana?.net }, mana: { name: "Стрельба", unit: "с", field: (n) => n.mana?.seconds },
+  crit: { name: "Крит", unit: "%", field: (n) => n.crit }, drain: { name: "Мана/с", unit: "", field: (n, boss) => ((boss && n.manaBoss) || n.mana)?.net }, mana: { name: "Стрельба", unit: "с", field: (n, boss) => ((boss && n.manaBoss) || n.mana)?.seconds },
 };
 // Кандидаты по порядку важности для цели: в таблицу идут первые три, где хоть одному месту есть что показать. Пустых столбцов не бывает.
 const SHOWN = { clear: ["damage", "rate", "arrows", "pierce", "flight", "run", "life"], boss: ["boss", "drain", "mana", "crit", "hits"], farm: ["run", "rate", "flight", "damage", "life"], life: ["life", "hits", "pool", "damage"], loot: ["loot", "damage", "life"], even: ["damage", "boss", "life"], guide: ["damage", "boss", "life"], glass: ["damage", "boss", "crit", "rate"] };
@@ -23,17 +23,17 @@ const SHOWN = { clear: ["damage", "rate", "arrows", "pierce", "flight", "run", "
 const byGuide = (aim, set) => set && aim.id === "guide";
 function colIds(aim, set, room = [], was = null) {
   const all = SHOWN[aim.id] || Object.entries({ ...aim.w, ...aim.lead }).filter(([k]) => COLS[k]).sort((a, b) => b[1] - a[1]).map(([k]) => k), rows = room.filter((r) => !isStrong(r));
-  const full = rows.length ? all.filter((id) => rows.some((r) => cellOf(id, r, was).tone !== "even")) : all, own = (full.length ? full : all).slice(0, 3);
+  const full = rows.length ? all.filter((id) => rows.some((r) => cellOf(id, r, was, aim).tone !== "even")) : all, own = (full.length ? full : all).slice(0, 3);
   return byGuide(aim, set) ? ["done", ...own] : [...own, "score"];
 }
 const colsOf = (aim, set = false, room = [], was = null) => colIds(aim, set, room, was).map((id) => ({ id, name: COLS[id].name, unit: COLS[id].unit }));
 const dash = (text = "") => ({ text, tone: "even", blind: false });
-function cellOf(id, r, was) {
+function cellOf(id, r, was, aim) {
   const c = COLS[id], d = c.digits ?? 1, say = (v) => { const n = Math.round(Math.abs(v) * 10 ** d); return { text: n ? `${v > 0 ? "+" : "−"}${comma(v, d)}${c.unit === "с" ? " с" : c.unit}` : "", tone: n ? (v > 0 ? "up" : "down") : "even", blind: false }; };
   if (!r) return dash();
   if (id === "done") return dash(r.set ? `${Math.round(r.set.done * 100)}%` : "");
   if (c.move) return Number.isFinite(r[c.move]) ? say(r[c.move]) : dash();
-  const a = was && c.field(was), b = r.now && c.field(r.now);
+  const boss = onBoss(aim?.w), a = was && c.field(was, boss), b = r.now && c.field(r.now, boss);
   // Мана без конца: секунд у движка нет, так и говорим.
   if (id === "mana" && was && r.now && (a == null || b == null)) return a == null && b == null ? dash("хватает") : { text: b == null ? "хватит" : `${Math.round(b)} с`, tone: b == null ? "up" : "down", blind: false };
   return Number.isFinite(a) && Number.isFinite(b) ? say(b - a) : dash();
@@ -56,7 +56,7 @@ function slotsOf({ room = [], worn = [], seen = [], aim, ready = false, blind = 
   const ids = colIds(aim, set, room, was);
   const rows = PLACES.map(([place, slot]) => {
     const w = worn.find((x) => x.place === place), r = room.find((x) => x.place === place), best = bestOf(seen.filter((s) => locked(place, s.id)), place);
-    const base = { place, slot: w?.slot || slot, worn: w ? { id: w.id ?? null, name: w.name } : null, best, state: r?.set ? "set" : "now", cells: Object.fromEntries(ids.map((id) => [id, cellOf(id, r, was)])), req: r?.req || { must: [], want: [], keep: [] }, goal: aim.name };
+    const base = { place, slot: w?.slot || slot, worn: w ? { id: w.id ?? null, name: w.name } : null, best, state: r?.set ? "set" : "now", cells: Object.fromEntries(ids.map((id) => [id, cellOf(id, r, was, aim)])), req: r?.req || { must: [], want: [], keep: [] }, goal: aim.name };
     if (!r) return { ...base, score: null, gain: null, level: w ? "low" : "high", strong: false, main: { text: w ? (ready ? "не посчитано" : "считаю…") : "пусто", tone: w ? "even" : "up" }, seek: [], why: [w ? (ready ? "Движок не понял надетую вещь, сравнить не с чем" : "") : "Место свободно, подойдёт любая вещь"].filter(Boolean), shop: null, waiting: !!w && !ready };
     const gain = Object.fromEntries(AXES.map(([k]) => [k, Number.isFinite(r[k]) ? r[k] : null])), strong = isStrong(r);
     const lead = AXES.filter(([k]) => aim.w[k] > 0 && Number.isFinite(r[k])).sort((a, b) => Math.abs(r[b[0]]) * aim.w[b[0]] - Math.abs(r[a[0]]) * aim.w[a[0]])[0] || AXES[0];

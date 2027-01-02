@@ -74,8 +74,10 @@ function fullWorth(worth, full, focus) {
   for (const [ref, e] of Object.entries(worth)) if (!/Armour|Energy Shield/.test(ref) || /^#% increased Armour and Evasion$/.test(ref)) out[ref] = { at: e.at, g: gain(e, focus) };
   for (const [el, ref] of Object.entries(ELEMENTS)) if (out[ref]) out[ref].g = each * full.part[el] * out[ref].at;
   // Движок меряет урон и живучесть, а запас маны и нехватку характеристик в них не видно. Цена в здоровье, это наша оценка.
-  out[MANA] = { at: 50, g: MANA_LIFE * life * 50 };
-  out[REGEN] = { at: 30, g: 1.5 * life * 30 };
+  // Это нижняя граница. Если цели мана важна и движок намерил больше, берём измеренное. Складывать нельзя: мана посчиталась бы дважды.
+  const least = (ref, each, at) => { if (each >= per(ref)) out[ref] = { at, g: each * at, rough: true }; };
+  least(MANA, MANA_LIFE * life, 50);
+  least(REGEN, 1.5 * life, 30);
   for (const [a, ref] of Object.entries(ATTRS)) if (full.attrs[a] > 0) { const at = out[ref]?.at || 20; out[ref] = { at, g: Math.max(out[ref]?.g || 0, 2 * life * at) }; }
   if (out[CHAOS]) out[CHAOS].g = (full.need.chaos > 0 ? Math.max(per(CHAOS), each) : per(CHAOS)) * out[CHAOS].at;
   return out;
@@ -96,8 +98,9 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   // rule: требования гайда при покупке по одной вещи.
   const asked = full?.set || rule, use = full ? fullWorth(worth, full, focus) : Object.fromEntries(Object.entries(worth).map(([ref, e]) => [ref, { at: e.at, g: gain(e, focus) }]));
   // Гайд берёт на колчане и скорость снарядов: она видна в бою, а не в уроне.
-  if (fresh && slot === "quiver" && use[SPEED]?.at > 0) use[FLIGHT] = { at: 30, g: Math.max(use[FLIGHT]?.g || 0, 0.15 * 30 * use[SPEED].g / use[SPEED].at) };
-  const good = Object.entries(use).filter(([ref]) => (ref !== REGEN || table[REGEN] || !full) && (!pure || !/Evasion/.test(ref))).map(([ref, e]) => ({ ref, id: idOf(ref, slot), g: e.g, at: e.at, type: table[ref]?.type }))
+  // Это наша оценка вместо расчёта, а не прибавка к нему: берём большее из двух.
+  if (fresh && slot === "quiver" && use[SPEED]?.at > 0) { const g = 0.15 * 30 * use[SPEED].g / use[SPEED].at, e = use[FLIGHT]; if (!(e?.at > 0) || g > e.g / e.at * 30) use[FLIGHT] = { at: 30, g, rough: true }; }
+  const good = Object.entries(use).filter(([ref]) => (ref !== REGEN || table[REGEN] || !full) && (!pure || !/Evasion/.test(ref))).map(([ref, e]) => ({ ref, id: idOf(ref, slot), g: e.g, at: e.at, rough: !!e.rough, type: table[ref]?.type }))
     // «Ко всем стихиям» и «ко всем характеристикам» сайт уже сложил в каждую по отдельности: взять их ещё раз значит посчитать дважды.
     .filter((x) => x.id && x.at > 0 && x.g >= 0.1 && x.ref !== ALL_RES && x.ref !== ALL_ATTR).sort((a, b) => b.g - a.g).slice(0, MOST);
   if (!good.length) return null;
@@ -110,27 +113,30 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   const worn = good.reduce((n, x) => n + weigh(x.ref) * count(x.ref), 0);
   const how = STEPS[step] || STEPS[0], level = Math.min(now.level, 68), low = Math.round(worn + Math.max(how.share ? 5 : 1, (100 - worn) * (full ? SET_SHARE[STEPS.indexOf(how)] * (pure ? 0.6 : 1) : fresh && slot === "quiver" ? how.share / 4 : how.share)));
 
-  const must = [], notes = [], asks = [], need = (ref, v) => { must.push({ id: idOf(ref, slot), value: { min: Math.floor(v) } }); asks.push({ ref, min: Math.floor(v) }); };
+  // Своё условие и булавка про одно свойство: держим большее из двух, и на каждой ступени.
+  const atLeast = (ref, v) => Math.max(v, Number(locks[ref]) || 0);
+  const must = [], notes = [], asks = [], need = (ref, v) => { const min = Math.floor(atLeast(ref, v)); must.push({ id: idOf(ref, slot), value: { min } }); asks.push({ ref, min }); return min; };
   // Руны здесь считаем: они уйдут вместе с вещью.
   // Дух держит включённые умения: вещь беднее духом выключит одно из них.
   const spirit = asked && slot === "amulet" ? (full ? asked.spirit : Math.max(asked.spirit, has(item, "# to Spirit", true))) : has(item, "# to Spirit", true);
-  if (spirit > 0) { need("# to Spirit", spirit); notes.push(`дух не меньше ${spirit}`); }
+  if (spirit > 0) notes.push(`дух не меньше ${need("# to Spirit", spirit)}`);
   // Сверх предела стихия пользы не даёт, и вес у неё ноль. Но снимешь вещь, и окажешься ниже предела: столько новая должна вернуть.
-  if (how.res && !full) for (const [el, ref] of Object.entries(ELEMENTS)) {
+  if (!full) for (const [el, ref] of Object.entries(ELEMENTS)) {
+    if (!how.res && !locks[ref]) continue; // закреплённое со ступенями не слабеет
     const cap = now.caps?.[el] ?? CAP, own = has(item, ref, true), spare = now[el] - drop - cap;
-    if (now[el] >= cap && own > 0 && own - Math.max(0, spare) >= 1) { const v = Math.floor(own - Math.max(0, spare)); need(ref, v); notes.push(`${{ fire: "огонь", cold: "холод", lightning: "молния" }[el]} не меньше ${v}%`); }
+    if (now[el] >= cap && own > 0 && own - Math.max(0, spare) >= 1) { const v = need(ref, own - Math.max(0, spare)); notes.push(`${{ fire: "огонь", cold: "холод", lightning: "молния" }[el]} не меньше ${v}%`); }
   }
   // Скорость бега урон и живучесть не видят, веса у неё нет. Без условия поиск предлагал бы сапоги, в которых ты ползёшь.
-  const run = asked && slot === "boots" ? Math.max(asked.run - (how.soft ? 5 : 0), full ? 0 : has(item, RUN)) : has(item, RUN);
-  if (run > 0) { need(RUN, run); notes.push(`скорость бега не меньше ${run}%`); }
+  const run = asked && slot === "boots" ? Math.max(asked.run - (how.soft && !locks[RUN] ? 5 : 0), full ? 0 : has(item, RUN)) : has(item, RUN);
+  if (run > 0) notes.push(`скорость бега не меньше ${need(RUN, run)}%`);
   // Что игрок просил не терять. Держим только на первой ступени: вместе с остальным условие очень строгое.
   // Больше, чем бывает у свойства, значит дала сама основа: сто процентов пробивания у колчана. На сайте это другая строка, и обязательное условие убрало бы все прочие колчаны.
   const most = (ref) => Math.max(0, ...(TIERS.slots[slotKey(item)]?.[ref]?.tiers || []).map((t) => t[1][0][1]));
-  if (how.res && !fresh) for (const { id, name, refs } of COMFORT) if (id !== "run" && keep.includes(id)) for (const ref of refs) { const v = has(item, ref); if (v > 0 && v <= most(ref) && idOf(ref, slot)) { need(ref, v); notes.push(`${name.toLowerCase()} не меньше ${round(v, 10)}`); } }
+  if (!fresh) for (const { id, name, refs } of COMFORT) if (id !== "run" && keep.includes(id)) for (const ref of refs) if (how.res || locks[ref]) { const v = has(item, ref); if (v > 0 && v <= most(ref) && idOf(ref, slot)) notes.push(`${name.toLowerCase()} не меньше ${need(ref, v)}`); }
   const lends = Object.entries(ATTRS).map(([a, ref]) => [a, has(item, ref, true)]).filter(([, v]) => v > 0);
   // Без этой вещи ловкости может не хватить остальным: столько новая обязана вернуть.
   // При замене всего набора те, другие, тоже уйдут.
-  if (!fresh) for (const [a, own] of lends) { const lack = Math.ceil((now.needs?.[a] || 0) - (now[a] - own)); if (lack > 0 && lack <= own) { need(ATTRS[a], lack); notes.push(`${ATTR_NAMES[a]} не меньше ${lack}`); } }
+  if (!fresh) for (const [a, own] of lends) { const lack = Math.ceil((now.needs?.[a] || 0) - (now[a] - own)); if (lack > 0 && lack <= own) notes.push(`${ATTR_NAMES[a]} не меньше ${need(ATTRS[a], lack)}`); }
   // Силу, ловкость и интеллект не ограничиваем: на кольце таких требований нет вовсе, и условие «не больше» может отсечь все вещи. Их видно на самой вещи.
   // Уровень выше своего игрок разрешает сам, числом. Ноль: любой.
   const req = upto > 0 && upto < 100 ? { lvl: { max: Math.floor(upto) } } : null;
@@ -140,10 +146,10 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   if (price) filters.trade_filters = { filters: { price } };
   const gear = {};
   // Уклонение самой вещи сайт считает целиком, вместе с процентами: так в поиск попадает чистое уклонение, а не броня с уклонением.
-  const evade = pure ? Math.round((EVADE * level) * (how.evade || (locks.ev ? 1.15 : 0)) / 10) * 10 : 0;
+  const evade = pure ? Math.round((EVADE * level) * (locks.ev ? STEPS[0].evade : how.evade || 0) / 10) * 10 : 0;
   if (evade) { gear.ev = { min: evade }; asks.push({ ref: "ev", min: evade }); notes.push(`уклонение не меньше ${evade}`); }
   const dps = slot === "bow" && item.props ? bowDps(item) : 0;
-  if (dps && (how.dps || locks.dps)) { gear.dps = { min: Math.round(dps * (how.dps || 1)) }; asks.push({ ref: "dps", min: gear.dps.min }); notes.push(`урон в секунду не меньше ${gear.dps.min}`); }
+  if (dps && (how.dps || locks.dps)) { gear.dps = { min: Math.round(dps * (locks.dps ? STEPS[0].dps : how.dps)) }; asks.push({ ref: "dps", min: gear.dps.min }); notes.push(`урон в секунду не меньше ${gear.dps.min}`); }
   // Сумма по отдельным строкам лука об уроне говорит плохо: чистый физический лук набирает мало. Судит урон в секунду.
   const min = gear.dps ? Math.min(low, BOW_MIN) : low;
   if (Object.keys(gear).length) filters.equipment_filters = { filters: gear };
@@ -154,7 +160,7 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   const sum = (x) => good.reduce((n, v) => n + weigh(v.ref) * (has(x, v.ref) + (v.ref === LIFE ? PER_STR * has(x, STR) : 0)), 0) + (pure ? EVADE_PART * (x.props?.evasion || 0) / (EVADE * level * STEPS[0].evade) : 0);
   // Колчан нового набора: сначала уровень снарядов и скорость атаки, мягче любые два сильных свойства. Основа любая, пробивание не требуем.
   if (fresh && slot === "quiver" && !how.soft) {
-    if (how.res) { need(...QUIVER[0]); need(SPEED, QUICK); notes.push("+1 к уровню умений снарядов", `скорость атаки не меньше ${QUICK}%`); }
+    if (how.res) { notes.push(`+${need(...QUIVER[0])} к уровню умений снарядов`, `скорость атаки не меньше ${need(SPEED, QUICK)}%`); }
     else { groups.push({ type: "count", value: { min: 2 }, filters: QUIVER.map(([ref, v]) => ({ id: idOf(ref, slot), value: { min: v } })) }); notes.push("хотя бы два сильных свойства"); }
   }
   // Что игрок закрепил сам: держим на любой ступени и у любой цели.
@@ -172,10 +178,12 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
   const blind = resolve(focus).blind || [], wish = [...leadRefs(focus).map((ref) => [ref, { "#% increased Attack Speed": "скорость атаки", "#% increased Projectile Speed": "скорость снарядов" }[ref] || "шанс крита"]), ...COMFORT.filter((c) => blind.includes(c.id)).flatMap((c) => c.refs.map((ref) => [ref, c.name.toLowerCase()]))].filter(([ref]) => table[ref] && idOf(ref, slot) && !must.some((m) => m.id === idOf(ref, slot))).map(([ref, name]) => ({ ref, name }));
   if (how.res && wish.length) { groups.push({ type: "count", value: { min: 1 }, filters: wish.map((x) => ({ id: idOf(x.ref, slot), value: { min: 1 } })) }); notes.push(`${[...new Set(wish.map((x) => x.name))].join(" или ")}`); }
   // Условия гайда проверяем и при выборе: страницу игрок мог открыть не нашей кнопкой. Бег берём по мягкой ступени.
-  const fits = (x) => (!ask || has(x, ask.ref) >= more.mins.at(-1)) && held.every(([ref, v]) => has(x, ref) >= Math.floor(v)) && (!asked || ((slot !== "boots" || has(x, RUN) >= asked.run - 5) && (slot !== "amulet" || has(x, "# to Spirit", true) >= asked.spirit) && (slot !== "belt" || has(x, "Has # Charm Slot") + has(x, "# Charm Slot") >= asked.charms)));
+  // Колчану нового набора нужны хотя бы два сильных свойства, как на средней ступени. Закреплённые числа самой вещи тоже держим.
+  const strong = (x) => QUIVER.filter(([ref, v]) => has(x, ref) >= atLeast(ref, v)).length >= 2;
+  const fits = (x) => (!fresh || slot !== "quiver" || strong(x)) && (!locks.ev || !evade || (x.props?.evasion || 0) >= evade) && (!locks.dps || !gear.dps || bowDps(x) >= gear.dps.min) && (!ask || has(x, ask.ref) >= more.mins.at(-1)) && held.every(([ref, v]) => has(x, ref) >= Math.floor(v)) && (!asked || ((slot !== "boots" || has(x, RUN) >= asked.run - 5) && (slot !== "amulet" || has(x, "# to Spirit", true) >= asked.spirit) && (slot !== "belt" || has(x, "Has # Charm Slot") + has(x, "# Charm Slot") >= asked.charms)));
   const query = { status: { option: how.any ? "available" : "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : []), ...groups], filters };
   // unit: сколько процентов пользы в одном очке суммы. С ним вещи на разных местах можно сравнивать.
-  return { query, min, full: !!full, fresh, sum, fits, unit: find / 100, worn: Math.round(worn), parts: partsOf(good, top, weigh, count, find), worth: Object.fromEntries([...(pure ? Object.entries(use).filter(([ref, e]) => /^(# to|#% increased) Evasion Rating$/.test(ref) && e.at > 0 && e.g > 0).map(([ref, e]) => ({ ref, ...e })) : []), ...good].map((x) => [x.ref, { g: x.g, at: x.at }])), must: notes, asks, wish: ask?.ref || null, lack: full?.attrs || null, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
+  return { query, min, full: !!full, fresh, sum, fits, unit: find / 100, worn: Math.round(worn), parts: partsOf(good, top, weigh, count, find), worth: Object.fromEntries([...(pure ? Object.entries(use).filter(([ref, e]) => /^(# to|#% increased) Evasion Rating$/.test(ref) && e.at > 0 && e.g > 0).map(([ref, e]) => ({ ref, ...e })) : []), ...good].map((x) => [x.ref, { g: x.g, at: x.at }])), must: notes, rough: good.filter((x) => x.rough && table[x.ref]).map((x) => x.ref), asks, wish: ask?.ref || null, lack: full?.attrs || null, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
 }
 
 // Флакон и обереги гайда: основа и, если важно, одно свойство.

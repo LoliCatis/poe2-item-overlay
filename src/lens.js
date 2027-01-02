@@ -3,8 +3,8 @@
 // Сами экран не перечитываем: правила игры разрешают одно чтение на одно нажатие (https://www.pathofexile.com/developer/docs).
 const { priceList } = require("./lists");
 
-const SHOW = 6e3; // дольше держать нельзя: список прокрутят, и цена встанет у чужой строки
-const WAIT = 15e3, EDGE = 16, SIDE = 380, ESC = 0x1b, CLICK = 1;
+const SHOW = 8e3; // дольше держать нельзя: список прокрутят, и цена встанет у чужой строки
+const WAIT = 15e3, CALM = 1500, EDGE = 16, SIDE = 380, ESC = 0x1b, CLICK = 1;
 const NOTE = 8e3, WIDE = 620, HIGH = 130;
 const SAY = {
   reading: () => "Читаю список…",
@@ -14,7 +14,7 @@ const SAY = {
   dark: () => "Windows отдала чёрный снимок. Поставь в игре режим «Окно без рамки»",
   prices: () => "Цены ещё не загрузились. Нажми через минуту",
   off: () => "Цены из интернета выключены. Включить можно в меню значка у часов",
-  empty: ({ list, item }) => `Наград на экране нет. Открой список наград у Реликта в экспедиции и нажми ${list}. Одну вещь оценивает ${item}`,
+  empty: ({ list, item }) => `Наград на экране нет. Открой список наград у Реликта в экспедиции и нажми ${list}. Для вещи нажми ${item}`,
 };
 
 // Окно занимает только место вокруг цен. f: сколько точек экрана в одной точке окна.
@@ -27,8 +27,8 @@ function layout(rows, rect, dip) {
 }
 
 // open: окно поверх игры, spawn: процесс чтения, toDip: точки экрана в точки окна, notice: строка у верхнего края игры.
-function createLens({ open, spawn, toDip, market, active, pressed, keys = () => ({ list: "F3", item: "F4" }), log = () => {}, tag = "ru-RU", show = SHOW }) {
-  let worker = null, next = 0, busy = false, window = null, timer = null, shown = false, words = false;
+function createLens({ open, spawn, toDip, market, active, pressed, keys = () => ({ list: "F3", item: "F4" }), log = () => {}, tag = "ru-RU", show = SHOW, calm = CALM }) {
+  let worker = null, next = 0, busy = false, window = null, timer = null, shown = false, words = false, since = 0;
   const waiting = new Map();
   function stop(why) {
     const w = worker;
@@ -50,7 +50,9 @@ function createLens({ open, spawn, toDip, market, active, pressed, keys = () => 
       worker.postMessage({ ...data, id });
     });
   }
-  function hide() {
+  // why: отчего цены ушли. Остаётся в журнале, чтобы потом не гадать.
+  function hide(why) {
+    if (shown && !words) log({ lens: { hidden: why || "другая клавиша", after: Date.now() - since } });
     clearInterval(timer);
     timer = null;
     if (!shown) return;
@@ -66,9 +68,13 @@ function createLens({ open, spawn, toDip, market, active, pressed, keys = () => 
     window.showInactive();
     shown = true;
     words = !click;
-    const until = Date.now() + ms;
+    const until = (since = Date.now()) + ms;
     clearInterval(timer);
-    timer = setInterval(() => { if (Date.now() > until || !active() || pressed(ESC) || (click && pressed(CLICK))) hide(); }, 100);
+    // Щелчок во время чтения и сразу после показа цен не убирает: он был не про них.
+    timer = setInterval(() => {
+      const why = Date.now() > until ? "время" : !active() ? "игра не активна" : pressed(ESC) ? "Esc" : click && Date.now() - since > calm && pressed(CLICK) ? "щелчок" : "";
+      if (why) hide(why);
+    }, 100);
   }
   function display(rows, rect) { const { box, rows: at } = layout(rows, rect, toDip(rect)); return put(box, { rows: at, width: box.width }, show, true); }
   function notice(text, rect, ms = NOTE) {
@@ -78,7 +84,7 @@ function createLens({ open, spawn, toDip, market, active, pressed, keys = () => 
   const money = () => { const s = market.state(); return s.off ? "off" : market.rates() ? "" : "prices"; };
   async function press() {
     if (busy) return;
-    if (shown && !words) return hide(); // второе нажатие убирает цены, а слова не мешают попробовать снова
+    if (shown && !words) return hide("повторное нажатие"); // второе нажатие убирает цены, а слова не мешают попробовать снова
     busy = true;
     const from = Date.now();
     let rect = null, early = null;

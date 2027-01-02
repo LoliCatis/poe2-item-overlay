@@ -155,9 +155,11 @@ function look(piece) {
 
 // Два чтения одного кадра сводим по месту. Разошлись в названии или уровне: «?». Разошлись в числе или строка есть лишь в одном чтении: цена только за штуку.
 const same = (a, b) => Math.abs(a.y + a.h / 2 - b.y - b.h / 2) < 0.6 * Math.max(a.h, b.h) && a.x < b.x + b.w && b.x < a.x + a.w;
-function merge(reads) {
+// Строку видно лишь в одном чтении: число берём, если его подтвердило третье, беглое.
+function merge(reads, hint = []) {
+  const backed = (r, k) => reads[1 - k]?.some((o) => same(o, r)) || hint.some((o) => same(o, r) && o.v === r.v && o.n === r.n);
   const out = [];
-  for (const r of reads.flatMap((list, k) => list.map((r) => ({ ...r, n: reads[1 - k]?.some((o) => same(o, r)) ? r.n : null })))) {
+  for (const r of reads.flatMap((list, k) => list.map((r) => ({ ...r, n: backed(r, k) ? r.n : null })))) {
     const i = out.findIndex((o) => same(o, r)), o = out[i];
     if (!o) { out.push(r); continue; }
     if (o.unsure && !r.unsure && o.v === r.v) out[i] = { ...r, n: o.n === r.n ? r.n : null };
@@ -191,15 +193,15 @@ function region(lines, w, h) {
 const CUT = /^(?:\d+ ?[xх] )?(?:уровень умения|умение уровня|skill level) \S{1,3} \S/;
 // passes: строки двух чтений, строка это список слов { text, x, y, w, h }. priceOf и rates из market.js.
 function priceList(passes, { priceOf, rates }) {
-  const read = passes.map((lines) => around(lines.flatMap(pieces))), rows = merge(read.map((list) => list.map(look).filter(Boolean)));
+  const read = passes.map((lines) => around(lines.flatMap(pieces))), known = read.map((list) => list.map(look).filter(Boolean)), rows = merge(known.slice(0, 2), known[2]);
   let best = null;
   const list = rows.map((r) => {
     const box = { x: r.x, y: r.y, w: r.w, h: r.h }, name = r.v.ru + (r.level ? `, ур. ${r.level}` : "");
     if (r.unsure) return { ...box, kind: "unsure", name, text: "?", sub: r.unsure === "level" ? "уровень не прочитал" : "название не прочитал" };
     const p = priceOf(r.en);
     if (!p) return THINGS[r.en] || r.level ? { ...box, kind: "none", name, text: "нет цены", sub: "" } : null;
-    const all = r.n > 1 ? r.n : 1, row = { ...box, kind: "price", name, n: r.n, div: p.div * all, text: say(p.div * all, rates), rough: p.few || p.old,
-      sub: [r.n > 1 ? `${r.n} шт. по ${say(p.div, rates)}` : r.n == null ? "за 1 шт., число не прочитал" : "", r.exact ? "" : `прочитал как «${name}»`, numeral(r.v.key), p.old ? "цена старая" : p.few ? "сделок мало" : ""].filter(Boolean).join(", ") };
+    const all = r.n > 1 ? r.n : 1, row = { ...box, kind: "price", name, n: r.n, div: p.div * all, text: r.n == null ? `${say(p.div, rates)} за 1 шт.` : say(p.div * all, rates), rough: p.few || p.old,
+      sub: [r.n > 1 ? `${r.n} шт. по ${say(p.div, rates)}` : r.n == null ? "количество не прочитал" : "", r.exact ? "" : `прочитал как «${name}»`, numeral(r.v.key), p.old ? "цена старая" : p.few ? "сделок мало" : ""].filter(Boolean).join(", ") };
     if (!p.old && (!best || row.div > best.div)) best = row;
     return row;
   }).filter(Boolean);

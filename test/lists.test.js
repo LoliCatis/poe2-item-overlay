@@ -16,7 +16,7 @@ test("стопка: сколько всего и за штуку, самое д�
 });
 test("число прочли по-разному: цена только за штуку", () => {
   const r = go([line("14x Сфера хаоса")], [line("11x Сфера хаоса")]);
-  assert.equal(r[0].text, "2 экзальта"); assert.match(r[0].sub, /за 1 шт/);
+  assert.equal(r[0].text, "2 экзальта за 1 шт."); assert.match(r[0].sub, /не прочитал/);
 });
 test("чужие буквы, ё, склеенная «ж» и буквы вместо цифр не мешают", () => {
   for (const [t, en, n] of [["Cфера xаоcа", "Chaos Orb", 1], ["14хСфера хаоса", "Chaos Orb", 14], ["Сфера хаоса (З)", "Chaos Orb", 3], ["Сфера хаоса x1", "Chaos Orb", 1], ["Руна >кивучести (1)", "Rune of Vitality", 1], ["IOX Divine Orb", "Divine Orb", 10], ["Студеный расплав", "Chilling Flux", 1]]) { const r = one(t); assert.equal(r?.en, en, t); assert.equal(r.n, n, t); }
@@ -78,7 +78,7 @@ test("разорвано любое название с ценной друго�
   assert.ok(n > 100, String(n));
 });
 test("число прочитано ненадёжно: цена только за штуку, и это сказано", () => {
-  const per = (a, b) => { const r = go(a, b); assert.equal(r.length, 1, JSON.stringify(a)); if (r[0].text !== "?") assert.match(r[0].sub, /за 1 шт/, a[0]?.map((w) => w.text).join(" ")); return r[0].text; };
+  const per = (a, b) => { const r = go(a, b); assert.equal(r.length, 1, JSON.stringify(a)); if (r[0].text !== "?") assert.match(r[0].text, /за 1 шт/, a[0]?.map((w) => w.text).join(" ")); return r[0].text.replace(" за 1 шт.", ""); };
   for (const name of ["Сфера хаоса", "Божественная сфера"]) {
     const ok = [name === "Сфера хаоса" ? "2 экзальта" : "1 дивайн", "?"];
     for (const t of ["Ч4x @", "B4x @", "/4x @", "1 4x @", "1 0x @", "0x @", "@ 3", "@ (3", "@ З", "@ (1Ч)", "@ (1 4)", "@3"]) assert.ok(ok.includes(per([line(t.replace("@", name))])), t);
@@ -106,4 +106,8 @@ test("место списка: по строкам и заголовку, с з�
 });
 test("огранённый камень в наградах: честное «нет цены», а не цена неогранённого", () => {
   for (const t of ["Уровень умения 20: Горькая смерть (1)", "1x Skill Level 20: Bitter Dead"]) assert.deepEqual(go([line(t)]).map((x) => [x.kind, x.sub]), [["none", "камень уже огранён"]], t);
+});
+test("строка видна в одном чтении: количество подтверждает беглое, но не другое число", () => {
+  const a = [line("14x Сфера хаоса")], far = (t) => priceList([a, [], [line(t)]], market)[0];
+  assert.equal(far("14x Сфера хаоса").n, 14); assert.equal(far("11x Сфера хаоса").n, null); assert.equal(far("Сфера хаоса").text, "2 экзальта за 1 шт.");
 });
