@@ -1,10 +1,11 @@
 "use strict";
 // Валюта, усилители, предзнаменования, камни умений и путевые камни. Только подсказка: эти вещи не надевают и в историю не пишут.
-// Цен здесь нет: в файлах игры их не бывает, а выдумывать нельзя.
+// Цену добавляет appraise.js, здесь её нет: в файлах игры цен не бывает.
 const DATA = require("./data/loot.json"), GEMS = require("./data/gems.json"), SUPPORTS = require("./data/supports.json");
 const { options, potential } = require("./potential");
 const { judge } = require("./judge");
 const { plural } = require("./words");
+const { knows } = require("./market");
 
 const BY_NAME = new Map();
 for (const [en, [ru, kind, text, runes]] of Object.entries(DATA.things)) for (const n of [en, ru]) if (!BY_NAME.has(n.toLowerCase())) BY_NAME.set(n.toLowerCase(), { en, ru, kind, text, runes });
@@ -16,15 +17,20 @@ const lines = (text) => text.replace(/\u200b/g, "").trim().split(/\r?\n/).map((l
 const plainNumbers = (l) => l.replace(/\s*\((implicit|augmented|enchant|усилено)\)/gi, "").replace(/(\d)\(-?[\d.,]+-+[\d.,]+\)/g, "$1").replace(/\s+/g, " ").trim();
 const norm = (l) => plainNumbers(l).replace(/\d+(?:[.,]\d+)?/g, "#").replace(/[+−-]#/g, "#").toLowerCase();
 
+// Сколько штук в стопке: «Размер стопки: 5/20».
+const stackOf = (text) => parseInt(((text.match(/^(?:Stack Size|Размер стопки): ([\d\s\u00a0.,]+)\//m) || [])[1] || "1").replace(/\D/g, ""), 10) || 1;
 // Узнаём по разделу из шапки или по точному имени. Ничего не узнали, значит это обычная вещь.
 function readLoot(text) {
   const all = lines(text), head = all.slice(0, Math.max(0, all.indexOf("--------"))), body = all.slice(head.length);
   const itemClass = (head[0] || "").split(": ").slice(1).join(": "), names = head.slice(1).filter((l) => !/^(Rarity|Редкость): /.test(l));
   const tier = names.map((n) => n.match(MAP_NAME)).find(Boolean);
-  if (MAP.test(itemClass) || tier) return { kind: "map", name: names[0] || "", tier: tier ? +tier[1] : +((text.match(/^(?:Waystone Tier|Уровень путевого камня): (\d+)/m) || [])[1] || 0), text, body };
+  if (MAP.test(itemClass) || tier) return { kind: "map", name: names[0] || "", tier: tier ? +tier[1] : +((text.match(/^(?:Waystone Tier|Уровень путевого камня): (\d+)/m) || [])[1] || 0), text, body, plain: /^(Rarity|Редкость): (Normal|Обычный)/m.test(text) };
   if (GEM_CLASS.test(itemClass)) { const en = names.map((n) => (GEMS[n] ? n : RU_GEM[n.toLowerCase()])).find(Boolean); return { kind: "gem", name: names[0] || "", en: en || names[0] || "" }; }
   const thing = names.map((n) => BY_NAME.get(n.toLowerCase())).find(Boolean);
-  return thing ? { ...thing, name: thing.ru } : null;
+  if (thing) return { ...thing, name: thing.ru, stack: stackOf(text) };
+  // Остальное, что продают на обмене: ключи, осколки, неогранённые камни. Сказать можем только цену.
+  const other = !/^(Rarity|Редкость): (Normal|Magic|Rare|Unique|Обычный|Волшебный|Редкий|Уникальный)\s*$/m.test(text) && names.find(knows);
+  return other ? { kind: "other", name: other, en: other, text: "", stack: stackOf(text) } : null;
 }
 
 // --- Путевой камень ---
@@ -166,5 +172,6 @@ function judgeGem(t, { gems }) {
 }
 
 // now: { resists: после кампании, level, worn, profile, gems }
-const judgeLoot = (t, now) => ({ ...{ map: judgeMap, rune: judgeRune, gem: judgeGem }[t.kind]?.(t, now) || judgeCurrency(t, now), loot: true, slot: "", grade: "unknown" });
+const judgeOther = (t) => ({ name: t.name, base: "Продаётся на обмене", icon: "rarity", rarity: "other", stats: [], facts: [], advice: { label: "Для справки", tone: "unknown", why: "пользу для твоего билда не считаю" } });
+const judgeLoot = (t, now) => ({ ...{ map: judgeMap, rune: judgeRune, gem: judgeGem, other: judgeOther }[t.kind]?.(t, now) || judgeCurrency(t, now), loot: true, slot: "", grade: "unknown" });
 module.exports = { readLoot, judgeLoot, RULES };

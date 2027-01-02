@@ -101,6 +101,20 @@ function runesBlock(r) {
     f.worn.length ? el("small", "", `В надетой тоже есть пустые гнёзда, сравниваю её с рунами: ${say(f.worn)}`) : null,
     f.runes.length ? el("small", "", "Вынуть руну нельзя. Новая на её месте уничтожит старую") : null);
 }
+// Рынок отдельно от совета «для тебя»: вещь может не подойти тебе и стоить дорого. Коротко это слово, цена и предупреждение, остальное по F7.
+function marketBlock(r, full) {
+  const m = r.market;
+  if (!m) return null;
+  const list = (items) => items.filter(Boolean).map((t) => el("small", "", upper(t)));
+  const top = el("div", "sum", null, el("span", "", "Для рынка"), el("b", "", m.label));
+  const price = m.price ? el("div", "price", null, el("strong", "", upper(m.price.text)), ...(full ? list([m.price.sub]) : [])) : null;
+  const good = m.good.slice(0, full ? 6 : 3).map((g) => el("li", "", null, icon("other"), el("span", "", g.text), g.mark ? el("small", "", g.mark) : null));
+  const show = m.keep || full;
+  return el("div", `block market ${m.tone}`, null, top, price, m.warn ? el("div", "alarm", null, icon("lock"), el("b", "", m.warn)) : null,
+    ...list([show || !m.price ? m.why : ""]), show && good.length ? el("ul", "", null, ...good) : null,
+    show && m.builds.length ? el("small", "", null, "Ищут: ", el("b", "", m.builds.join(", "))) : null,
+    ...list([m.note, full && m.craft, full && m.more, full && m.source && `Источник: ${m.source}, лига ${m.league}`]));
+}
 const nextBlock = (x) => el("div", "block hope", null, el("b", "good", "Следующее улучшение"), el("span", "", x.next.text));
 // У путевого камня в коротком виде остаётся то, чего стоит бояться.
 const danger = (stats) => { const bad = stats.filter((s) => ["trash", "mid"].includes(s.grade) || s.label === "Не распознал"); return bad.length ? bad : stats; };
@@ -114,11 +128,13 @@ function drawCard(card, r) {
   card.replaceChildren(layout);
   layout.append(a, b);
   if (r.moving) layout.before(el("div", "drag", "Тащи меня мышью, потом нажми «Готово» в окне"));
-  if (r.error) { a.append(el("div", "error", r.error)); return; }
+  if (r.error) { a.append(el("div", "error", r.error), ...[marketBlock(r, false)].filter(Boolean)); return; }
   const full = !!r.full && !r.worn, c = !r.worn && !r.mine && r.compare;
   const add = (to, ...list) => to.append(...list.filter(Boolean));
   const said = answer(r, c);
   add(a, head(r), verdictBox(r.icon || r.slot, said));
+  // На надетой вещи рынок мешал бы: его открывает F7.
+  if (r.market && (!r.mine || full)) add(a, marketBlock(r, full));
   if (c?.exact) add(a, hero(c.exact, false, c.again && c.exact.damage > 0 ? "Урон по расчёту" : undefined), againBlock(c, full));
   if (r.meters) add(a, meterBlock(r.meters));
   if (r.worn === "new") add(a, el("div", "block", r.left && r.instead && !r.both ? `Снял «${r.left}»? Нажми ${r.wearKey} и на «${r.instead}»` : "Отменить можно в окне «Мой персонаж»"));

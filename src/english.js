@@ -59,4 +59,6 @@ function toEnglish(item) {
   return { head, mods: item.mods.map((m) => lines(m).map((l) => l.replace(/\n/g, " "))), missed, ...(QUALITY.has(item.slot) ? { quality: item.props.quality || 0 } : {}) };
 }
 
-module.exports = { russianBase, russianName, toEnglish, lines: (m) => lines(m).map((l) => l.replace(/\n/g, " ")) };
+// Имя уникальной вещи только дословно: похожее имя это другая вещь и другая цена.
+const exactly = (name) => NAMES[name] || (/[а-яё]/i.test(name) ? null : name);
+module.exports = { exactly, russianBase, russianName, toEnglish, lines: (m) => lines(m).map((l) => l.replace(/\n/g, " ")) };

@@ -505,3 +505,9 @@ test("OVR-002: после F5 комплект и руны ждут только 
     assert.ok(full);
   } finally { s.stop(); ipc.save({ pool: "all" }); }
 });
+test("вещь не для билда: вместо ошибки видно, что её нельзя выбрасывать; следующая ошибка карточку не держит", async () => {
+  await press("F4", "Item Class: Wands\nRarity: Rare\nWand\nWithered Wand\n--------\nItem Level: 81\n--------\n+4 to Level of all Chaos Spell Skills\n55% more Spell Damage\n28% increased Cast Speed");
+  assert.equal(card().error, undefined); assert.equal(card().advice.label, "Не для твоего билда"); assert.equal(card().market.warn, "Не продавай торговцу");
+  await press("F4", "просто текст");
+  assert.ok(card().error); assert.equal(card().market, undefined);
+});

@@ -141,3 +141,15 @@ kbd{font:600 16px/1 "Fira Sans",sans-serif;padding:5px 8px;border:1px solid var(
 
 .tags>.own{color:#96d274}
 .tags{align-items:center}
+/* Рынок: отдельно от совета «для тебя», своя полоса слева */
+.market{border-left:3px solid var(--c);display:grid;gap:4px}
+.market .sum{display:flex;justify-content:space-between;align-items:baseline;gap:12px;color:var(--dim)}
+.market .sum b{color:var(--c);text-align:right}
+.market .price strong{display:block;font-size:22px;line-height:1.2;color:var(--text)}
+.market small{display:block;font-size:16px;color:var(--dim)}
+.market small b{color:var(--text)}
+.market .alarm{display:flex;align-items:center;gap:8px;color:var(--c);font-weight:600}
+.market .alarm svg{width:18px;height:18px;flex:none}
+.market ul{list-style:none;padding:0}
+.market li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:0 8px;align-items:start}
+.market li svg{width:16px;height:16px;margin-top:3px;color:var(--c)}

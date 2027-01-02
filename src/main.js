@@ -1,5 +1,5 @@
 "use strict";
-const { app, BrowserWindow, utilityProcess, Tray, Menu, clipboard, globalShortcut, dialog, ipcMain, nativeImage, screen } = require("electron");
+const { app, net, BrowserWindow, utilityProcess, Tray, Menu, clipboard, globalShortcut, dialog, ipcMain, nativeImage, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const { parseItem } = require("./item");
@@ -29,6 +29,8 @@ const { goalOf } = require("./goals");
 const sync = require("./sync");
 const { REWARDS, rewards, cleanTold, forEngine, resistOf } = require("./rewards");
 const runes = require("./runes");
+const pricing = require("./market");
+const { appraise, appraiseLoot } = require("./appraise");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
 const { FOCUS, COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
@@ -45,6 +47,7 @@ if (app.isPackaged || SELF_TEST) app.setPath("userData", path.join(home, "data")
 const profilePath = path.join(home, "profile.json");
 const seenPath = path.join(home, "seen.json");
 const marksPath = path.join(home, "worn.json");
+const marketPath = path.join(home, "market.json"); // последние цены, чтобы после запуска не ждать сеть
 const syncPath = path.join(home, "sync.json"); // слепки импорта, время отметок и сверка с игрой
 
 const ELEMENTS = ["fire", "cold", "lightning"];
@@ -89,6 +92,7 @@ function cleanProfile(raw) {
   out.spot = SPOTS[raw?.spot] && (raw.spot !== "fixed" || out.pin) ? raw.spot : DEFAULT_PROFILE.spot;
   out.runeTier = runes.TIERS[raw?.runeTier] ? raw.runeTier : "usual";
   out.saveUnknown = raw?.saveUnknown === true;
+  out.prices = raw?.prices !== false;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
   out.numbersAt = Number.isFinite(raw?.numbersAt) ? raw.numbersAt : untouched ? DEFAULT_PROFILE.numbersAt : 0;
@@ -695,6 +699,18 @@ function stopMoving(keep) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Цены из открытых источников. Запросы идут раз в час и не к игре, карточку они не держат: пришли позже, дорисуем.
+const market = pricing.createMarket({ file: marketPath, version: app.getVersion(), get: (...a) => net.fetch(...a), log: journal, changed: () => { if (shownAt) again?.(); } });
+pricing.use(market);
+market.setOff(!profile.prices || SELF_TEST);
+let again = null; // как перерисовать то, что сейчас на экране
+// Вещь не для этого билда: своей оценки нет, но чужим она может быть нужна, и об этом надо сказать.
+function showOther(item, at) {
+  const r = { name: item.name, base: item.base, rarity: item.rarity, icon: "other", stats: [], facts: [], slot: "", grade: "unknown", loot: true };
+  again = () => showOther(item, shownAt);
+  show({ ...r, advice: { label: "Не для твоего билда", why: `${item.itemClass ? `${item.itemClass}: ` : ""}для себя такие вещи не оцениваю`, tone: "unknown" }, market: appraise(item, market) }, at);
+}
+
 // Одно нажатие игрока: одно Ctrl+C и одно чтение буфера. Обе клавиши берут вещь под курсором заново,
 // поэтому отметить прошлую вещь вместо этой нельзя.
 async function copyUnderCursor(key) {
@@ -707,6 +723,7 @@ async function copyUnderCursor(key) {
 const onKey = (use, key, loot) => async () => {
   if (busy || moving) return;
   busy = true;
+  again = null;
   lastSent = ""; // на каждое нажатие карточку показываем заново, даже с теми же словами
   const at = Date.now();
   try {
@@ -744,7 +761,7 @@ async function judgeItem(item) {
     // Запись на диск и окно персонажа подождут, пока появится карточка.
     setTimeout(() => setSeen(seen), 50);
   }
-  if (result.error) return show(result);
+  if (result.error) { const m = item && appraise(item, market); return m && !item.slot ? showOther(item) : show(m ? { ...result, market: m } : result); }
   recent = item.slot;
   slow = timing && { item, at: timing.at };
   // Одна вещь считается быстро: даём движку мгновение, чтобы карточка появилась сразу с ответом и не мигала.
@@ -763,6 +780,7 @@ function redraw() {
 // Карточка вещи из списка просмотренных. Когда готов точный расчёт, рисуем её ещё раз.
 function draw(item) {
   // Вещи других мест на этот ответ не влияют, незачем пересчитывать и их.
+  again = redraw;
   const near = judged(live().filter((s) => s.item.slot === item.slot)), found = near.find((x) => seen.find((s) => s.id === x.id)?.item === item);
   const on = named(worn()).find((w) => sameItem(w, item));
   const result = { ...(found || (on ? wornCard(on, item, near) : judge(item, current(), named(worn())))), wearKey: profile.wearKey, fresh: freshness() };
@@ -779,7 +797,7 @@ function draw(item) {
   const mine = seen.find((s) => s.item === item)?.have;
   // Сравнили ещё не со всеми соперницами этого места или не посчитали руны: слово может смениться, и это видно.
   if (!on && !result.error && !result.waiting && result.advice && result.compare?.exact && (result.unfitted || near.some((x) => x.waiting))) result.advice = { ...result.advice, early: true };
-  show({ ...result, have: !on && mine ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, source: item }, shownAt);
+  show({ ...result, have: !on && mine ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, market: appraise(item, market), source: item }, shownAt);
   // В журнал: через сколько после нажатия готовы руны и ответ про улучшение.
   if (slow?.item !== item) return;
   const o = options(item, current()), list = (item.slot === "jewel" || (o && !o.stop)) && place && exact.get(item)?.exact && !exact.get(item).missed.length && variants(item, o);
@@ -833,10 +851,11 @@ function toggleView() {
   send();
 }
 // Валюта, руны, камни умений и путевые камни: показываем подсказку и нигде не запоминаем.
-function hintLoot(thing) {
+function hintLoot(thing, at) {
+  again = () => hintLoot(thing, shownAt);
   const p = current(), drop = profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0;
   const resists = { fire: p.fire - drop, cold: p.cold - drop, lightning: p.lightning - drop, chaos: p.chaos };
-  show(judgeLoot(thing, { resists, level: p.level, worn: named(worn()), profile: p, gems: adviseGems(exact.gems(), profile.keep) }));
+  show({ ...judgeLoot(thing, { resists, level: p.level, worn: named(worn()), profile: p, gems: adviseGems(exact.gems(), profile.keep) }), market: appraiseLoot(thing, market) }, at);
 }
 function wearItem(item) {
   const result = judge(item, current(), named(worn()));
@@ -896,6 +915,8 @@ function checkBuild() {
 }
 function watch() {
   setInterval(checkBuild, 3000);
+  market.refresh();
+  setInterval(() => market.refresh(), 60e3); // сам решает, пора ли: в сеть ходит раз в час
   if (!win) return;
   // Часто смотрим, только пока карточка на экране: её надо убрать, когда курсор ушёл с вещи.
   const step = () => { watchGame(); setTimeout(step, shownAt ? 150 : 500); };
@@ -906,6 +927,7 @@ function createTray() {
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "icon.png")));
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Мой персонаж и клавиша", click: openSettings },
+    { label: "Цены из интернета", type: "checkbox", checked: profile.prices, click: (x) => { profile.prices = x.checked; store(); market.setOff(!x.checked); market.refresh(); } },
     { type: "separator" },
     { label: "Выход", click: () => app.quit() },
   ]));
