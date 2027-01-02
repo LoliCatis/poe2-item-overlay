@@ -149,6 +149,18 @@ function sideBySide(now, next) {
 }
 // Чья вещь и за сколько: чтобы в списке просмотренных было видно, что ещё надо купить.
 const seller = (s) => (s.have === "shop" ? `${s.stall ? "У торговца" : "На сайте"}${s.price ? ` за ${asked(s.price).replace("сфера", "сферу")}` : ""}` : s.price ? `Твоя цена ${asked(s.price)}` : "");
+// «Не согласен»: причина в одно нажатие, отчёт сразу в буфере и виден целиком. Сам он никуда не уходит.
+let report = null;
+function disagree(c, x) {
+  const said = report?.id === x.id ? report : null;
+  const pick = ([id, name]) => button(name, async () => {
+    if (id === "gone") { report = null; return window.api.have([x.id], "gone"); }
+    const text = await window.api.disagree(x.id, id);
+    if (text) { report = { id: x.id, reason: id, text }; unfolded.add("disagree"); draw(last); }
+  }, `btn ${said?.reason === id ? "on" : ""}`);
+  return el("div", "block disagree", null, folded("disagree", "Не согласен", el("div", "", null, el("div", "ways", null, ...Object.entries(c.reasons).map(pick)),
+    said ? el("p", "", "Отчёт скопирован, вставь его в чат с Claude. Имени, путей и почты в нём нет.") : null, said ? folded("disagree-text", "Что в отчёте", el("pre", "", said.text)) : null)));
+}
 function drawItem(c) {
   if (boxOpen) return;
   if (!picked) return $("item").replaceChildren(el("div", "block", last?.worn.length ? "Нажми на вещь слева или оцени любую в игре." : `Здесь пока пусто. Наведи в игре курсор на надетую вещь и нажми ${c.profile.wearKey}, или загрузи персонажа из Path of Building на вкладке «Настройки».`));
@@ -181,6 +193,7 @@ function drawItem(c) {
   if (rows.length > 1) parts.push(el("div", "list", null, ...rows.map((r) => r[1])));
   if (x.id && two) parts.push(el("div", "hands", null, el("span", "", "Надел? Какое кольцо снял:"), ...hands.map((h) => button(h.name, put(h.place)))));
   parts.push(verdict(x, x.id ? null : el("span", "why-not", x.name)));
+  if (x.id) parts.push(disagree(c, x));
   if (x.id && seller(x)) parts.push(el("p", "price", `${seller(x)}${x.price?.at ? `, видел ${when(x.price.at)}` : ""}`));
   if (x.id) {
     // Оба кольца рядом: что будет, если снять каждое из них.

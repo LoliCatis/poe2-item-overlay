@@ -13,6 +13,7 @@ const { pickBest, hiddenLosses } = require("./pick");
 const { own: linesOf, bar } = require("./advice");
 const outfit = require("./outfit");
 const basket = require("./basket");
+const { REASONS, report } = require("./disagree");
 const { openCalc } = require("./calc");
 const { remember: recall, clean, rank, sameBody, surely, altered: changedIn, reforged, twins, merge, GO, LOSES } = require("./seen");
 const { createExact, findEngine, gain, idOf } = require("./exact");
@@ -648,7 +649,7 @@ function character() {
   const out = {
     shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, stall: !!s.stall, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pageChoice(p, on, rates, goods), buys: refitSet() ? setBuys(goods) : buysShown(p),
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
-    draft: draftShown(), profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), refit: refitSet()?.title || "", small: refitSet()?.small.map(({ name, type }) => ({ name, type })) || [], refits: GUIDES.farmer.skill === exact.state().skill ? GUIDES.farmer.set.title : "", othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
+    reasons: REASONS, draft: draftShown(), profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), refit: refitSet()?.title || "", small: refitSet()?.small.map(({ name, type }) => ({ name, type })) || [], refits: GUIDES.farmer.skill === exact.state().skill ? GUIDES.farmer.set.title : "", othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
@@ -1293,6 +1294,15 @@ ipcMain.handle("save", (_, raw) => {
   return r;
 });
 ipcMain.handle("wear", (_, id, place) => { const s = seen.find((x) => x.id === id), forged = s && named(worn()).find((w) => (!place || w.place === place) && reforged(w, s.item)), r = s && wear(s.item, place || forged?.place); if (r?.marks) { keepWorn([s.item, !r.both && !forged && r.old]); if (forged) retire(r.old); setSeen(seen); } });
+// «Не согласен»: отчёт о вещи только в буфер и только по нажатию. Имя персонажа, файла и пользователя Windows вычёркиваем.
+ipcMain.handle("disagree", (_, id, reason) => {
+  const s = seen.find((x) => x.id === id), row = s && Object.hasOwn(REASONS, reason) && judged([s])[0];
+  if (!row) return null;
+  let user = ""; try { user = require("os").userInfo().username; } catch { /* имя узнать не вышло, пути всё равно вычищены */ }
+  const text = report({ reason, version: require("../package.json").version, skill: exact.state().skill, level: current().level, item: s.item, row, ask: s.ask, profile, names: [user, owner, build?.name, path.parse(build?.name || "").name, ...profile.own.map((b) => b.name)] });
+  clipboard.writeText(text);
+  return text;
+});
 ipcMain.handle("have", (_, ids, have) => { const list = [].concat(ids).filter((id) => seen.some((s) => s.id === id)); if (list.length) setHave(list, have); });
 // Место нового набора: id вещи, null вернуть надетое. Без места набор очищаем.
 ipcMain.handle("draft", (_, place, id) => setDraft(place ? outfit.put(draft(), String(place), Number.isInteger(id) ? id : null) : {}));

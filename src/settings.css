@@ -239,3 +239,4 @@ select.have{width:160px}
 .draft .places{display:grid;gap:6px;margin-top:12px}.draft .places label{display:grid;grid-template-columns:120px minmax(0,1fr);align-items:center;gap:10px;margin:0}.draft .places select{width:100%;min-width:0}.draft .fresh span{color:var(--gold,#dcb667);font-weight:600}
 .draft p{margin-bottom:12px}.draft>.buttons{margin-top:12px}
 .deed+.got{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px 58px}
+.disagree .ways{margin:10px 0}.disagree pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:16px;color:var(--dim);margin:8px 0 0}
