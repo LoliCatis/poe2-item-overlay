@@ -90,3 +90,7 @@ test("число прочитано ненадёжно: цена только з
 test("«ур» внутри слова это не уровень", () => {
   for (const v of NAMES.values()) if (!v.twin && !v.levels && v.key.length > 3 && v.key === clean(v.ru) && /^[^a-z]+$/.test(v.key)) assert.equal(one(v.ru)?.en, v.en, v.ru);
 });
+test("путевой камень: цена только по точному уровню", () => {
+  assert.equal(one("Путевой камень (Ур. 15)").en, "Waystone (Tier 15)");
+  for (const t of ["Путевой камень", "Путевой камень (Ур. 1S)", "Путевой камень (Ур. 99)"]) assert.equal(one(t).unsure, "level", t);
+});

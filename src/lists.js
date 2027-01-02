@@ -50,7 +50,7 @@ function around(list) {
 const LOOKS = { l: "1", i: "1", "|": "1", o: "0", "о": "0", "з": "3" };
 const count = (s) => { const t = [...s].map((c) => LOOKS[c] ?? c).join(""); return /^[1-9]\d{0,3}$/.test(t) ? Number(t) : null; };
 const DIG = "[\\dli|oоз]{1,4}", HEAD = new RegExp(`^([^\\p{L}\\p{N}|]*)(${DIG})\\s*[xх×](?!\\d)(?:(?<=\\d\\D*)|(?!\\p{L}))\\s*`, "u"), BRACKET = new RegExp(`\\s*[(\\[{]\\s*(${DIG})\\s*[)\\]}]\\s*$`), TAIL = new RegExp(`\\s+[xх×]\\s?(${DIG})\\s*$`);
-const LEVEL = /\s*[(\[{]?\s*(?<!\p{L})(?:(?:уровень|уровня|ур\.?|level|lvl)\s*([^\s)\]}]+)|(\d+)\s+уровня)\s*[)\]}]?\s*$/u;
+const LEVEL = /\s*[(\[{]?\s*(?<!\p{L})(?:(?:уровень|уровня|ур\.|ур(?=[\s\d])|level|tier|lvl)\s*([^\s)\]}]+)|(\d+)\s+уровня)\s*[)\]}]?\s*$/u;
 const TORN = /[/\\!()[\]{}]$/; // так Windows видит потерянную единицу: «/4x» это, может быть, «14x»
 // Текст строки: { name, n, level, led, told }. told: число в строке было. led: название начинается сразу после числа, значит его начало на месте. n: null, если число рядом есть, но прочитано ненадёжно. level: undefined нет, null не прочитан.
 function parse(text) {
@@ -66,7 +66,7 @@ function parse(text) {
 
 // --- Названия ---
 // Названия с уровнем храним без него: уровень читается отдельно и только точно.
-const LEVELLED = /\s*\((?:level|уровень) (\d+)\)$/i;
+const LEVELLED = /\s*\((?:level|уровень|tier|ур\.) ?(\d+)\)$/i;
 const NAMES = new Map(); // чистое имя → { en, ru, levels }
 function know(name, en, ru) {
   const m = LEVELLED.exec(name), k = clean(m ? name.slice(0, m.index) : name);
