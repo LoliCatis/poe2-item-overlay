@@ -258,7 +258,7 @@ function shopBlock(r) {
 }
 // Поле живёт между перерисовками, иначе цифры пропадали бы прямо под пальцами.
 const purse = el("input");
-Object.assign(purse, { type: "number", min: 0, step: "any", placeholder: "без предела", id: "budget" });
+Object.assign(purse, { type: "number", min: 0, step: "any", placeholder: "любой", id: "budget" });
 purse.addEventListener("change", () => { tries.clear(); save({ budget: purse.value === "" ? 0 : Number(purse.value) }); });
 const upto = el("input");
 Object.assign(upto, { type: "number", min: 0, max: 100, step: 1, placeholder: "любой", id: "upto" });
@@ -271,10 +271,10 @@ function shopBar(c) {
   money.setAttribute("aria-label", "Валюта");
   money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
   const choose = (name, list, value, done) => { const s = el("select"); s.append(...list.map(([v, t]) => new Option(t, v))); s.value = value; s.addEventListener("change", () => { tries.clear(); done(s.value); }); return el("label", "", name, s); };
-  const how = c.refits ? choose("Покупаю", [["farmer", `Весь набор заново: ${c.refits}`], ["", "По одной вещи"]], c.profile.refit, (v) => save({ refit: v })) : null;
+  const how = c.refits ? choose("Покупаю", [["farmer", `весь набор: ${c.refits}`], ["", "по одной вещи"]], c.profile.refit, (v) => save({ refit: v })) : null;
   if (document.activeElement !== upto) upto.value = c.profile.upto || "";
-  const level = el("label", "", "Уровень вещи до", upto);
-  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Прочитать скопированное", shopItem), el("div", "purse-more", null, how, level, c.refit ? button("Начать набор заново", () => { tries.clear(); save({ refitAt: Date.now() }); $("state").textContent = "Всё, что надето сейчас, считаю старым. Новое отмечай F5"; }) : null), el("p", "", `На сайте нажми Ctrl+A, Ctrl+C и ${c.profile.hotkey}: скажу, что купить.`));
+  const level = el("label", "", "Уровень до", upto);
+  return el("div", "purse", null, el("label", "", "Бюджет", purse), money, button("Вставить результаты торговли", shopItem), el("div", "purse-more", null, how, level, c.refit ? button("Начать набор заново", () => { tries.clear(); save({ refitAt: Date.now() }); $("state").textContent = "Всё, что надето сейчас, считаю старым. Новое отмечай F5"; }) : null), el("p", "", `На сайте нажми Ctrl+A, Ctrl+C и ${c.profile.hotkey}: скажу, что купить.`));
 }
 
 // Вещи с сайта рядом: сколько каждая даёт тебе и во что это обходится.
@@ -300,11 +300,11 @@ function buysPlate(c) {
   if (!r.list.length) return box(el("p", "", r.why ? `Пока ничего не бери. ${r.why}.` : "Ничего: твои вещи не хуже."));
   if (r.set) {
     const [s] = r.list, holes = s.lacks.map((x) => (x.need ? `${x.name} ${x.have} из ${x.need}%` : x.name));
-    return box(el("p", "sum", null, el("strong", "", `${sum(s.cost)} из ${sum(r.budget)}`), ` ${upper(say(s.e))}`), goodsList(s),
+    return box(el("p", "sum", null, el("strong", "", `${sum(s.cost)}${r.budget == null ? "" : ` из ${sum(r.budget)}`}`), ` ${upper(say(s.e))}`), goodsList(s),
       el("p", holes.length ? "warn" : "", holes.length ? `Ещё не хватает: ${holes.join(", ")}` : "Сопротивления и характеристики закрыты."));
   }
   const deal = (s) => el("div", "block", null,
-    el("h3", "", `${s.modes[0]}: ${sum(s.cost)} из ${sum(r.budget)}`), el("p", "sum", upper(say(s.e))),
+    el("h3", "", `${s.modes[0]}: ${sum(s.cost)}${r.budget == null ? "" : ` из ${sum(r.budget)}`}`), el("p", "sum", upper(say(s.e))),
     goodsList(s),
     s.price?.length ? el("p", "price", `Чем платишь: ${s.price.join(", ")}`) : null,
     s.resists.length ? folded(`deal${s.modes[0]}`, "Сопротивления", el("p", "", `${s.resists.map((x) => `${DROPS[x.key]} ${Math.round(x.from)} → ${Math.round(x.to)}%`).join(", ")}.`)) : null);
@@ -973,7 +973,7 @@ function render(c) {
   if (first && !picked) tab = "settings";
 
   $("name").textContent = b ? b.name : "Мой персонаж";
-  $("from").textContent = [`${c.now.level} уровень`, auto && (ASCENDANCY[b.className] || b.className), c.exact.skillName].filter(Boolean).join(", ");
+  $("from").textContent = [`${c.now.level} уровень${auto ? " из файла" : ""}`, auto && (ASCENDANCY[b.className] || b.className), c.exact.skillName, c.goalNow ? c.goalNow.name : c.guide.title].filter(Boolean).join(", ");
   const waits = toCheck(c).length + (c.sync?.newer ? 1 : 0), sync = $("refresh");
   sync.className = `btn ${c.fresh.old || waits ? "old" : ""}`;
   sync.replaceChildren("Обновить", el("small", "", b && !c.profile.manual ? `файл ${ago(c.sync?.changed || b.time)}` : c.profile.manual ? "числа вручную" : "нет персонажа"));
