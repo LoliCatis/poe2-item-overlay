@@ -87,7 +87,12 @@ function cleanProfile(raw) {
   out.plain = raw?.plain === true;
   out.pin = cleanPin(raw?.pin);
   out.spot = SPOTS[raw?.spot] && (raw.spot !== "fixed" || out.pin) ? raw.spot : DEFAULT_PROFILE.spot;
-  out.runeTier = runes.TIERS[raw?.runeTier] ? raw.runeTier : "usual";
+  // «Обычные» раньше стояли сами, игрок их не выбирал. Большие сильнее и на обмене часто дешевле. Выбор, сделанный уже в новой версии, не трогаем.
+  out.runeTier = runes.TIERS[raw?.runeTier] && (raw.runeTier !== "usual" || raw.runeGoals) ? raw.runeTier : "greater";
+  out.runeGoals = runes.cleanGoals(raw?.runeGoals);
+  out.runeRare = raw?.runeRare !== false;
+  // Вещи, которые игрок скоро сменит: руны в них не тратим. Имя нужно, чтобы на новую вещь отметка не перешла.
+  out.runeSkip = Object.fromEntries(Object.entries(raw?.runeSkip || {}).filter(([k, v]) => Object.values(runes.SOCKETED).includes(k) && typeof v === "string").map(([k, v]) => [k, v.slice(0, 120)]));
   out.saveUnknown = raw?.saveUnknown === true;
   // Профиль старой версии даты не знает: другие цифры считаем непроверенными.
   const untouched = Object.keys(LIMITS).every((k) => out[k] === DEFAULT_PROFILE[k]);
@@ -344,38 +349,53 @@ const emptyIn = (w) => runes.empty(looked(w));
 const laterPenalty = () => (STAGES[profile.stage].penalty > STAGES.farmer.penalty ? STAGES.farmer.penalty : null);
 let planned = { pick: "", chain: [] }, plannedFor = ""; // выбранный набор рун и замены поверх него
 function holesNow() {
-  const list = named(worn()).filter((w) => runes.SOCKETED[w.slot]).map((w) => ({ place: w.place, slot: w.slot, name: w.name, empty: emptyIn(w), sockets: looked(w).sockets ?? null, unread: !!looked(w).socketsUnread, altered: !!altered(w) }));
-  return { list, holes: Object.fromEntries(list.filter((x) => x.empty > 0).map((x) => [x.place, x.empty])) };
+  const list = named(worn()).filter((w) => runes.SOCKETED[w.slot]).map((w) => ({ place: w.place, slot: w.slot, name: w.name, empty: emptyIn(w), sockets: looked(w).sockets ?? null, unread: !!looked(w).socketsUnread, altered: !!altered(w), skip: profile.runeSkip[w.place] === w.name }));
+  return { list, holes: Object.fromEntries(list.filter((x) => x.empty > 0 && !x.skip).map((x) => [x.place, x.empty])) };
 }
 // Сами наборы рун от найденных вещей не зависят, от них зависят только замены. Поэтому ключ из трёх частей: руны, кандидаты, план замен.
 const RIVALS_WAIT = "ждём";
 function runesKey(c) {
-  const { holes } = holesNow(), { runeTier, focus, min, risk, keep } = profile;
+  const { holes } = holesNow(), { runeTier, runeGoals, runeRare, focus, min, risk, keep } = profile;
   const pick = plannedFor === JSON.stringify([owner, holes, runeTier]) ? planned.pick : "";
-  return [JSON.stringify([holes, runeTier, focus, pick, laterPenalty()]), c ? JSON.stringify([c.stamp, min, risk, keep]) : RIVALS_WAIT, c ? JSON.stringify(planned.chain) : ""].join("\n");
+  return [JSON.stringify([holes, runeTier, runeGoals, runeRare, focus, pick, laterPenalty()]), c ? JSON.stringify([c.stamp, min, risk, keep]) : RIVALS_WAIT, c ? JSON.stringify(planned.chain) : ""].join("\n");
 }
 function askRunes() {
   if (!exact.state().ready) return;
-  const { holes } = holesNow(), { runeTier: tier, focus, min, risk, keep } = profile, whoNow = JSON.stringify([owner, holes, tier]), c = choice();
+  const { holes } = holesNow(), { runeTier: tier, runeGoals: goals, runeRare: rare, focus, min, risk, keep } = profile, whoNow = JSON.stringify([owner, holes, tier]), c = choice();
   // Вставил руну или сменил персонажа: старый выбор уже не про эти гнёзда.
   if (plannedFor !== whoNow) { planned = { pick: "", chain: planned.chain }; plannedFor = whoNow; }
   // Пока вещи не посчитаны, называем только руны. Выбранный план замен при этом не трогаем.
   const list = c ? c.list : [], chain = planned.chain.map((x) => list.find((y) => y.id === x.id && y.place === x.place)).filter(Boolean);
   if (c) planned.chain = chain.map(({ id, place }) => ({ id, place }));
-  exact.askRunes(runesKey(c), laterPenalty(), (compare) => runes.plan({ holes, tier, focus, min, risk, keep, pick: planned.pick, chain, rivals: list }, compare), (id) => c.items.get(id));
+  exact.askRunes(runesKey(c), laterPenalty(), (compare) => runes.plan({ holes, tier, focus, goals, rare, min, risk, keep, pick: planned.pick, chain, rivals: list }, compare), (id) => c.items.get(id));
+}
+// Цены рун. Источник цен лежит в отдельном файле, без него честно пишем, что цена неизвестна.
+let market = null;
+try { market = require("./market"); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
+const priceOf = (en) => { try { const p = market?.priceOf?.(en); return p?.div > 0 ? p : null; } catch { return null; } };
+function priced(r) {
+  if (!r?.variants) return r;
+  const unit = priceOf("Exalted Orb")?.div;
+  const cost = (v) => {
+    const all = v.places.flatMap((p) => p.runes), got = all.map((x) => ({ n: x.n, p: priceOf(x.en) }));
+    if (!unit || !all.length || got.some((x) => !x.p)) return null;
+    return { ex: got.reduce((n, x) => n + (x.n * x.p.div) / unit, 0), few: got.some((x) => x.p.sold < 100), at: Math.min(...got.map((x) => x.p.at).filter(Number.isFinite)) };
+  };
+  const put = (v) => ({ ...v, cost: cost(v) });
+  return { ...r, variants: r.variants.map(put), others: r.others.map(put) };
 }
 function runesShown(c = choice()) {
   const r = exact.runes(), { list, holes } = holesNow(), [set, from, plan] = runesKey(c).split("\n"), [hadSet, hadFrom, hadPlan] = (r?.key || "").split("\n");
   // Другие руны или план: старый ответ виден, пока считается новый. Другие кандидаты: замены прячем сразу, среди них может быть проданное.
   const result = !r ? null : r.error ? r : { ...r, busy: r.busy || set !== hadSet || (from === hadFrom && plan !== hadPlan), ...(from !== hadFrom || from === RIVALS_WAIT ? { next: [], chain: [], partial: true } : {}) };
-  return { list, count: Object.values(holes).reduce((n, x) => n + x, 0), tier: profile.runeTier, tiers: Object.entries(runes.TIERS).map(([id, t]) => ({ id, name: t.name })), twoStages: laterPenalty() != null, stage: STAGES[profile.stage].name, result };
+  return { list, count: Object.values(holes).reduce((n, x) => n + x, 0), tier: profile.runeTier, tiers: Object.entries(runes.TIERS).map(([id, t]) => ({ id, name: t.name })), twoStages: laterPenalty() != null, stage: STAGES[profile.stage].name, axes: Object.entries(runes.AXES).map(([id, name]) => ({ id, name })), result: priced(result) };
 }
 // Новая вещь с рунами: спрашиваем про ту, что на карточке, и только если пустые гнёзда есть у неё или у надетой.
 function fitOrder(item, place) {
   const on = worn().find((w) => w.place === place), mine = runes.empty(item) || 0, theirs = (on && emptyIn(on)) || 0;
-  const sure = exact.get(item), { runeTier: tier, focus } = profile;
+  const sure = exact.get(item), { runeTier: tier, runeGoals: goals, focus } = profile;
   if (!place || !(mine || theirs) || !sure?.exact) return null;
-  return { mine, theirs, key: JSON.stringify([place, mine, theirs, tier, focus]), start: (compare) => runes.fit({ id: 1, place, mine, theirs, tier, focus }, compare) };
+  return { mine, theirs, key: JSON.stringify([place, mine, theirs, tier, goals, focus]), start: (compare) => runes.fit({ id: 1, place, mine, theirs, tier, goals, focus }, compare) };
 }
 function askFit(item, place) {
   const o = fitOrder(item, place);
@@ -383,10 +403,12 @@ function askFit(item, place) {
 }
 // Надетая вещь с пустыми гнёздами: какая руна из общего набора её и что она даст. Возвращает ответ, если он готов.
 function mountFor(item, place) {
-  const { holes } = holesNow(), { runeTier: tier, focus } = profile, state = exact.state();
+  const { holes } = holesNow(), { runeTier: tier, runeGoals: goals, focus } = profile, state = exact.state(), plan = exact.runes();
   if (!holes[place] || !state.ready) return state.busy ? "wait" : null;
-  const pick = plannedFor === JSON.stringify([owner, holes, tier]) ? planned.pick : "", key = JSON.stringify(["надето", place, holes, tier, focus, pick]);
-  exact.askFit(item, key, laterPenalty(), (compare) => runes.mount({ holes, place, tier, focus, pick }, compare));
+  // Вкладка «Руны» проверяет больше наборов. Если она уже ответила, карточка называет ровно тот же набор.
+  const same = plan && !plan.error && plan.key.split("\n")[0] === runesKey(null).split("\n")[0];
+  const pick = (same && plan.picked) || (plannedFor === JSON.stringify([owner, holes, tier]) ? planned.pick : ""), key = JSON.stringify(["надето", place, holes, tier, goals, focus, pick]);
+  exact.askFit(item, key, laterPenalty(), (compare) => runes.mount({ holes, place, tier, goals, focus, pick }, compare));
   return exact.fitKey(item) === key ? exact.fit(item) : "wait";
 }
 // Совет, который руны могут перевернуть, но ещё не посчитан: после запуска и после каждого F5 посчитанное пропадает.
@@ -772,7 +794,7 @@ function draw(item) {
   const place = result.compare?.place || on?.place;
   if (!on && result.compare?.exact) askFit(item, place);
   // Надетая вещь с пустыми гнёздами: напоминаем, а что вставлять, считает вкладка «Руны».
-  const holes = on ? emptyIn(on) || 0 : 0;
+  const holes = on && profile.runeSkip[on.place] !== on.name ? emptyIn(on) || 0 : 0;
   const mount = holes ? mountFor(item, on.place) : null, hope = result.error || result.counting ? null : upgrade(item, result, place);
   // Сферы и руны разные вещи: совет не тратить сферы не должен отговаривать от руны.
   const potential = hope && holes && hope.tone === "trash" ? { ...hope, why: `${hope.why}. Руны это не касается, её вставь` } : hope;

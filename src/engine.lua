@@ -201,6 +201,7 @@ end
 local FIELDS = { "CombinedDPS", "TotalDPS", "FullDPS", "TotalEHP", "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Evasion", "EvadeChance",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist", "EffectiveMovementSpeedMod",
 	"FireResistMax", "ColdResistMax", "LightningResistMax", "FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
+	"Armour", "PhysicalDamageReduction", "DeflectChance", "LifeRegenRecovery", "PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
 	"ManaUnreserved", "ManaPerSecondCost", "NetManaRegen", "ManaRegenRecovery", "ManaLeechGainRate", "Speed", "ProjectileCount", "CharmLimit", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
 local function pick(output)
 	local out = {}
@@ -708,13 +709,26 @@ function commands.runes(q)
 	end
 	local slots, out = build.itemsTab.slots, {}
 	for i, set in ipairs(q.sets) do
-		local put, bad = {}, false
+		local put, bad, times = {}, false, {}
 		for _, x in ipairs(set.items) do put[spot(x.slot)] = { key = "item" .. x.key, item = kept[x.key] } end
 		for place, names in pairs(set.runes) do
 			local slot = spot(place)
 			local p = put[slot] or { key = "worn:" .. slot, item = build.itemsTab.items[slots[slot].selItemId] }
 			local copy = p.item and withRunes(p.key, p.item, names)
 			if copy then put[slot] = { key = p.key, item = copy } else bad = true end
+			for _, name in ipairs(names) do times[name] = (times[name] or 0) + 1 end
+		end
+		-- Часть рун можно носить только в ограниченном числе. Уже вставленные тоже считаются.
+		for name, n in pairs(times) do
+			local limit
+			for _, mod in pairs(data.itemMods.Runes[name] or {}) do if type(mod) == "table" and mod.limit then limit = mod.limit end end
+			if limit then
+				for slotName, slot in pairs(slots) do
+					local item = put[slotName] and put[slotName].item or build.itemsTab.items[slot.selItemId]
+					for _, had in ipairs(item and item.runes or {}) do if had == name then n = n + 1 end end
+				end
+				if n > limit then bad = true end
+			end
 		end
 		if bad then out[i] = { bad = true } else
 			local old, last = {}, nil
