@@ -261,7 +261,7 @@ function current() {
     // Движок уже посчитал персонажа со всеми отметками. Пока он считает, прикидываем сами.
     const e = exact.state().base;
     if (e?.FireResistTotal != null) {
-      return { ...out, life: e.Life, mana: e.Mana, level: build.level ?? out.level, str: e.Str, dex: e.Dex, int: e.Int, fire: e.FireResistTotal, cold: e.ColdResistTotal, lightning: e.LightningResistTotal, chaos: e.ChaosResistTotal };
+      return { ...out, life: e.Life, mana: e.Mana, level: build.level ?? out.level, str: e.Str, dex: e.Dex, int: e.Int, fire: e.FireResistTotal, cold: e.ColdResistTotal, lightning: e.LightningResistTotal, chaos: e.ChaosResistTotal, caps: { fire: e.FireResistMax ?? 75, cold: e.ColdResistMax ?? 75, lightning: e.LightningResistMax ?? 75 } };
     }
     Object.assign(out, { life: build.life, mana: build.mana });
     for (const key of Object.keys(LIMITS)) if (build[key] !== null) out[key] = build[key];

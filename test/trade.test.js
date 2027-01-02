@@ -30,6 +30,13 @@ test("дух и стихия, которая без вещи упадёт ниж
   assert.equal(find(ring("+5% to Fire Resistance")).query.stats.length, 1);
   assert.equal(find(ring("+5% to Fire Resistance"), { drop: 10 }).query.stats[1].filters[0].value.min, 5);
 });
+test("требования считают руны и настоящий предел стихии", () => {
+  const item = ring("+20% to Fire Resistance"), runed = { ...item, mods: [...item.mods, { ...item.mods[0], value: 14, rune: true }] };
+  const fire = (i, more) => find(i, { now: { ...now, fire: 75, ...more } }).query.stats[1]?.filters[0].value.min;
+  assert.equal(fire(runed), 34);
+  assert.equal(fire(item, { fire: 80, caps: { fire: 80 } }), 20); // а при пределе 75 хватило бы 15
+  assert.equal(fire(item, { fire: 79, caps: { fire: 80 } }), undefined);
+});
 test("требуем только уровень: характеристик на кольце нет, и условие о них может отсечь все вещи", () => {
   const r = find(ring("+20 to Dexterity"));
   assert.deepEqual(r.query.filters.req_filters.filters, { lvl: { max: 66 } });
