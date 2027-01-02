@@ -61,3 +61,44 @@ test("улучшение: у самоцвета по два места, свой
   assert.ok(o.adds.length > 20);
   assert.equal(potential(item, judge(item, P), P, null), null);
 });
+
+const lost = (lines, more = []) => parseItem(["Класс предмета: Самоцветы", "Редкость: Редкий", "Вражеский осколок", "Утерянный изумруд", S, "Радиус: Малый", S, "Уровень предмета: 70", S, ...lines, ...more].join("\n"));
+const SMALL = "Малые пассивные умения в радиусе также дают: ", BIG = "Значимые пассивные умения в радиусе также дают: ";
+test("каждое свойство самоцвета понятно, и «в радиусе также дают» тоже", () => {
+  const DATA = require("../src/data/market.json"), { matchLine, russian } = require("../src/item"), { lines } = require("../src/english");
+  const refs = new Set(DATA.tables.filter((t) => t.slot === "jewel").flatMap((t) => Object.keys(t.mods)).flatMap((k) => k.split(" + ")).filter((r) => !/Radius/.test(r)));
+  assert.ok(refs.size > 130);
+  for (const ref of refs) for (const [en, ru] of [["", ""], ["Small Passive Skills in Radius also grant ", SMALL], ["Notable Passive Skills in Radius also grant ", BIG]]) {
+    const said = russian(ref, [4, 4]), hit = matchLine(ru + said);
+    assert.equal(hit?.ref, en + ref, ru + said);
+    assert.ok(lines(hit)[0].startsWith(en), ref);
+  }
+  const slow = matchLine(BIG + "4% ослабление влияния замедления от отрицательных эффектов на вас");
+  assert.equal(lines(slow)[0], "Notable Passive Skills in Radius also grant 4% reduced slowing potency of debuffs on you");
+});
+test("непонятое свойство ответа не отменяет, только смягчает его", () => {
+  const odd = lost([SMALL + "2% увеличение урона самострелами"], [BIG + "7% совсем новое свойство"]), at = (damage) => () => ({ places: [out("Jewel 2", damage, 0, { points: 0, near })], missed: [...odd.unknown], exact: true, parts: [{ damage: -damage, life: 0 }] });
+  assert.equal(odd.unknown.length, 1);
+  const none = one(at(0), [odd]);
+  assert.equal(none.advice.label, "Скорее не нужен"); assert.match(none.advice.why, /Одно свойство я не учёл/);
+  assert.equal(one(at(5), [odd]).advice.label, "Вероятно поможет");
+  // Без радиуса числа были бы нулевыми, тут ответа и правда нет.
+  assert.equal(one(() => ({ ...at(0)(), missed: ["Радиус"] }), [odd]).advice.label, "Недостаточно данных");
+});
+test("старая запись с непонятым свойством узнаётся без нового нажатия", () => {
+  const { clean } = require("../src/seen"), old = { ...lost([SMALL + "2% увеличение урона луками"]), unknown: [BIG + "4% ослабление влияния замедления от отрицательных эффектов на вас"] };
+  const [s] = clean([{ id: 1, time: 1, item: old }]);
+  assert.deepEqual([s.item.mods.length, s.item.unknown.length], [2, 0]);
+});
+test("рынок: самоцвет для разных билдов рядовой, три свойства для одного нет", () => {
+  const { worth } = require("../src/value"), see = (...l) => worth(lost(l));
+  const plain = see(SMALL + "2% увеличение урона самострелами", SMALL + "2% увеличение урона копьями", BIG + "4% ослабление влияния замедления от отрицательных эффектов на вас");
+  assert.deepEqual([plain.label, plain.keep], ["Рядовой", false]); assert.match(plain.why, /разных билдов: самострелы, копья/);
+  const good = see(SMALL + "2% увеличение урона луками", SMALL + "2% увеличение урона от атак", BIG + "2% повышение скорости атаки");
+  assert.ok(good.keep); assert.deepEqual(good.builds, ["лучники"]);
+  // Огонь и холод в одном билде не складываются.
+  assert.equal(see(SMALL + "2% увеличение урона от огня", SMALL + "2% увеличение урона от холода", BIG + "2% повышение скорости сотворения чар").keep, false);
+  // Незнакомое решает, только если без него почти набралось.
+  assert.equal(see(SMALL + "2% увеличение урона луками", BIG + "7% совсем новое свойство").label, "Рядовой");
+  assert.equal(see(SMALL + "2% увеличение урона луками", SMALL + "2% увеличение урона от атак", BIG + "7% совсем новое свойство").label, "Не уверен в цене");
+});

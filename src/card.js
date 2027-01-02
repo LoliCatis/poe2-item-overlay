@@ -18,7 +18,7 @@ function head(r) {
 const NUMBERS = /^(урон [+−]\d+%(, )?)?(живучесть [+−]\d+%)?$/;
 // Ответ крупно: брать или нет. Слова расчёта («Спорная замена», «Вероятно хуже») остаются спискам окна, человеку у прилавка нужно решение.
 const YES = new Set(["Надень", "Надень с оговоркой", "Вероятно лучше", "Предварительно интересно", "Вставь", "Вероятно поможет"]);
-const NO = new Set(["Норм", "Не нужна", "Не нужен", "Не надевай", "Не вставляй", "Хуже надетой", "Вероятно хуже", "Похоже, хуже", "Рискованно"]);
+const NO = new Set(["Норм", "Не нужна", "Не нужен", "Скорее не нужен", "Не надевай", "Не вставляй", "Хуже надетой", "Вероятно хуже", "Похоже, хуже", "Рискованно"]);
 const LATER = new Set(["Придержи", "На потом"]);
 function decide(r, c) {
   const { label, why, early } = r.advice, e = c?.exact, m = r.market, put = r.slot === "jewel" ? "Вставь" : "Надень";
@@ -39,7 +39,7 @@ function decide(r, c) {
   // Вещь с ядрами душ пустой не судим: говорим и то, какой она станет и во что это обойдётся.
   const f = r.runes, cored = f?.cores && f.runes.length && Math.round(f.e.life) > Math.round(e?.life || 0);
   if (cored) return { label: r.owned ? "Оставь свою" : "Не бери", why: `Пустая: живучесть ${percent(e.life)}. С ядрами душ${f.cost != null ? ` за ${shortNumber(f.cost)} экз.` : ""}: ${percent(f.e.life)}`, tone: "trash", early };
-  return { label: r.owned ? "Оставь свою" : m?.keep ? "Тебе не нужна" : word("Не бери"), why: reason, tone: "trash", early };
+  return { label: r.owned ? "Оставь свою" : m?.keep ? (r.slot === "jewel" ? "Тебе не нужен" : "Тебе не нужна") : word("Не бери"), why: reason, tone: "trash", early };
 }
 const PER_PERCENT = 10; // экзальтов за один процент прибавки
 const shortNumber = (n) => String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).replace(".", ",");
@@ -143,7 +143,7 @@ function marketBlock(r, full) {
   if (!full) {
     const line = (tone, name, text) => el("div", `sum ${tone}`, null, el("span", "", name), el("b", "", text)), usual = m.price && [m.price.text.replace(/^примерно /, "около "), m.chaos].filter(Boolean).join(", ");
     return el("div", `block market brief ${m.tone}`, null, m.ask ? el("b", "", upper(m.ask.text)) : null,
-      line("", m.price ? "Обычно" : "Для рынка", usual || m.label), m.warn && !m.ask ? el("div", "alarm", null, icon("lock"), el("b", "", m.warn)) : null);
+      line("", m.price ? "Обычно" : "Для рынка", usual || m.label), m.brief && !m.price && m.why ? el("small", "", upper(m.why)) : null, m.warn && !m.ask ? el("div", "alarm", null, icon("lock"), el("b", "", m.warn)) : null);
   }
   const list = (items) => items.filter(Boolean).map((t) => el("small", "", upper(t)));
   const top = el("div", "sum", null, el("span", "", "Для рынка"), el("b", "", m.label));

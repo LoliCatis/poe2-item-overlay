@@ -44,6 +44,10 @@ const NUMBER = /[+-]?\d+(?:[.,]\d+)?(?:\(-?\d[^)]*\))?/g;
 const ALIAS = { "#% increased Rarity of Items found": "#% increased Rarity of Items found in Map" };
 const BASE_NAMES = Object.keys(BASES).sort((a, b) => b.length - a.length);
 
+// Свойство утерянного самоцвета: обычное, но с приставкой. Словарь знает не все такие пары, поэтому узнаём само свойство отдельно.
+const RADIAL = [["Small Passive Skills in Radius also grant ", "Малые пассивные умения в радиусе также дают: "], ["Notable Passive Skills in Radius also grant ", "Значимые пассивные умения в радиусе также дают: "]];
+const plainRef = (ref) => { const wide = RADIAL.find(([en]) => ref.startsWith(en)); return wide ? ref.slice(wide[0].length) : ref; };
+
 // Русский текст стата по его английскому имени, числа подставляем свои.
 const RU = {};
 for (const [text, [ref, sign]] of Object.entries(LINES.ru)) if (!sign && !RU[ref]) RU[ref] = text;
@@ -52,6 +56,8 @@ for (const [from, to] of Object.entries(ALIAS)) if (RU[from]) RU[to] = RU[from];
 const ON_WEAPON = Object.fromEntries(["Life", "Mana"].map((x) => [`Leech #% of Physical Attack Damage as ${x}`, `Leeches #% of Physical Damage as ${x}`]));
 for (const [from, to] of Object.entries(ON_WEAPON)) RU[to] ||= RU[from];
 function russian(ref, values) {
+  const wide = !RU[ref] && RADIAL.find(([en]) => ref.startsWith(en));
+  if (wide) { const t = russian(ref.slice(wide[0].length), values); return `${wide[1]}${t[0].toLowerCase()}${t.slice(1)}`; }
   let i = 0;
   const t = (RU[ref] || ref).replace(/#/g, () => String(Math.round((values[i++] ?? 0) * 100) / 100).replace(".", ","));
   const plus = /^# (к|to) |^#% (к|to) /.test(RU[ref] || ref) && values[0] > 0 ? "+" : "";
@@ -102,7 +108,9 @@ function matchLine(raw) {
       return { ref: ALIAS[hit[0]] || hit[0], value: avg * (hit[1] || 1), values, text: line.replace(/(\d)\(-?\d[^)]*\)/g, "$1") };
     }
   }
-  return null;
+  const low = line.toLowerCase(), wide = RADIAL.flatMap(([en, ru]) => [[en, en], [en, ru]]).find(([, start]) => low.startsWith(start.toLowerCase()));
+  const inner = wide && matchLine(line.slice(wide[1].length));
+  return inner ? { ...inner, ref: wide[0] + inner.ref, text: line.replace(/(\d)\(-?\d[^)]*\)/g, "$1") } : null;
 }
 
 // Одно свойство бывает в несколько строк: «Меняется каждые 5 секунд: …». По частям смысл другой.
@@ -216,4 +224,4 @@ function parseItem(text) {
   return item;
 }
 
-module.exports = { jewelBase, JEWEL_RU, isItem, looksLikeItem, parseItem, matchLine, takeMod, slotOf, russian, RARITY };
+module.exports = { RADIAL, plainRef, jewelBase, JEWEL_RU, isItem, looksLikeItem, parseItem, matchLine, takeMod, slotOf, russian, RARITY };

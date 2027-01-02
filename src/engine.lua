@@ -137,7 +137,11 @@ local main = mainObject.main
 local build
 
 -- Из нескольких вариантов строки берём тот, который PoB понял целиком.
-local function understood(line)
+local understood
+function understood(line)
+	-- У «в радиусе также дают» PoB сам не говорит, что внутри не понял: спрашиваем про само свойство.
+	local inner = line:match("^%w+ Passive Skills in Radius also grant (.+)$")
+	if inner and not understood(inner) then return false end
 	local mods, extra = modLib.parseMod(line)
 	return mods and not (extra and extra:match("%S"))
 end
@@ -158,7 +162,7 @@ end
 local function plainItem(source)
 	for _, options in ipairs(source.mods) do
 		local low = options[1]:lower()
-		if low:find("grants skill", 1, true) or low:find("trigger", 1, true) or low:find("also affect you", 1, true) then return false end
+		if low:find("grants skill", 1, true) or (low:find("trigger", 1, true) and not low:find("triggered spells deal", 1, true)) or low:find("also affect you", 1, true) then return false end
 	end
 	return true
 end

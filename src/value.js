@@ -4,6 +4,7 @@
 // Ступени свойств из файлов игры (data/market.json). Кому что нужно, в data/demand.json, у каждого правила есть номер и источник.
 const DATA = require("./data/market.json"), DEMAND = require("./data/demand.json");
 const { russian } = require("./item");
+const { jewelWorth } = require("./jewelworth");
 
 const LEVELS = {
   dear: { label: "Потенциально дорогая", tone: "top", keep: true },
@@ -85,6 +86,7 @@ function worth(item) {
   if (item.rarity === "unique") return out("check", { why: "у уникальной вещи ценность в её особых свойствах, по обычным её не судят", rules: ["VAL-U1"] });
   if (!["normal", "magic", "rare"].includes(item.rarity)) return null;
   if (!base) return out("check", { why: "не узнал основу этой вещи", rules: ["VAL-00"] });
+  if (base.table.slot === "jewel" && item.rarity !== "normal") { const j = jewelWorth(item); return out(j.level, { craft: "", strange: 0, brief: true, ...j }); }
   const { table } = base, slot = table.slot, lvl = item.props.ilvl || 0, rules = [];
   const mods = ownMods(item, base), refs = new Map(mods.map((m) => [m.ref, m.value]));
   const seen = whole(mods.map((m) => ({ ...m, ...(rankOf(table, m, refs, lvl) || { q: null }) })), table, slot);
@@ -121,7 +123,7 @@ function worth(item) {
   const alone = DEMAND.alone.filter((x) => x.slots.includes(slot) && (x.ref ? Math.max(0, ...seen.filter((m) => m.ref === x.ref).map((m) => m.value)) >= x.from : (item.props[x.prop] || 0) >= x.from));
 
   // --- Можно ли ещё улучшить ---
-  const limit = item.rarity === "rare" ? (slot === "jewel" ? 2 : 3) : item.rarity === "magic" ? 1 : 0;
+  const limit = item.rarity === "rare" ? 3 : item.rarity === "magic" ? 1 : 0;
   // Обычное копирование о префиксах молчит. Свойств не больше, чем строк, поэтому мест свободно как минимум столько.
   const sides = item.affixes || null, used = sides ? sides.prefix + sides.suffix : mods.length + item.unknown.length;
   const open = !item.corrupted ? Math.max(0, 2 * limit - used) : 0, full = lvl >= (CASTER.includes(slot) ? TOP_CASTER : TOP_LEVEL);
@@ -130,7 +132,7 @@ function worth(item) {
   if (full && !item.corrupted) bits.push(`уровень предмета ${lvl}: доступны лучшие ступени`);
   const aim = best?.own ? best.id : evens[0]?.id, lacks = open && sides && aim ? missing(table, DEMAND.archetypes.find((a) => a.id === aim), refs, { prefix: limit - sides.prefix, suffix: limit - sides.suffix }, lvl) : [];
   const craft = bits.length ? `${cap(bits.join(", "))}${lacks.length ? `. Больше всего сюда просится: ${lacks.join(" или ")}. Выпадет ли это, дело случая` : ""}` : "";
-  const holes = (item.sockets || 0) > (HOLES[slot] || 1) && slot !== "jewel", quality = (item.props.quality || 0) > 20;
+  const holes = (item.sockets || 0) > (HOLES[slot] || 1), quality = (item.props.quality || 0) > 20;
   const extra = [holes && `гнёзд больше обычного: ${item.sockets}`, quality && `качество выше обычного: ${item.props.quality}%`].filter(Boolean);
 
   // --- Вывод ---
@@ -151,10 +153,8 @@ function worth(item) {
   if (strange.length) return say("check", item.unknown.length ? "одно из свойств мне незнакомо, по остальным судить рано" : "есть свойство, которого на такой основе обычно не бывает", [item.unknown.length ? "VAL-00" : "VAL-S1"]);
   if (evens.length && !(top >= 2 && best)) return say("hope", together(evens[0], seen, item, slot), ["VAL-R6"]);
   // Свойства для союзников и прочее, о чём наши правила молчат: сильное назвать ненужным нельзя, можно только не знать.
-  // У свойств самоцвета ступень одна, поэтому «лучшей» выглядит любая: по ней о редкости судить нельзя.
-  const quiet = seen.filter((m) => m.q >= STRONG && !wanted(m) && !(slot === "jewel" && m.of === 1));
+  const quiet = seen.filter((m) => m.q >= STRONG && !wanted(m));
   if (top < 2 && (quiet.length >= 3 || (slot === "sceptre" && quiet.length >= 2))) return say("check", "есть сильные свойства, спрос на которые я не изучил", ["VAL-S2"]);
-  if (slot === "jewel") return top >= 2 ? say("hope", "несколько свойств для одного билда", ["VAL-J1"]) : say("plain", "особых сочетаний не вижу. Спрос на самоцветы изучен слабо", ["VAL-J2"]);
   if (top >= 2 && best) return say("hope", open ? "два сильных свойства, и есть место ещё" : "два сильных свойства для одного билда", ["VAL-R2"]);
   if (best?.key && open) return say("hope", "одно очень нужное свойство, и есть место ещё", ["VAL-R3"]);
   if (extra.length) return say("base", extra.join(", "), ["VAL-B3"]);
