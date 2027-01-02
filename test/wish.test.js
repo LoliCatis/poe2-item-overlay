@@ -81,3 +81,13 @@ test("«Хочу больше» не меняет, сколько гайда з�
   assert.equal(share("# to maximum Mana", 100), was, "маны гайд не просит");
   assert.equal(share("# to maximum Life", 60), was, "цель гайда прежняя, хотя поиск просит меньше");
 });
+test("надетое сильнее образца: такое место ниже, даже если прибавка больше", () => {
+  const at = (place, slot, item, per, strong) => ({ place, slot, item, worth: worth(RARE, "loot", per), goal, must: [], strong });
+  const x = wishOf("loot", { level: 69, list: [at("Helmet", "helmet", helmet, 2, true), at("Gloves", "gloves", gloves, 1, false)] });
+  assert.deepEqual(x.rows.map((r) => [r.place, r.strong]), [["Gloves", false], ["Helmet", true]]); assert.doesNotMatch(x.note, /почти/);
+});
+test("скорость снарядов уже внутри урона: веса нет, но поиск её просит и при равенстве она решает", () => {
+  const was = aims.of({ aim: "custom", custom: aims.fromMix({ damage: 100, life: 50, flight: 100 }) }), aim = aims.landed(was, true);
+  assert.equal(aim.w.flight, undefined); assert.ok(was.w.flight > 0); assert.equal(aims.landed(was, false), was);
+  assert.equal(aims.leadRefs(aim).length, 1); assert.ok(aims.leadOf({ was: { flight: 0, flying: true }, now: { flight: 30, flying: true } }, aim) > 0);
+});

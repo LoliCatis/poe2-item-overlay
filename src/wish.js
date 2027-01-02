@@ -35,7 +35,8 @@ function seekOf(id, at) {
   const wish = WISHES.find((w) => w.id === id), x = wish && at.item && pickRef(wish, at);
   return x ? { ref: x.ref, mins: STEPS.map((k) => Math.max(Math.floor(x.now) + 1, Math.floor(x.now + (x.can - x.now) * k))) } : null;
 }
-// list: [{ place, slot, item, worth, goal: { ref: { g, at } }, must }], now: числа персонажа, level: какой вещь годится, vest: собирают новый набор.
+// strong: хорошая вещь сюда слабее надетой, такое место ниже остальных: ради одного свойства потеряешь больше.
+// list: [{ place, slot, item, worth, strong, goal: { ref: { g, at } }, must }], now: числа персонажа, level: какой вещь годится, vest: собирают новый набор.
 function wishOf(id, { list = [], level, now = null, vest = false }) {
   const wish = WISHES.find((w) => w.id === id);
   if (!wish) return null;
@@ -48,10 +49,10 @@ function wishOf(id, { list = [], level, now = null, vest = false }) {
     const cost = best && same ? Math.max(0, tenth(best.score - same.score)) : null;
     // Чего на той же вещи не останется. Называем самое ценное из вытесненного.
     const gone = cost >= 0.5 ? best.took.filter((t) => !same.took.some((y) => y.refs.join() === t.refs.join())).sort((a, b) => b.g - a.g).flatMap((t) => t.refs).map(brief).find(Boolean) : "";
-    return { place: x.place, slot: x.slot, ref: p.ref, prop: brief(p.ref), now: p.now, can: p.can, unit: unitOf(p.ref), loss: gone ? `займёт место: ${gone}` : "", cost, by: p.blind ? null : tenth(p.by), blind: p.blind };
+    return { place: x.place, slot: x.slot, ref: p.ref, prop: brief(p.ref), now: p.now, can: p.can, unit: unitOf(p.ref), loss: gone ? `займёт место: ${gone}` : "", cost, by: p.blind ? null : tenth(p.by), blind: p.blind, strong: !!x.strong };
   }).filter(Boolean);
-  const top = Math.max(0, ...all.map((x) => x.by || 0)), near = (x) => top > 0 && x.by >= top * NEAR;
-  const rows = all.sort((a, b) => a.blind - b.blind || near(b) - near(a) || (near(a) ? (a.cost ?? 0) - (b.cost ?? 0) : 0) || (b.by ?? 0) - (a.by ?? 0) || b.can - b.now - (a.can - a.now));
+  const real = all.some((x) => !x.strong && !x.blind), open = (x) => !x.blind && !(real && x.strong), top = Math.max(0, ...all.filter(open).map((x) => x.by || 0)), near = (x) => open(x) && top > 0 && x.by >= top * NEAR;
+  const rows = all.sort((a, b) => a.blind - b.blind || a.strong - b.strong || near(b) - near(a) || (near(a) ? (a.cost ?? 0) - (b.cost ?? 0) : 0) || (b.by ?? 0) - (a.by ?? 0) || b.can - b.now - (a.can - a.now));
   if (!rows.length) return say([], "Надетое уже даёт столько, сколько бывает на вещах твоего уровня");
   const inside = id === "rate" || id === "crit" || (id === "flight" && now?.flying);
   return say(rows, [rows.filter(near).length > 1 && "Сверху места почти с той же прибавкой, где теряешь меньше", inside && "В уроне это уже учтено", rows.some((x) => x.blind) && "Последние места расчёт не меряет, там только сами свойства"].filter(Boolean).join(". "));

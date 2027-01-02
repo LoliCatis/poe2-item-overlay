@@ -127,10 +127,12 @@ function terms(e, aim) {
 }
 const gain = (e, aim = "even") => terms(e, aim).reduce((n, t) => n + t.v * t.w, 0);
 const isGlass = (aim) => resolve(aim).id === "glass" || total(resolve(aim).w, TOUGH) < 0.1;
+// У персонажа скорость снарядов уже прибавляет урон: своего веса у неё тогда нет, как у скорости атаки, остаётся только поиск.
+const landed = (aim, flying) => { if (!flying || !aim.w.flight) return aim; const { flight, ...w } = aim.w; return { ...aim, w }; };
 // Чем решать, когда польза одинаковая: рост того, что просит игрок, хотя в пользу он второй раз не идёт.
-const leadOf = (e, aim) => Object.entries(resolve(aim).lead || {}).reduce((n, [id, v]) => n + v * AXIS[id](e), 0);
+const leadOf = (e, aim) => Object.entries(resolve(aim).lead || {}).reduce((n, [id, v]) => n + v * (id === "flight" ? more(e, "flight") ?? 0 : AXIS[id](e)), 0);
 // Ядра душ судим только по общей живучести: их строки часто закрывают один удар из пяти.
 const endured = (aim) => { const a = resolve(aim); return { ...a, w: { ...a.w, life: total(a.w, TOUGH), hits: 0, pool: 0, resist: 0 } }; };
 // По какому пути растить дерево: там направлений три.
 const wayOf = (aim) => { const { w } = resolve(aim), a = total(w, HIT), b = total(w, TOUGH); return a >= b * 1.5 ? "damage" : b >= a * 1.5 ? "life" : "even"; };
-module.exports = { AXES, AIMS, LEADS, fromMix, toMix, leadRefs, leadOf, START, MOST, MOVES, of, resolve, migrate, cleanCustom, axes, terms, gain, hitsGain, isGlass, endured, wayOf };
+module.exports = { AXES, AIMS, LEADS, fromMix, toMix, leadRefs, leadOf, landed, START, MOST, MOVES, of, resolve, migrate, cleanCustom, axes, terms, gain, hitsGain, isGlass, endured, wayOf };

@@ -49,7 +49,7 @@ const aims = require("./aims");
 const { wantsOf, guideShare, locksOf, cleanLocks } = require("./wants");
 const { viewsOf } = require("./views");
 const { WISHES, wishOf, seekOf } = require("./wish");
-const { slotsOf, colsOf, rankOf, reachOf } = require("./slots");
+const { slotsOf, colsOf, rankOf, reachOf, isStrong } = require("./slots");
 const { sheetOf, afterCampaign, alertsOf, nextOne } = require("./board");
 const { COMFORT, DEFAULT_PROFILE, STAGES, GUIDES } = require("./build");
 
@@ -303,7 +303,7 @@ function refreshBuild() {
 // Одна цель на рейтинг, поиск, руны, план, комплекты и карточку.
 const levelNow = () => Math.max(build?.level || 0, profile.levels[owner] || 0) || null;
 const guideSet = () => { const g = GUIDES.farmer; return g.set && exact.state().skill === g.skill ? g.set : null; };
-const aimNow = () => aims.of(profile, !!guideSet());
+const aimNow = () => aims.landed(aims.of(profile, !!guideSet()), exact.state().base?.FlightDamage > 0);
 const prefsNow = () => ({ ...profile, focus: aimNow() });
 function current() {
   const top = peakOf(marks, build?.worn || []), off = STAGES[profile.stage].penalty;
@@ -722,7 +722,7 @@ function character() {
   out.mixes = { list: profile.mixes, at: profile.mixId, most: mixes.LIMIT, empty: mixes.empty(profile.mixes.find((m) => m.id === profile.mixId).w) };
   out.snaps = snapsShown(on, numbers);
   out.wishes = WISHES.map(({ id, name }) => ({ id, name }));
-  out.wish = exact.room() ? wishOf(profile.wish, { level: profile.upto || p.level, now: numbers, vest: !!refitSet(), list: room.map((r) => ({ place: r.place, slot: r.slot, item: on.find((w) => w.place === r.place), worth: r.worth, goal: asked[r.place]?.worth, must: r.req.must.filter((x) => x.goal > 0).map((x) => [x.id, x.goal]) })) }) : null;
+  out.wish = exact.room() ? wishOf(profile.wish, { level: profile.upto || p.level, now: numbers, vest: !!refitSet(), list: room.map((r) => ({ place: r.place, slot: r.slot, item: on.find((w) => w.place === r.place), worth: r.worth, strong: isStrong(r), goal: asked[r.place]?.worth, must: r.req.must.filter((x) => x.goal > 0).map((x) => [x.id, x.goal]) })) }) : null;
   out.cols = colsOf(aim, !!refitSet(), room, numbers);
   const ranked = rankOf(refitSet()?.title || "", aim), reach = aim.blind.length ? reachOf(numbers) : "";
   out.rank = { ...ranked, text: [ranked.text, reach].filter(Boolean).join(". "), busy: exact.roomBusy() }; // сменили цель: пока busy, примеры ещё под прежнюю
