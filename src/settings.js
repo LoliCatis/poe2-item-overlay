@@ -203,7 +203,7 @@ const tries = new Map(), SOFTER = ["Найти", "Пусто? Мягче", "Ещ
 async function shop(place) {
   const step = (tries.get(place) || 0) % 4, r = await window.api.shop(place, step);
   if (!r.error) tries.set(place, step + 1);
-  $("state").textContent = r.error || ["Поиск открыт в браузере. Если там пусто, нажми ещё раз, условия станут мягче", "Открыл поиск мягче: сопротивления надетой вещи больше не требую", "Открыл ещё мягче: хватит и небольшой прибавки", "Открыл самый мягкий поиск: всё, что хоть немного лучше, и не только мгновенный выкуп"][step];
+  $("state").textContent = r.error || ["Поиск открыт в браузере. Если там пусто, нажми ещё раз, условия станут мягче", last?.refit ? "Открыл поиск мягче: требую меньше" : "Открыл поиск мягче: сопротивления надетой вещи больше не требую", "Открыл ещё мягче: хватит и небольшой прибавки", "Открыл самый мягкий поиск: всё, что хоть немного лучше, и не только мгновенный выкуп, но и продавцы в сети"][step];
   draw(last);
 }
 const shopWord = (place) => SOFTER[tries.get(place) || 0];
@@ -218,7 +218,7 @@ async function shopItem() {
 const list_ = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} и ${a.at(-1)}` : a[0]);
 function shopBlock(r) {
   if (!r?.shop) return null;
-  const { must, lends } = r.shop, why = [must.length && `Сначала требую ${list_(must)}, иначе потеряешь то, что держит эта вещь.`, lends.length && `Надетое даёт ${list_(lends)}: без этого не надеть остальное, поэтому поиск требует сам.`].filter(Boolean).join(" ");
+  const { must, lends, fresh } = { ...r.shop, fresh: r.shop.full }, why = fresh ? `Новый набор, старые вещи не считаю.${must.length ? ` Требую: ${list_(must)}.` : ""}` : [must.length && `Сначала требую ${list_(must)}, иначе потеряешь то, что держит эта вещь.`, lends.length && `Надетое даёт ${list_(lends)}: без этого не надеть остальное, поэтому поиск требует сам.`].filter(Boolean).join(" ");
   return el("div", "block", null, el("h3", "", "Замена на торговле"),
     el("div", "buttons", null, button(tries.get(r.place) ? shopWord(r.place) : "Найти замену", () => shop(r.place))), why ? folded("shopwhy", "Что ищу", el("p", "", why)) : null);
 }
@@ -226,6 +226,9 @@ function shopBlock(r) {
 const purse = el("input");
 Object.assign(purse, { type: "number", min: 0, step: "any", placeholder: "без предела", id: "budget" });
 purse.addEventListener("change", () => { tries.clear(); save({ budget: purse.value === "" ? 0 : Number(purse.value) }); });
+const upto = el("input");
+Object.assign(upto, { type: "number", min: 0, max: 100, step: 1, placeholder: "любой", id: "upto" });
+upto.addEventListener("change", () => { tries.clear(); save({ upto: upto.value === "" ? 0 : Number(upto.value) }); });
 function shopBar(c) {
   if (document.activeElement !== purse) purse.value = c.profile.budget || "";
   const money = el("select");
@@ -233,7 +236,11 @@ function shopBar(c) {
   money.value = c.profile.money;
   money.setAttribute("aria-label", "Валюта");
   money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
-  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Прочитать скопированное", shopItem), el("p", "", `На сайте нажми Ctrl+A, Ctrl+C и ${c.profile.hotkey}: скажу, что купить.`));
+  const choose = (name, list, value, done) => { const s = el("select"); s.append(...list.map(([v, t]) => new Option(t, v))); s.value = value; s.addEventListener("change", () => { tries.clear(); done(s.value); }); return el("label", "", name, s); };
+  const how = c.refits ? choose("Покупаю", [["farmer", `Весь набор заново: ${c.refits}`], ["", "По одной вещи"]], c.profile.refit, (v) => save({ refit: v })) : null;
+  if (document.activeElement !== upto) upto.value = c.profile.upto || "";
+  const level = el("label", "", "Уровень вещи до", upto);
+  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Прочитать скопированное", shopItem), el("div", "purse-more", null, how, level, c.refit ? button("Начать набор заново", () => { tries.clear(); save({ refitAt: Date.now() }); $("state").textContent = "Всё, что надето сейчас, считаю старым. Новое отмечай F5"; }) : null), el("p", "", `На сайте нажми Ctrl+A, Ctrl+C и ${c.profile.hotkey}: скажу, что купить.`));
 }
 
 // Вещи с сайта рядом: сколько каждая даёт тебе и во что это обходится.
@@ -278,10 +285,10 @@ function drawMarket(c) {
     el("div", "", null, el("b", "", r.x.advice.label), el("small", "", r.e ? say(r.e) : upper(r.x.advice.why))),
     el("div", "cost", null, el("strong", "", r.ask ? asked(r.ask) : "цены нет"), el("small", "", r.over ? "дороже твоего предела" : r.rate ? `${short(r.rate)} экз. за 1% пользы` : !r.ask ? "продавец её не указал" : r.ask.firm ? "" : "можно торговаться")),
     el("div", "buttons", null, button("Купил", () => window.api.have([r.id], "yes")), button("Убрать", () => window.api.forget(r.id))));
-  const typing = document.activeElement === purse;
+  const typing = [purse, upto].find((x) => x === document.activeElement);
   $("page-market").replaceChildren(...(c.pick ? [pageBest(c)] : []), ...[buysPlate(c)].filter(Boolean), el("section", "plate", null, el("h2", "", "Вещи с сайта"), shopBar(c), rows.length > 1 ? sort : null),
     el("div", "plate", null, ...(rows.length ? rows.slice(0, TOP).map(line) : [el("div", "block", null, "Пока пусто. ", button("Открыть поиск", () => go("plan"), "link"))]), rows.length > TOP ? folded("goods", `Остальные: ${rows.length - TOP}`, el("div", "", null, ...rows.slice(TOP).map(line))) : null));
-  if (typing) purse.focus({ preventScroll: true });
+  if (typing) typing.focus({ preventScroll: true });
 }
 
 // --- Что менять ---
@@ -296,17 +303,19 @@ const NOTHING = (c) => `Здесь только то, что ты отметил
 // Короткий список дел. Каждое ведёт туда, где о нём сказано подробно.
 // Один план: сначала общий итог, потом шаги. Подробности шага по нажатию, раскрытые помним: окно перерисовывается.
 const unfolded = new Set();
-const runeWords = (x) => [...(x.put?.length ? [`в пустые гнёзда: ${x.put.map((r) => `${r.n > 1 ? `${r.n} × ` : ""}«${r.name}»`).join(", ")}`] : []), ...(x.over || []).map((o) => `«${o.to}» поверх «${o.from}», прежняя пропадёт`)];
+const ONTO = { "Body Armour": "нагрудник", Helmet: "шлем", Gloves: "перчатки", Boots: "сапоги", "Weapon 1": "лук" };
+// Строка говорит, что сделать. Почему, цена и оговорки по нажатию.
 function planStep(c, x) {
-  const where = placeName(x.slot, x.place), low = where.toLowerCase(), words = runeWords(x), price = x.cost != null ? `Руны стоят около ${fine(x.cost).replace(/^[+−]|%$/g, "")} сферы возвышения` : "";
-  const t = x.kind === "wear" ? { title: `Надень «${x.name}»`, short: [x.old ? `вместо «${x.old}»` : `${low}: место свободно`, words.length && `потом руны ${words.join("; ")}`, x.lost], more: [x.have === "shop" ? `Она на торговле, её ещё надо купить${x.ask ? ` за ${x.ask.amount} ${x.ask.currency}` : ""}` : !["yes", "stash", "later"].includes(x.have) && "Есть ли она у тебя, не отмечено", price], act: ["Открыть вещь", () => open(x.slot, x.id)] }
-    : x.kind === "runes" ? { title: `Руны: ${x.name ? `«${x.name}»` : low}`, short: words, more: [price, "Вынуть руну нельзя, только заменить другой"], act: ["Открыть «Руны»", () => go("runes")] }
-    : { title: `Поддержка «${x.name}»`, short: [`вместо «${x.old}»`], more: ["Проверь, что камень у тебя есть"], act: ["Открыть «Умения»", () => go("gems")] };
+  const where = placeName(x.slot, x.place).toLowerCase(), price = x.cost != null ? `Руны стоят около ${String(Math.round(x.cost * 10) / 10).replace(".", ",")} сферы возвышения` : "";
+  const runes = [...(x.put || []).map((r) => `${r.n > 1 ? `${r.n} × ` : ""}«${r.name}»`), ...(x.over || []).map((o) => `«${o.to}»`)].join(", "), over = (x.over || []).map((o) => `«${o.to}» встанет поверх «${o.from}», прежняя пропадёт`);
+  const t = x.kind === "wear" ? { title: `Надень «${x.name}»${runes ? `, руны: ${runes}` : ""}`, more: [x.old ? `Вместо «${x.old}»` : `Место свободно: ${where}`, x.lost && upper(x.lost), x.have === "shop" ? `Её ещё надо купить${x.ask ? ` за ${x.ask.amount} ${x.ask.currency}` : ""}` : !["yes", "stash", "later"].includes(x.have) && "Есть ли она у тебя, не отмечено", price], act: ["Открыть вещь", () => open(x.slot, x.id)] }
+    : x.kind === "runes" ? { title: `В ${ONTO[x.place] || where}: ${runes}`, more: [x.name && `Это «${x.name}»`, ...over, price, "Вынуть руну нельзя, только заменить другой"], act: ["Открыть «Руны»", () => go("runes")] }
+    : { title: `Поддержка «${x.name}» вместо «${x.old}»`, more: ["Проверь, что камень у тебя есть"], act: ["Открыть «Умения»", () => go("gems")] };
   return { key: `${x.kind}${x.place || ""}`, e: x.e, ...t };
 }
 const gainsOf = (e, whole) => e && el("span", "gains", null, ...[["урон", e.damage], ["живучесть", e.life], ...(e.later && (whole || Math.abs(e.life) < 1) ? [["после кампании живучесть", e.later.life]] : [])].filter((x) => Math.round((x[1] || 0) * 10)).map(([n, v]) => el("span", tone(v), null, `${n} `, el("b", "", fine(v)))));
-function fold({ key, title, e, short, more, act }) {
-  const d = el("details", "deed"), s = el("summary", "", null, el("b", "", title), gainsOf(e) || "", el("small", "", upper(short.filter(Boolean).join("; "))));
+function fold({ key, title, e, more, act }) {
+  const d = el("details", "deed"), s = el("summary", "", null, el("b", "", title), gainsOf(e) || "");
   d.open = unfolded.has(key);
   d.addEventListener("toggle", () => (d.open ? unfolded.add(key) : unfolded.delete(key)));
   const now = e?.now, was = e?.was, res = now && was ? [["огонь", "fire"], ["холод", "cold"], ["молния", "lightning"], ["хаос", "chaos"]].filter(([, k]) => Math.round(was[k]) !== Math.round(now[k])).map(([n, k]) => `${n} ${Math.round(was[k])} → ${Math.round(now[k])}%`) : [];
@@ -320,6 +329,16 @@ function folded(key, title, body) {
   d.addEventListener("toggle", () => (d.open ? unfolded.add(key) : unfolded.delete(key)));
   return d;
 }
+// Первые три на виду, остальное по нажатию.
+const topFew = (list, cls, rest) => [el("div", cls, null, ...list.slice(0, 3)), list.length > 3 ? folded(rest, `${rest}: ${list.length - 3}`, el("div", cls, null, ...list.slice(3))) : null].filter(Boolean);
+// Переход на Farmer: чего ещё не хватает, по строке на пункт.
+function farmerPlate(c) {
+  const f = c.farmer;
+  if (!f) return null;
+  if (!f.on) return el("section", "plate pool", null, el("p", "", "Собираешься в Lightning Arrow Farmer? ", button("Вести по этому билду", () => save({ goal: "farmer", route: "farmer" }), "link")));
+  return el("section", "plate next", null, el("h2", "", f.list.length ? "Чего не хватает для Farmer" : "К Farmer готово"), f.list.length ? el("ol", "deeds", null, ...f.list.map((x) => fold({ key: `farmer${x.key}`, title: x.title, e: null, more: [x.more] }))) : null,
+    f.left ? el("p", "", `До ${f.level} уровня дерево не сбрасывай, бери таланты по плану.`) : null);
+}
 function nextPlate(c) {
   if (c.exact.on) { window.api.runes(); if (c.settled) { if (c.room && (!c.way?.ready || c.way.old)) window.api.way(); window.api.gems(); window.api.full(); } }
   const r = c.full, glass = c.profile.aim === "glass", s = r?.sum, busy = c.exact.on ? !r : c.exact.busy;
@@ -327,45 +346,45 @@ function nextPlate(c) {
   const steps = (r?.steps || []).map((x) => planStep(c, x));
   const total = s && el("div", "total", null, el("small", "", steps.length > 1 ? "Всё вместе" : "Итог"), gainsOf(s, true));
   // Цена режима: сколько живучести ты не получишь или потеряешь по сравнению с обычным планом.
-  const price = glass && r?.price, lost = !glass ? null : price && Math.round(price.life) < 0 ? el("p", "warn", `Живучесть будет на ${Math.abs(Math.round(price.life))}% ниже, чем с планом «Урон и живучесть»${price.later < -1 ? `, после кампании на ${Math.abs(Math.round(price.later))}%` : ""}. Урон ${Math.round(price.damage) > 0 ? `выше на ${Math.round(price.damage)}%` : "почти тот же"}. Это на любителя: умирать будешь чаще.`) : el("p", "", "Здесь важен урон, живучестью можно платить. Это на любителя.");
+  const price = glass && r?.price, lost = price && Math.round(price.life) < 0 ? el("p", "warn", `Живучесть на ${Math.abs(Math.round(price.life))}% ниже обычного плана${price.later < -1 ? `, после кампании на ${Math.abs(Math.round(price.later))}%` : ""}. На любителя.`) : null;
   // Ближайшие таланты меряем поверх всего плана. Флаконы и обереги движок в урон и живучесть не переводит.
-  const talents = (r?.later || []).filter((t) => t.name).map((t, i) => fold({ key: `talent${t.id}`, title: `${i ? "Потом" : "Следующее очко"}: «${t.name}»`, e: t.e, short: [t.stats.join("; ")], more: [t.goal && `Через него путь к «${t.goal}»`], act: ["Открыть «Дерево»", () => go("tree")] }));
-  const flasks = fromPool(c).filter((x) => /_flask$|^charm$/.test(x.slot) && puts(x)).slice(0, 2).map((x) => fold({ key: `flask${x.id}`, title: `${x.advice.label} «${x.name}»`, e: null, short: [x.advice.why], more: [], act: ["Открыть", () => open(x.slot, x.id)] }));
-  const rest = c.next.filter((x) => !["wear", "runes", "talent"].includes(x.kind)).map((x) => fold({ key: x.kind, title: x.kind === "find" ? `Ищи замену: ${placeName(x.slot, x.place).toLowerCase()}` : x.title, e: null, short: [x.why[0]], more: [x.kind === "find" && x.e && `Дала бы около: урон ${fine(x.e.damage)}, живучесть ${fine(x.e.life)}`, ...x.why.slice(1).map(upper)], act: x.kind === "find" ? ["Открыть место", () => { picked = cellAt(c, x.place); pickedId = null; go("hero"); }] : x.tab && x.tab !== "plan" ? ["Открыть", () => go(x.tab)] : null }));
+  const talents = (r?.later || []).filter((t) => t.name).map((t, i) => fold({ key: `talent${t.id}`, title: `Талант «${t.name}»`, e: t.e, more: [t.stats.join("; "), t.goal && `Через него путь к «${t.goal}»`], act: ["Открыть «Дерево»", () => go("tree")] }));
+  const flasks = fromPool(c).filter((x) => /_flask$|^charm$/.test(x.slot) && puts(x)).slice(0, 2).map((x) => fold({ key: `flask${x.id}`, title: `${x.advice.label} «${x.name}»`, e: null, more: [upper(x.advice.why)], act: ["Открыть", () => open(x.slot, x.id)] }));
+  const rest = c.next.filter((x) => !["wear", "runes", "talent"].includes(x.kind)).map((x) => fold({ key: x.kind, title: x.kind === "find" ? `Ищи замену: ${placeName(x.slot, x.place).toLowerCase()}` : x.title, e: null, more: [upper(x.why[0]), x.kind === "find" && x.e && `Дала бы около: урон ${fine(x.e.damage)}, живучесть ${fine(x.e.life)}`, ...x.why.slice(1).map(upper)], act: x.kind === "find" ? ["Открыть место", () => { picked = cellAt(c, x.place); pickedId = null; go("hero"); }] : x.tab && x.tab !== "plan" ? ["Открыть", () => go(x.tab)] : null }));
   const part = (name, list) => (list.length ? [el("h3", "", name), el("ol", "deeds", null, ...list)] : []);
   return el("section", "plate next", null, el("h2", "", "План улучшений"), modes, lost,
-    c.runes.twoStages && c.runes.soon ? el("p", "", "Кампания пройдена? Игра сняла ещё 10% сопротивлений. ", button("Считать как после кампании", () => save({ stage: "farmer" }), "link")) : null,
+    c.runes.twoStages && c.runes.soon ? el("p", "", "Кампания пройдена? ", button("Считать как после неё", () => save({ stage: "farmer" }), "link")) : null,
     r?.error ? el("p", "", "План посчитать не вышло, подробности в журнале.") : busy ? el("p", "", "Примеряю вещи вместе с рунами, обычно до минуты…") : !c.exact.on ? el("p", "", "Нужен расчёт Path of Building.") : steps.length ? null : el("p", "", "Сейчас менять нечего: из того, что есть, лучше не станет."),
-    total, steps.length ? el("ol", "deeds", null, ...steps.map(fold)) : null, steps.length > 1 ? el("p", "", "Делай по порядку: каждый шаг посчитан поверх предыдущих. Нажми на шаг, чтобы увидеть подробности.") : null,
-    ...part("Со следующим уровнем", talents), ...part("Флаконы и обереги", flasks), ...part("Потом", rest));
+    total, steps.length ? el("ol", "deeds", null, ...steps.map(fold)) : null,
+    ...part("С новым уровнем", talents), ...part("Флаконы и обереги", flasks), ...part("Искать", rest));
 }
 function drawPlan(c) {
   const wait = el("p", "", c.exact.on ? "Считаю…" : c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.");
   const list = fromPool(c), ready = list.filter(puts), doubt = list.filter((s) => s.advice.label === "Спорная замена");
   const row = (s) => { const b = button(null, () => open(s.slot, s.id), `row-item ${s.advice.tone}`); b.append(el("span", "", s.name, el("small", "", `${PLACES[s.slot]}. ${upper(s.advice.why)}${s.compare?.exact?.now?.spirit < s.compare?.exact?.was?.spirit ? `. Дух ${Math.round(s.compare.exact.was.spirit)} → ${Math.round(s.compare.exact.now.spirit)}` : ""}`)), el("b", "", s.advice.label)); return b; };
   const finds = el("section", "plate", null, el("h2", "", "Из твоих находок"), ready.length || doubt.length ? el("div", "", null, ready.length ? el("div", "finds", null, ...ready.map(row)) : null, doubt.length ? folded("doubt", `Спорные замены: ${doubt.length}`, el("div", "finds", null, ...doubt.map(row))) : null) : el("p", "", c.own ? (c.own.length ? "Среди отмеченных вещей нет ничего лучше надетого." : NOTHING(c)) : "Среди просмотренных вещей нет ничего лучше надетого."),
-    el("p", "", "Две вещи вместе иногда дают больше, чем каждая отдельно. ", button("Подобрать комплект", () => go("sets"), "link")));
+    el("p", "", null, button("Подобрать комплект", () => go("sets"), "link")));
 
   const low = ["fire", "cold", "lightning"].map((key) => ({ key, v: Math.round(c.now[key]) })).sort((a, b) => a.v - b.v)[0];
   const help = list.map((s) => ({ s, r: s.compare?.resists?.find((x) => x.key === low.key) })).filter((x) => x.r && x.r.to - x.r.from >= 5 && x.s.advice.label !== "Не надевай").sort((a, b) => b.r.to - a.r.to || a.s.order - b.s.order).slice(0, 3);
   // Руны закроют дыру раньше, чем найдётся вещь: посылать на поиски тогда рано.
   const lift = Math.round(c.full?.sum?.now?.full?.[low.key] ?? c.next.find((x) => x.kind === "runes")?.e?.now?.full?.[low.key] ?? low.v), runed = lift > low.v;
-  const weak = low.v >= 75 ? null : el("section", `plate ${low.key}`, null, el("div", "weak", null, icon(low.key), el("div", "", null, el("h2", "", `Слабое место: ${RESIST[low.key].toLowerCase()} ${low.v}%`), el("p", "", `До предела не хватает ${75 - low.v}. ${runed ? `План выше поднимет его до ${Math.min(75, lift)}%${lift > 75 ? ` и даст ещё ${lift - 75}% про запас` : ""}.` : "Ищи это свойство на следующей вещи."}${help.length && !runed ? " Поднимут его и эти находки, но посмотри на цену." : ""}`))),
-    c.charm ? el("p", "", c.charm.text) : null,
+  const weak = low.v >= 75 || lift >= 75 ? null : el("section", `plate ${low.key}`, null, el("div", "weak", null, icon(low.key), el("h2", "", `Слабое место: ${RESIST[low.key].toLowerCase()} ${low.v}%${runed ? `, с планом ${lift}%` : ""}`)),
     help.length && !runed ? el("div", "finds", null, ...help.map(({ s, r }) => { const b = row(s); b.querySelector("small").textContent = `${PLACES[s.slot]}. ${RESIST[low.key]} ${r.from} → ${r.to}%${s.compare.exact ? `, ${say(s.compare.exact)}` : ""}`; return b; })) : null);
+  const charm = c.charm ? el("section", "plate", null, folded("charm", "Поменяй оберег", el("p", "", c.charm.text))) : null;
 
-  const slots = el("section", "plate", null, el("h2", "", "Что искать в первую очередь"), el("p", "", `Таких вещей у тебя нет. Это прикидка: сколько дала бы вещь ${c.now.level} уровня сразу с четырьмя нужными свойствами. Чем больше прибавка, тем слабее надетое. Нажми на место, и я назову эти свойства, расход маны и оговорки.`),
-    ...(c.room ? [shopBar(c), el("div", "slots", null, ...c.room.map((r, i) => {
+  const slots = el("section", "plate", null, el("h2", "", "Что искать в первую очередь"), el("p", "", "Сколько дала бы хорошая вещь. Нажми на место, и назову свойства."),
+    ...(c.room ? [shopBar(c), ...topFew(c.room.map((r, i) => {
       const w = c.worn.find((x) => x.place === r.place), b = button(null, () => { picked = cellAt(c, r.place); pickedId = null; go("hero"); }, "slot");
       b.append(el("span", "n", i + 1), icon(r.slot), el("span", "", placeName(r.slot, r.place), el("small", "", w?.name || "")),
         el("span", "num", null, ...[["урон", r.damage], ["живучесть", r.life]].filter((p) => Math.round(p[1])).map(([n, v]) => el("span", "", `${n} `, el("b", "", percent(v)))), r.spirit?.now < r.spirit?.was ? el("span", "low", `дух −${Math.round(r.spirit.was - r.spirit.now)}`) : "", r.charms?.now < r.charms?.was ? el("span", "low", `оберегов ${r.charms.now} вместо ${r.charms.was}`) : ""));
-      const find = r.shop && r.gain >= 2 ? button(shopWord(r.place), () => shop(r.place)) : null;
+      const find = r.shop && (r.shop.full || r.gain >= 2) ? button(shopWord(r.place), () => shop(r.place)) : null;
       find?.setAttribute("aria-label", `Найти на торговле: ${placeName(r.slot, r.place)}`);
       return el("div", "seek", null, b, find);
-    }))] : [wait]));
-  const typing = document.activeElement === purse;
-  $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), nextPlate(c), weak, finds), el("div", "stack", null, slots)));
-  if (typing) purse.focus({ preventScroll: true });
+    }), "slots", "Остальные места"), c.small.length ? el("div", "buttons", null, ...c.small.map((x) => button(x.name, async () => { const r = await window.api.shop(x.type, 0); $("state").textContent = r.error || "Поиск открыт в браузере"; }))) : null] : [wait]));
+  const typing = [purse, upto].find((x) => x === document.activeElement);
+  $("page-plan").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), farmerPlate(c), nextPlate(c), weak, charm, finds), el("div", "stack", null, slots)));
+  if (typing) typing.focus({ preventScroll: true });
 }
 
 // --- Комплект ---
@@ -379,6 +398,24 @@ function ticks(list, on, change) {
     box.addEventListener("change", () => change(list.map((x) => x.id).filter((id) => (id === k.id ? box.checked : on.includes(id)))));
     return el("label", "check", null, box, k.name);
   });
+}
+// Новый набор: что на каждом месте и что выходит вместе. Пустое место занимает надетая вещь.
+const DRAFT = [["bow", "Weapon 1"], ["quiver", "Weapon 2"], ["helmet", "Helmet"], ["body_armour", "Body Armour"], ["gloves", "Gloves"], ["boots", "Boots"], ["belt", "Belt"], ["amulet", "Amulet"], ["ring", "Ring 1"], ["ring", "Ring 2"]];
+function draftPlate(c) {
+  const d = c.draft, hint = el("p", "", `Нажми ${c.profile.haveKey} на вещи в игре, и она встанет в набор. Уровень не важен.`);
+  const rows = DRAFT.map(([slot, place]) => {
+    const box = el("select"), mine = d.list.find((x) => x.place === place), on = c.worn.find((w) => w.place === place)?.name;
+    box.id = `draft-${place}`;
+    box.append(new Option(on ? `На мне: ${on}` : "Пусто", ""), ...d.options.filter((o) => o.slot === slot && (o.id === mine?.id || !d.list.some((x) => x.id === o.id))).map((o) => new Option(`${o.name}${o.level > c.now.level ? `, с ${o.level} ур.` : ""}`, o.id)));
+    box.value = mine ? String(mine.id) : "";
+    box.addEventListener("change", () => window.api.draft(place, box.value ? Number(box.value) : null));
+    return el("label", mine ? "fresh" : "", null, el("span", "", placeName(slot, place)), box);
+  });
+  const lack = d.lacks?.map((x) => (x.need ? `${x.name} ${x.have} из ${x.need}%` : x.name)).join(", ");
+  return el("section", "plate next draft", null, el("h2", "", "Новый набор"), d.list.length ? null : hint,
+    !d.list.length ? null : d.failed ? el("p", "warn", "Этот набор посчитать не вышло.") : !d.sum ? el("p", "", c.exact.on || c.exact.busy ? "Считаю набор…" : "Нужен расчёт Path of Building.") : el("div", "", null,
+      el("p", lack ? "warn" : "", lack ? `Не хватает${d.sum.later ? " после кампании" : ""}: ${lack}` : "Сопротивления и характеристики закрыты"), hero(d.sum), d.level > c.now.level ? el("p", "", `Целиком надевается с ${d.level} уровня.`) : null, stageTable(d.sum, !!d.sum.later)),
+    el("div", "places", null, ...rows), d.list.length ? el("div", "buttons", null, button("Очистить набор", () => window.api.draft())) : null);
 }
 function drawSets(c) {
   const r = c.sets, had = document.activeElement?.dataset?.tick, list = (x) => x.toLowerCase();
@@ -399,7 +436,7 @@ function drawSets(c) {
     group("Общие", ...ticks(c.holds, c.profile.hold, (hold) => save({ hold }))),
     group("Не хочу терять", ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep }))),
     group("Эти вещи не менять", ...ticks(places, c.profile.pins, (pins) => save({ pins }))));
-  $("page-sets").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), ...found), el("div", "stack", null, rules,
+  $("page-sets").replaceChildren(el("div", "plan", null, el("div", "stack", null, draftPlate(c), poolBar(c), ...found), el("div", "stack", null, rules,
     el("section", "plate", null, el("h2", "", "Как читать"), el("p", "", "Меняй всё из комплекта сразу: по одной эти вещи могут сделать хуже. Надел, нажми на каждой " + c.profile.wearKey + "."), ...note.map((n) => el("p", "", n))))));
   if (had) $("page-sets").querySelector(`[data-tick="${had}"]`)?.focus({ preventScroll: true });
 }
@@ -618,14 +655,14 @@ function drawRunes(c) {
   const skip = (x) => { const s = { ...c.profile.runeSkip }; if (x.skip) delete s[x.place]; else s[x.place] = x.name; return save({ runeSkip: s }); };
   const rare = el("input"); rare.type = "checkbox"; rare.id = "runeRare"; rare.checked = c.profile.runeRare; rare.addEventListener("change", () => save({ runeRare: rare.checked }));
   const goal = ({ id, name }) => { const x = el("select"); x.id = `goal-${id}`; x.append(...["Не важно", "Немного", "Важно", "Главное"].map((t, i) => new Option(t, i))); x.value = c.profile.runeGoals[id]; x.addEventListener("change", () => save({ runeGoals: { ...c.profile.runeGoals, [id]: Number(x.value) } })); return el("label", "", name, x); };
-  const goals = plate("Что тебе важнее", el("p", "", "По этому выбирается лучший набор. Урон учитывается всегда, его вес задаёт «Что важнее при размене» в настройках."), ...q.axes.map(goal), el("label", "check", null, rare, " Пробовать ядра душ и особые руны"));
+  const goals = tucked("Что тебе важнее", ...q.axes.map(goal), el("label", "check", null, rare, " Пробовать ядра душ и особые руны"));
   const focused = document.activeElement?.closest("#page-runes") && document.activeElement.id;
   const holes = plate("Пустые гнёзда", open.length ? el("ul", "talents rewards", null, ...open.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", placeName(x.slot, x.place)), el("span", "bonus", x.empty === 1 ? "1 пустое" : `${x.empty} пустых`)), el("small", "", x.name), el("div", "buttons", null, button(x.skip ? "Считать руны и для неё" : "Скоро сменю её", () => skip(x))), x.skip ? el("small", "warn", "Руны в неё не советую") : null))) : el("p", "", unknown.length || unread.length ? "На остальном надетом пустых гнёзд нет." : "На надетом пустых гнёзд не вижу."),
     altered.length ? el("p", "warn", `Руны изменились: ${quote(altered)}. Нажми на этих вещах ${c.profile.wearKey}, пока что всё посчитано без новых рун.`) : null,
     unread.length ? el("p", "warn", `Не знаю, сколько пустых гнёзд: ${quote(unread)}. Игра записала их незнакомо, проверь по самой вещи.`) : null,
     unknown.length ? el("p", "warn", `Не знаю, сколько гнёзд: ${quote(unknown)}. Нажми на этих вещах ${c.profile.hotkey}, и я их увижу.`) : null,
-    el("p", "", `Добавил гнездо или вставил руну? Нажми на вещи ${c.profile.wearKey}.`), el("label", "", "Какие руны считать", tiers));
-  const rules = plate("Как читать", el("p", "", "Вынуть руну нельзя, но можно вставить поверх другую, старая при этом пропадёт. Первым идёт набор, лучший на обоих этапах: сейчас и после кампании, где игра снимет ещё 10% огня, холода и молнии. " + (q.soon ? "Кампания почти пройдена, поэтому важнее то, что будет после неё." : "Пока до конца кампании далеко, этапы важны поровну.")),
+    el("p", "", `Руна вставлена? Нажми на вещи ${c.profile.wearKey}.`), el("label", "", "Какие руны считать", tiers));
+  const rules = tucked("Как это считается", el("p", "", "Вынуть руну нельзя, но можно вставить поверх другую, старая при этом пропадёт. Первым идёт набор, лучший на обоих этапах: сейчас и после кампании, где игра снимет ещё 10% огня, холода и молнии. " + (q.soon ? "Кампания почти пройдена, поэтому важнее то, что будет после неё." : "Пока до конца кампании далеко, этапы важны поровну.")),
     el("p", "", "Запас это сопротивление сверх предела. Он один на все замены: каждая тратит то, что осталось от прошлой."),
     el("p", "", "Живучесть (EHP) это много обычных ударов подряд. Переживёшь ли один большой, показывают строки про удар. Шанс уклонения от него не спасает, поэтому он отдельно."),
     el("p", "", "Руны, которые потом нельзя даже заменить, не советую. У особых рун расчёт понимает не все строки, прочитай их сам. Мана и порог оглушения в урон и защиту не входят."));
@@ -636,7 +673,7 @@ function drawRunes(c) {
     : [...(set ? set.top : [wait(q.count ? "Ни одна руна заметно не поднимает урон или защиту." : q.list.some((x) => x.skip) ? "Гнёзда есть только в вещах, которые ты скоро сменишь." : "Вставлять некуда. Ниже посчитано, какую вещь менять первой.")])];
   const then = !r || r.error || !c.exact.on ? [] : [set?.rest || null,
       r.chain.length ? plate("Выбранные замены", el("p", "", "Каждая посчитана поверх рун и прошлых замен."), el("ul", "talents rewards", null, ...r.chain.map((x) => swap(x, button("Убрать", () => act({ drop: x.id }))))), el("h3", "", "Вместе с рунами, против того, что на тебе"), stageTable(r.sum, q.twoStages)) : null,
-      plate(r.chain.length ? "Что менять дальше" : "Что менять после рун", el("p", "", r.partial ? `Сначала считаю сами вещи: осталось ${c.choice.left} из ${c.choice.all}.` : r.next.length ? "Прибавка поверх того, что уже выбрано, а не к нынешнему персонажу." : r.tried ? "Поверх выбранного ни одна из просмотренных вещей заметно не помогает." : "Подходящих просмотренных вещей нет."),
+      plate(r.chain.length ? "Что менять дальше" : "Что менять после рун", el("p", "", r.partial ? `Сначала считаю сами вещи: осталось ${c.choice.left} из ${c.choice.all}.` : r.next.length ? "" : r.tried ? "Поверх выбранного ни одна из просмотренных вещей заметно не помогает." : "Подходящих просмотренных вещей нет."),
         r.next.length ? el("ul", "talents rewards", null, ...r.next.map((x) => swap(x, button("Добавить в план", () => act({ add: { id: x.id, place: x.place } })), button("Открыть вещь", () => open_(x))))) : null)];
   page.replaceChildren(el("div", "plan", null, el("div", `stack${r?.busy ? " stale" : ""}`, null, ...main), el("div", "stack", null, holes, goals)), ...(set ? [el("div", `under${r.busy ? " stale" : ""}`, null, set.table)] : []), el("div", "plan under", null, el("div", `stack${r?.busy ? " stale" : ""}`, null, ...then), el("div", "stack", null, rules)));
   if (focused) $(focused)?.focus({ preventScroll: true });
@@ -649,18 +686,18 @@ function chosenSet(r, q, act) {
   const v = r.variants.find((x) => x.key === r.picked) || r.variants[0], lead = v === r.variants[0], all = [...r.variants, ...r.others], two = q.twoStages && !!v.e.later;
   const tier = q.tiers.find((t) => t.id === r.size)?.name.toLowerCase(), swap = r.swap, both = (x) => `${percent(x.life)}${x.later == null ? "" : ` сейчас, ${percent(x.later)} после кампании`}`;
   const title = lead ? (two ? "Лучший набор на оба этапа" : "Лучший набор") : v.modes[0] || "Твой выбор";
-  const main = el("section", "plate rune chosen", null, el("h2", "", title), runeList(v.places),
+  const main = el("section", "plate rune chosen", null, el("h2", "", title), runeList(v.places), gainsOf(v.e, true),
     ...v.notes.map((n) => el("p", "warn", `${n.name}: ${n.lines.join("; ")}.${n.mana ? " Мана нужна и для умений, а хватит ли её в бою, расчёт не знает." : ""}`)),
     lead && r.twin ? el("p", "", `Не хуже и ${said(r.variants.find((x) => x.key === r.twin))}.`) : null,
     swap && Math.round(swap.life) > 0 ? el("p", "", `После кампании замени ${runesIn(swap.from)} на ${runesIn(swap.to)}: живучесть ещё ${percent(swap.life)}.${swap.low.length ? ` Это верно, пока ${swap.low.map((k) => RESIST[k].toLowerCase()).join(" и ")} не закроет новая вещь.` : ""}`) : null,
-    el("p", "", `Цена: ${v.cost ? `около ${cost(v)} сфер возвышения` : "неизвестна"}.`), stageTable(v.e, q.twoStages));
-  const why = r.why && plate("Что даёт каждое гнездо", el("p", "", "Руны добавляются по одной, самая полезная первой. Прибавка считается поверх прошлых."), el("ol", "talents rewards", null, ...r.why.steps.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", `живучесть ${both(x)}`)), x.now.length ? el("small", "", upper(x.now.join(", "))) : null, x.then.length && x.then.join() !== x.now.join() ? el("small", "", `После кампании: ${x.then.join(", ")}`) : null))));
+    folded("runeNumbers", "Числа до и после, цена", el("div", "", null, el("p", "", `Цена: ${v.cost ? `около ${cost(v)} сфер возвышения` : "неизвестна"}.`), stageTable(v.e, q.twoStages))));
+  const why = r.why && tucked("Что даёт каждое гнездо", el("ol", "talents rewards", null, ...r.why.steps.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", `живучесть ${both(x)}`)), x.now.length ? el("small", "", upper(x.now.join(", "))) : null, x.then.length && x.then.join() !== x.now.join() ? el("small", "", `После кампании: ${x.then.join(", ")}`) : null))));
   const resist = (e) => ["fire", "cold", "lightning"].map((k) => Math.round(Math.min(e.now.full[k], e.now.cap[k]))).join(" / ");
   const row = (x) => { const on = x.key === v.key, n = x.e.later; return el("tr", on ? "on" : "", null, el("th", "", null, el("button", "pick", said(x)), x.modes.length ? el("small", "", x.modes.join(", ")) : null), el("td", trend(x.e.life), percent(x.e.life)), two ? el("td", trend(n.life), percent(n.life)) : null, el("td", "", Math.round(x.e.now.life)), x.e.now.hits ? el("td", "", Math.round(weakest(x.e.now))) : null, el("td", "", resist(x.e)), two ? el("td", "", resist(n)) : null, el("td", "", cost(x))); };
   const rows = all.map((x) => { const tr = row(x); const b = tr.querySelector("button"); b.setAttribute("aria-pressed", x.key === v.key); b.addEventListener("click", () => act({ pick: x.key })); return tr; });
-  const table = plate("Сравнение наборов", el("p", "", `Проверено наборов: ${r.checked}. ${r.full ? `Размер «${tier}» перебран целиком, руны без пользы пропущены.` : "Это не полный перебор: пробую самые сильные сочетания."} Нажми на набор, чтобы разобрать его.`),
+  const table = tucked(`Другие наборы: ${all.length - 1}`, el("p", "", `${r.full ? `Размер «${tier}» перебран целиком.` : "Перебор неполный."} Нажми на набор, чтобы выбрать его.`),
     el("div", "wide", null, el("table", "sets", null, el("tr", "", null, ...["Набор", two ? "Живучесть сейчас" : "Живучесть", two && "После кампании", "Здоровье", v.e.now.hits && "Удар стихией", two ? "Огонь / холод / молния сейчас" : "Огонь / холод / молния", two && "Потом", "Цена, сфер"].filter(Boolean).map((t) => el("td", "when", t))), ...rows)));
-  const last = r.why?.steps.at(-1), rest = last && r.why.others.length ? plate(`Почему последней «${last.name}»`, el("p", "", "То же гнездо, но с другой руной:"), el("ul", "talents rewards", null, ...r.why.others.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", `живучесть ${both(x)}`)), el("small", "", x.now.length ? upper(x.now.join(", ")) : "Сейчас не меняет ничего из того, что видит расчёт")))),
+  const last = r.why?.steps.at(-1), rest = last && r.why.others.length ? tucked(`Почему последней «${last.name}»`, el("ul", "talents rewards", null, ...r.why.others.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", x.name), el("span", "bonus", `живучесть ${both(x)}`)), el("small", "", x.now.length ? upper(x.now.join(", ")) : "Сейчас не меняет ничего из того, что видит расчёт")))),
     r.why.idle.length ? el("p", "", `Ни урона, ни защиты не дают: ${r.why.idle.join(", ")}.`) : null) : null;
   return { top: [main, why].filter(Boolean), table, rest };
 }
@@ -668,6 +705,7 @@ const open_ = (x) => open(x.slot, x.id);
 
 // --- Награды кампании ---
 const rewardPlace = (x) => `Глава ${x.act}, ${x.zone}: ${x.how}`;
+const tucked = (title, ...more) => el("section", "plate", null, folded(title.replace(/[\d«].*/, ""), title, el("div", "", null, ...more.filter(Boolean))));
 const plate = (title, ...more) => el("section", "plate", null, el("h2", "", title), ...more);
 const takeButtons = (x, text = "Уже есть") => (x.picks ? x.picks.map((p) => button(`${text}: ${p.text}`, () => window.api.reward(x.id, p.id))) : [button(text, () => window.api.reward(x.id, 0))]);
 // Награда, про которую файл ничего не знает: спрашиваем, а не обвиняем в пропуске.
@@ -912,7 +950,7 @@ function render(c) {
   const g = c.guide, item = (k, v) => el("span", "", `${k}: `, el("b", "", v));
   $("facts").replaceChildren(...(g.author ? [item("Автор", g.author)] : []), ...(g.skill ? [item("Умение", g.skill)] : []),
     item("Расчёт", auto && c.exact.on ? "Path of Building" : auto && c.exact.busy ? "запускается…" : "быстрая оценка по статам"), ...(auto && c.exact.problem ? [el("span", "warn", "Точный расчёт не запустился, причина в log.txt рядом с программой")] : []), ...(g.borrowed ? [el("span", "warn", `${BORROWED}.${auto && c.exact.on ? " Урон и живучесть при этом считаются точно." : ""}`)] : []));
-  $("trust").replaceChildren(...(c.trust || []).map((t) => { const b = button(null, () => go("sync"), `seal ${t.ok ? "ok" : "old"}`); b.append(el("b", "", `${t.name}: `), `${since(t.at)}${t.note ? `, ${t.note}` : ""}`); return b; }),
+  $("trust").replaceChildren(...(c.trust || []).filter((t) => !t.ok).map((t) => { const b = button(null, () => go("sync"), `seal ${t.ok ? "ok" : "old"}`); b.append(el("b", "", `${t.name}: `), `${since(t.at)}${t.note ? `, ${t.note}` : ""}`); return b; }),
     ...(c.stock.all ? [(() => { const b = button(null, () => { Object.assign(filter, { slot: "", kind: "", have: "" }); go("history"); }, "seal"); b.append(el("b", "", "История: "), [`есть ${c.stock.have}`, c.stock.stash && `в сундуке ${c.stock.stash}`, c.stock.later && `на будущее ${c.stock.later}`, c.stock.unknown && `не отмечено ${c.stock.unknown}`].filter(Boolean).join(", ")); return b; })()] : []));
   $("stages").replaceChildren(...(c.stages.length > 1 ? c.stages : []).map((s) => {
     const x = button(s.name, () => save({ stage: s.id }));

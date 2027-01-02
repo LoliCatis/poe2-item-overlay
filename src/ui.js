@@ -170,8 +170,12 @@ function pageAnswer(r, exact) {
   const rest = [r.fits > r.done && `Не смог примерить: ${r.fits - r.done}.`, r.dear && `Дороже твоего предела: ${r.dear}.`, r.unpriced && `Без понятной цены: ${r.unpriced}.`].filter(Boolean);
   if (!best && beyond) return said("Не покупай: лучшее не по бюджету", "mid", `${beyond.name}: ${beyond.cost == null ? "цена непонятна" : `около ${MANY(Math.round(beyond.cost), "экзальта", "экзальтов", "экзальтов")}`}. ${upper(say(beyond.compare.exact))}.`, rest);
   if (!best) return said("Ничего не покупай", "trash", `Твоя лучше всех ${n} с этой страницы.`, rest);
+  const late = best.tall ? `Наденешь с ${best.level} уровня.` : "", how = `На странице сайта найди ${best.ask?.seller ? "продавца" : "вещь"} через Ctrl+F и нажми Travel to Hideout.`;
+  // Новый набор: судим по целям гайда, а цифры движка ещё со старыми вещами.
+  if (best.set != null) return { ...said(`Купи: ${best.name}`, "good", late), best, price: best.ask ? asked(best.ask) : "цены нет", gains: "Лучшая для нового набора", drops: [], seller: best.ask?.seller || "",
+    more: [`Сейчас, со старыми вещами: ${say(best.compare.exact)}.${dropsOf(best).length ? ` Потеряешь: ${dropsOf(best).join(", ")}.` : ""}`, `${placeName(best.slot, best.compare.place)}. Лучшая из ${n}.`, how, "Надень, наведи и нажми F5: следующий поиск учтёт её.", ...rest].filter(Boolean) };
   const { ask } = best, part = r.sure && best.advice.label !== "Надень", drops = dropsOf(best); // «с оговоркой»: лучше, но не даром
-  return { ...said(`${!r.sure ? "Не спеши" : part ? "Можно купить" : "Купи"}: ${best.name}`, r.sure && !part ? "good" : "mid"), best, price: ask ? asked(ask) : "цены нет", gains: upper(say(best.compare.exact)), drops, seller: ask?.seller || "",
+  return { ...said(`${!r.sure ? "Не спеши" : part ? "Можно купить" : "Купи"}: ${best.name}`, r.sure && !part ? "good" : "mid", late), best, price: ask ? asked(ask) : "цены нет", gains: upper(say(best.compare.exact)), drops, seller: ask?.seller || "",
     more: [(!r.sure || part) && upper(best.advice.why.replace(/^урон [^а-я]+живучесть [^а-я]+но /i, "")), `${placeName(best.slot, best.compare.place)} вместо «${best.compare.name || "пустого места"}». Лучшая из ${n}.`, `На странице сайта найди ${ask?.seller ? "продавца" : "вещь"} через Ctrl+F и нажми Travel to Hideout.`, ...rest].filter(Boolean) };
 }
 const pageLines = (a) => [a.text ? el("p", "", a.text) : null, a.best ? el("p", "sum", null, el("strong", "", a.price), ` ${a.gains}`) : null, a.drops?.length ? el("p", "warn", `Потеряешь: ${a.drops.join(", ")}`) : null, a.seller ? el("p", "", `Продавец: ${a.seller}`) : null].filter(Boolean);

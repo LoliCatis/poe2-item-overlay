@@ -11,7 +11,7 @@ const { applyJewel, adviseJewel } = require("./jewel");
 const { owned, lost, trim, clean: cleanHave } = require("./stock");
 // С этими советами вещь пора примерить.
 const GO = new Set(["Надень", "Надень с оговоркой", "Вероятно лучше", "Вставь", "Вероятно поможет"]);
-const { levelOf, quickLevel, againLost, unseen, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
+const { bar, levelOf, quickLevel, againLost, unseen, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
 
 // Похожа на ту же редкую вещь: имя, основа и уровень предмета те же, и хотя бы треть свойств общая. Имена складываются случайно
 // и повторяются, поэтому сходства мало: без чисел это только повод спросить игрока.
@@ -87,7 +87,7 @@ function rejoin(item) {
 }
 
 const signed = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
-const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${signed(e.life)}`, e.speed && `скорость бега ${signed(e.speed)}`].filter(Boolean).join(", ");
+const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${signed(e.life)}`, Math.abs(e.speed || 0) >= 2 && `скорость бега ${signed(e.speed)}`].filter(Boolean).join(", ");
 
 // Ставит рядом со сравнением точные числа. Выгоднее то место, где замена даёт больше.
 // known: надетое, что о нём известно и как оно названо в игре.
@@ -239,7 +239,7 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
       else if (x.r.compare?.owed?.length) why = keepOld(advice, why, goalOf(profile), known.game(x.r.compare.place));
       why = why.replace("F5", profile.wearKey || "F5");
       const order = ["Спорная замена", "Недостаточно данных"].includes(advice) ? 1 : ORDER[x.r.compare?.verdict] ?? 0;
-      return { ...x.r, sure: last.sure, others, runes, id: x.id, time: x.time, have: x.have, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) }, order };
+      return { ...x.r, sure: last.sure, others, runes, id: x.id, time: x.time, have: x.have, advice: { label: advice, why, tone: TONE[advice], go: GO.has(advice) && !bar(x.r.compare?.exact).hard }, order };
     }).sort((a, b) => a.order - b.order);
   });
 }
@@ -254,7 +254,7 @@ function rankFlasks(list, known, profile) {
     if (free) r = { ...r, compare: { place: free, free: true, where: "Это место свободно", rows: [], special: [], resists: [], verdict: "better" } };
     const first = adviseFlask(item, r), { advice: [label, why], sure } = seal(first.advice, { view: r.compare, old: known.game(r.compare?.place), sure: first.sure, profile });
     const order = { better: 0, worse: 3 }[r.compare?.verdict] ?? 1;
-    return { ...r, id, time, have, sure, advice: { label, why: why.replace("F5", profile.wearKey || "F5"), tone: TONE[label], go: GO.has(label) }, order };
+    return { ...r, id, time, have, sure, advice: { label, why: why.replace("F5", profile.wearKey || "F5"), tone: TONE[label], go: GO.has(label) && !bar(r.compare?.exact).hard }, order };
   }).sort((a, b) => a.order - b.order || b.id - a.id);
 }
 

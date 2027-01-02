@@ -35,8 +35,8 @@ function about(n) {
 }
 
 // found: ответ поиска, chart: дерево вокруг, marks: отметки в силе, reached: какие из них движок смог поставить.
-function planView({ way, found, old, chart, marks = [], reached = null, busy = false, progress = null, id = 0 }) {
-  const ways = Object.entries(ROUTES).map(([id, w]) => ({ id, name: w.name })), taken = new Set(marks.map((m) => m.id));
+function planView({ way, found, old, chart, marks = [], reached = null, busy = false, progress = null, id = 0, guided = false }) {
+  const ways = Object.entries(ROUTES).filter(([, w]) => guided || !w.order).map(([id, w]) => ({ id, name: w.name })), taken = new Set(marks.map((m) => m.id));
   const nodes = chart || old?.chart;
   const mine = marks.map((m) => { const n = nodes?.get(m.id); return { id: m.id, name: n ? about(n).name : `Талант ${m.id}`, pick: ATTRIBUTES[m.pick] || "", lost: !!reached && !reached.includes(m.id) }; });
   const out = { way, ways, busy, progress, marks: mine, chart: id, ready: false, steps: [] };

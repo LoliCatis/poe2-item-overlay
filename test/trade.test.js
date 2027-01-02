@@ -19,7 +19,7 @@ test("вес это польза одного очка, бесполезное �
   // Найденное должно быть лучше надетого, а шире значит ближе к нему.
   assert.ok(r.min > r.worn); assert.ok(find(ring("+28% to Cold Resistance"), { step: 2 }).min < r.min);
   const last = find(ring("+28% to Cold Resistance"), { step: 3 });
-  assert.equal(last.min, last.worn + 1); assert.equal(last.query.status.option, "any");
+  assert.equal(last.min, last.worn + 1); assert.equal(last.query.status.option, "available");
 });
 test("дух и стихия, которая без вещи упадёт ниже предела, обязательны", () => {
   const r = find(ring("+20% to Fire Resistance", "+33 to Spirit"));
@@ -91,16 +91,54 @@ test("силу не считаем дважды: сайт сам прибавл�
 });
 test("скорость бега, нужная другим вещам ловкость и то, что просили не терять", () => {
   const boots = { ...parseItem("Item Class: Boots\nRarity: Rare\nOld\nLizardscale Boots\n--------\nItem Level: 60\n--------\n25% increased Movement Speed\n+24 to Dexterity"), place: "Boots" };
-  const must = (more, item = boots, slot = "boots") => Object.fromEntries((searchFor({ slot, worth }, item, { now: { ...now, needs: { dex: 103 } }, focus: "even", ...more }).query.stats[1]?.filters || []).map((f) => [f.id, f.value.min]));
+  const must = (more, item = boots, slot = "boots") => Object.fromEntries((searchFor({ slot, worth: { ...worth, "#% increased Attack Speed": { damage: 6, life: 0, at: 12 } } }, item, { now: { ...now, needs: { dex: 103 } }, focus: "even", ...more }).query.stats[1]?.filters || []).map((f) => [f.id, f.value.min]));
   assert.deepEqual(must({ step: 3 }), { "pseudo.pseudo_increased_movement_speed": 25, "pseudo.pseudo_total_dexterity": 5 }); // 122 − 24 + 5 = 103
-  const quick = ring("10% increased Attack Speed"), at = "explicit.stat_681332047";
-  assert.equal(must({}, quick, "ring")[at], undefined);
-  assert.equal(must({ keep: ["speed"] }, quick, "ring")[at], 10);
-  assert.equal(must({ keep: ["speed"], step: 1 }, quick, "ring")[at], undefined);
+  const quick = { ...parseItem("Item Class: Quivers\nRarity: Rare\nOld\nVolant Quiver\n--------\nItem Level: 60\n--------\n10% increased Attack Speed"), place: "Weapon 2" }, at = "explicit.stat_681332047";
+  assert.equal(must({}, quick, "quiver")[at], undefined);
+  assert.equal(must({ keep: ["speed"] }, quick, "quiver")[at], 10);
+  assert.equal(must({ keep: ["speed"], step: 1 }, quick, "quiver")[at], undefined);
 });
 test("цена в редкой валюте переводится по обмену, незнакомую не угадываем", () => {
   const rates = { exalted: 300, chaos: 10 }, price = (n) => (n === "Regal Orb" ? { div: 0.01 } : null);
   assert.equal(inExalted({ amount: 2, currency: "regal" }, rates, price), 6);
   assert.equal(inExalted({ amount: 2, currency: "vaal" }, rates, price), null);
   assert.equal(inExalted({ amount: 2, currency: "regal" }, rates), null);
+});
+const LIGHT = "#% to Lightning Resistance", CHAOS = "#% to Chaos Resistance";
+const { fullGoals } = require("../src/trade"), { GUIDES } = require("../src/build"), set = GUIDES.farmer.set;
+const piece = (cls, base, slot, ...l) => ({ ...parseItem(`Item Class: ${cls}\nRarity: Rare\nOld\n${base}\n--------\nItem Level: 60\n--------\n${l.join("\n")}`), slot, place: slot });
+test("весь набор заново: стихии не зависят от надетого, купленная вещь учтена", () => {
+  const w2 = { ...worth, [LIGHT]: { damage: 0, life: 0, at: 28 }, [CHAOS]: { damage: 0, life: 1, at: 15 } };
+  const old = [ring("+30% to Fire Resistance"), piece("Helmets", "Viper Cap", "helmet", "+30% to Lightning Resistance")];
+  const p = { ...now, fire: -20, cold: -50, lightning: -20, chaos: 0 };
+  const look = (worn, since = 100, more = {}) => searchFor({ slot: "ring", worth: w2 }, worn[0], { now: p, focus: "even", full: fullGoals(set, worn, p, { drop: 10, since }), ...more });
+  const a = weight(look(old)), id = (el) => `pseudo.pseudo_total_${el}_resistance`;
+  assert.equal(a[id("fire")], a[id("cold")]); assert.equal(a[id("fire")], a[id("lightning")]); // без вещей все три на −50
+  assert.ok(a[id("chaos")] >= a[id("cold")] - 0.001);
+  // Шлем с молнией только что куплен: молнии дальше нужно меньше, остальных столько же.
+  const b = weight(look([old[0], { ...old[1], markedAt: 200 }]));
+  assert.ok(b[id("lightning")] < b[id("fire")]); assert.equal(b[id("fire")], b[id("cold")]);
+  assert.equal(look(old).query.stats.length, 1); // сопротивления старых вещей не требуем
+});
+test("весь набор заново: бег, дух, обереги и уклонение из целей гайда", () => {
+  const go = (item, more = {}) => searchFor({ slot: item.slot, worth }, item, { now: { ...now, needs: { dex: 122 } }, focus: "even", full: fullGoals(set, [item], now), ...more }).query;
+  const boots = piece("Boots", "Lizardscale Boots", "boots", "25% increased Movement Speed", "+24 to Dexterity");
+  assert.deepEqual(go(boots).stats[1].filters, [{ id: "pseudo.pseudo_increased_movement_speed", value: { min: 30 } }]);
+  assert.equal(go(boots, { step: 2 }).stats[1].filters[0].value.min, 25);
+  assert.equal(go(piece("Amulets", "Jade Amulet", "amulet", "+5 to Dexterity")).stats[1].filters[0].value.min, 30);
+  const belt = piece("Belts", "Mail Belt", "belt", "+5 to Strength");
+  assert.deepEqual(go(belt).stats[1], { type: "count", value: { min: 1 }, filters: [{ id: "implicit.stat_1416292992", value: { min: 2 } }, { id: "explicit.stat_2582079000", value: { min: 1 } }] });
+  const chest = piece("Body Armours", "Gladiator Armour", "body_armour", "+28% to Cold Resistance");
+  const ev = [0, 1, 2, 3].map((step) => go(chest, { step }).filters.equipment_filters?.filters.ev.min);
+  assert.deepEqual(ev, [780, 630, 500, undefined]);
+  assert.ok(!searchFor({ slot: "body_armour", worth }, chest, { now, focus: "even" }).query.filters.equipment_filters); // по одной вещи прежний поиск
+});
+test("уровень выше своего: на сколько разрешил игрок, или любой", () => {
+  const lvl = (upto) => find(ring("+20 to Dexterity"), { upto }).query.filters.req_filters?.filters.lvl.max;
+  assert.deepEqual([undefined, 78, 0].map(lvl), [66, 78, undefined]);
+});
+test("лук: урон в секунду не ниже своего, пока условия не самые мягкие", () => {
+  const bow = { ...piece("Bows", "Heavy Bow", "bow", "+5 to Dexterity"), props: { phys: 60, ele: 140, aps: 1 } }, w = { "Adds # to # Cold Damage": { damage: 10, life: 0, at: 20 } };
+  const dps = [0, 2, 3].map((step) => searchFor({ slot: "bow", worth: w }, bow, { now, focus: "even", step }).query.filters.equipment_filters?.filters.dps.min);
+  assert.deepEqual(dps, [260, 200, undefined]);
 });

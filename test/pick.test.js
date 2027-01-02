@@ -39,3 +39,11 @@ test("удобная, но бесполезная в числах вещь не 
   assert.equal(pickBest([good(1, -0.4, 200)], { judge: easy }).best, null);
   assert.equal(pickBest([good(1, 1.4, 200)], { judge: easy }).best.id, 1);
 });
+test("новый набор: побеждает сумма целей, а не прибавка к нынешним вещам", () => {
+  const { pickBest } = require("../src/pick"), e = (life) => ({ exact: { damage: 0, life }, place: "Ring 1" });
+  const rows = [{ id: 1, advice: { go: true }, compare: e(30) }, { id: 2, advice: { go: false, label: "Не нужна" }, compare: e(-2) }, { id: 3, advice: {}, compare: e(1), need: "не хватает ловкости" }];
+  const score = { 1: 5, 2: 20, 3: 90 }, goods = rows.map((r) => ({ s: { id: r.id }, cost: 1 }));
+  const r = pickBest(goods, { judge: (s) => rows.filter((x) => s.some((y) => y.id === x.id)), forSet: (x) => score[x.id] });
+  assert.equal(r.best.id, 2); assert.equal(r.sure, true);
+  assert.equal(pickBest(goods, { judge: () => rows, forSet: () => -1 }).best, null);
+});

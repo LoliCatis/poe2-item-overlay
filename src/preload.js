@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("api", {
   runes: () => ipcRenderer.invoke("runes"),
   full: () => ipcRenderer.invoke("full"),
   runePlan: (x) => ipcRenderer.invoke("runePlan", x),
+  draft: (place, id) => ipcRenderer.invoke("draft", place, id),
   sets: () => ipcRenderer.invoke("sets"),
   buys: () => ipcRenderer.invoke("buys"),
   wear: (id, place) => ipcRenderer.invoke("wear", id, place),

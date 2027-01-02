@@ -159,6 +159,7 @@ function parseItem(text) {
       if (/^(Twice Corrupted|Corrupted|Sanctified|Осквернено|Дважды осквернено|Освящено|Неизменяемый|Отражено|Mirrored)$/.test(line)) { item.corrupted = true; continue; }
       if (/^(Unidentified|Неопознано)/.test(line)) { item.unidentified = true; continue; }
       if (/^[^:]{1,20}: ~(b\/o|price)\s/i.test(line)) continue; // цена, которую продавец написал на вещи: «Note: ~b/o 5 exalted»
+      if (/^(?:[^:]{1,20}:\s*)?\d+\s*[xх×]?\s*(Сфера хаоса|Сфера возвышения|Божественная сфера|Chaos Orb|Exalted Orb|Divine Orb)$/i.test(line)) continue; // то же словами
       const req = line.match(/^(?:Requires|Требуется): (.+)$/);
       if (req) {
         const r = req[1];
