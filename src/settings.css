@@ -220,6 +220,7 @@ select.have{width:160px}
 .deed summary::before{content:counter(deed);grid-row:1/3;color:var(--gold);font:700 24px/1.1 Philosopher,"Segoe UI",serif}
 .deed summary>b{font-weight:600}
 .deed .gains{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 12px;margin:0;font-size:16px}
+.deed summary small{font-weight:400}
 .deed small{grid-column:2/-1;color:var(--dim);font-size:16px}
 .deed .inside{padding:0 20px 14px 58px}.deed .inside p{margin:0 0 6px;font-size:16px}
 .next .ways{margin:10px 0}.next h3{margin:18px 0 0;font-size:18px}.next .warn{color:#e8a05c}

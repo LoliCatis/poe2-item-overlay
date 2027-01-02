@@ -395,10 +395,13 @@ function helpers() {
     nodes: way?.ready && !way.old ? way.steps.slice(0, 3).map(({ id, name, stats, goal }) => ({ id, name, stats: stats || [], goal: goal || "" })) : [] };
 }
 // Самоцветы в общий подбор комплектов не входят, для плана берём те, что уже признаны лучше надетых.
-const stones = () => judged(pool()).filter((r) => r.slot === "jewel" && r.advice.go && r.compare?.exact).map((r) => ({ id: r.id, name: r.name, slot: r.slot, place: r.compare.place, old: r.compare.name, comfort: r.compare.comfort || [], special: r.compare.special || [], again: 0, e: r.compare.exact }));
-function fullPlan(c = choice()) {
+const stones = (ranked = judged(pool())) => ranked.filter((r) => r.slot === "jewel" && r.advice.go && r.compare?.exact).map((r) => ({ id: r.id, name: r.name, slot: r.slot, place: r.compare.place, old: r.compare.name, comfort: r.compare.comfort || [], special: r.compare.special || [], again: 0, e: r.compare.exact }));
+function fullPlan(c = choice(), ranked) {
   if (!c || !exact.state().ready) return null;
-  const holes = holesNow(), list = [...c.list, ...stones()].map((x) => ({ ...x, empty: runes.empty(seen.find((s) => s.id === x.id).item) || 0 })), { gem: swap, nodes } = helpers(), read = new Set(active(marks, build?.worn || []).map(([p]) => p));
+  const limit = priceLimit(market.rates());
+  // Вещь с торговли дороже бюджета или без известной цены в план не берём.
+  const dear = (x) => { const s = seen.find((y) => y.id === x.id); if (limit == null || s.have !== "shop") return false; const cost = trade.inExalted(s.ask, market.rates(), market.priceOf); return cost == null || cost > limit; };
+  const holes = holesNow(), list = [...c.list, ...stones(ranked)].filter((x) => !dear(x)).map((x) => ({ ...x, empty: runes.empty(seen.find((s) => s.id === x.id).item) || 0 })), { gem: swap, nodes } = helpers(), read = new Set(active(marks, build?.worn || []).map(([p]) => p));
   const on = worn().map((w) => {
     const h = holes.list.find((x) => x.place === w.place), rune = h && !h.skip && !h.unread ? fullplan.held(w) : null;
     return { place: w.place, slot: w.slot, name: h?.name || "", empty: (!h?.skip && holes.holes[w.place]) || 0, runes: rune || [], ...(read.has(w.place) && rune?.length ? { bare: `bare:${w.place}` } : {}) };
@@ -414,8 +417,8 @@ function askFull() {
   exact.askFull(f.key, laterPenalty(), f.start, (id) => exact.source(items.get(id) || bare.get(id)));
 }
 // Ответ для других вещей или настроек не показываем: в нём может быть проданное. Пока считается новый, окно пишет об этом.
-function fullShown(c) {
-  const f = fullPlan(c), r = f && exact.full();
+function fullShown(c, ranked) {
+  const f = exact.full() && fullPlan(c, ranked), r = f && exact.full();
   // Таланты и поддержки досчитались позже: прежний план верен, он только дополнится.
   if (!r || r.key.split("\n")[0] !== f.key.split("\n")[0]) return null;
   if (r.error) return { error: r.error };
@@ -521,9 +524,9 @@ function character() {
     exact: (({ ready: on, base, detail, busy, skill, skills, problem }) => ({ on, damage: base?.CombinedDPS ?? null, busy, skill, skills, problem, skillName: gem(skill), names: Object.fromEntries((skills || []).map((s) => [s, gem(s)])),
       detail: detail && { ...detail, effects: Array.isArray(detail.effects) ? detail.effects.map((e) => ({ ...e, name: gem(e.name) })) : [], parts: Array.isArray(detail.parts) ? detail.parts : [] } }))(exact.state()), evade: exact.state().base?.EvadeChance ?? null, tree: adviseTree(exact.tree(), profile.focus, p.level), way: planShown(), gems: adviseGems(exact.gems(), profile.keep),
   };
-  out.next = nextSteps({ list: own || found, runes: out.runes.result?.busy ? null : out.runes.result, holes: out.runes.count, way: out.way, room: out.room, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0,
+  out.full = fullShown(c, own || found);
+  out.next = nextSteps({ sum: out.full?.sum, list: own || found, runes: out.runes.result?.busy ? null : out.runes.result, holes: out.runes.count, way: out.way, room: out.room, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0,
     check: (prizes?.list || []).filter((x) => x.state === "verification_required" && !x.denied).length });
-  out.full = fullShown(c);
   out.aims = Object.entries(fullplan.AIMS).map(([id, name]) => ({ id, name }));
   out.settled = exact.settled();
   return out;

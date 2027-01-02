@@ -14,7 +14,14 @@ const FLOOR = -35;     // ниже этой потери живучести не
 const AIMS = { even: "Урон и живучесть", glass: "Стеклянная пушка" };
 
 // Какие обычные руны уже стоят. null: узнать не вышло, тогда их не трогаем.
+// Ответ помним: окно спрашивает о тех же вещах при каждой перерисовке.
+const remembered = new Map();
 function held(item) {
+  const key = JSON.stringify([item.slot, item.runes, item.runeUnknown, (item.mods || []).filter((m) => m.rune).map((m) => [m.ref, m.value])]);
+  if (!remembered.has(key)) { if (remembered.size > 200) remembered.clear(); remembered.set(key, recall(item)); }
+  return remembered.get(key);
+}
+function recall(item) {
   const place = SOCKETED[item.slot];
   if (!place) return [];
   if (item.runes) return item.runes.every((r) => COMMON.test(r)) ? [...item.runes] : null;
