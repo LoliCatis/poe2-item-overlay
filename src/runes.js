@@ -3,6 +3,7 @@
 const { matchLine } = require("./item");
 const { contest, risky } = require("./advice");
 const { weighBoth, gain } = require("./exact");
+const { hitsGain, endured } = require("./aims");
 const THINGS = require("./data/loot.json").things;
 
 // Где бывают гнёзда под руны. Порядок важен: одинаковые руны кладём вместе, начиная с нагрудника.
@@ -116,27 +117,20 @@ function choices(holes, tier) {
 
 // --- Чем меряем набор ---
 // Живучесть (EHP) это много мелких ударов подряд, по ней не видно, переживёшь ли один большой. Поэтому рядом идут сильнейшие удары и само здоровье.
-const AXES = { ehp: "Живучесть (EHP)", hits: "Пережить сильный удар", pool: "Здоровье", resist: "Сопротивления" };
-const GOALS = { ehp: 2, hits: 2, pool: 0, resist: 0 }, MOST = 3;
-const cleanGoals = (raw) => { const g = Object.fromEntries(Object.keys(GOALS).map((k) => [k, Number.isInteger(raw?.[k]) ? Math.max(0, Math.min(MOST, raw[k])) : GOALS[k]])); return Object.values(g).some(Boolean) ? g : { ...GOALS }; };
-// Среднее геометрическое по пяти типам удара: сильный рост одного типа не прячет остальные.
-const hitsGain = (e) => { const a = e.was?.hits, b = e.now?.hits; if (!a || !b) return e.life; const k = Object.keys(a).filter((x) => a[x] > 0 && b[x] > 0); return k.length ? (Math.exp(k.reduce((n, x) => n + Math.log(b[x] / a[x]), 0) / k.length) - 1) * 100 : e.life; };
-const poolGain = (e) => (e.was?.life > 0 && e.now?.life > 0 ? (e.now.life / e.was.life - 1) * 100 : 0);
+// Чем именно меряем, решает цель персонажа (aims.js), одна на руны, вещи, план и поиск. goals здесь хранит только вес этапа после кампании.
 const missing = (n) => ELEMENTS.reduce((sum, k) => sum + Math.max(0, n.cap[k] - n.full[k]), 0);
 const closed = (e) => missing(e.was) - missing(e.now);
-const AXIS = { ehp: (e) => e.life, hits: hitsGain, pool: poolGain, resist: closed };
-// Одно число защиты по важности, которую задал игрок.
-const tough = (e, goals) => { const all = Object.keys(AXIS), sum = all.reduce((n, k) => n + goals[k], 0); return all.reduce((n, k) => n + (goals[k] ? AXIS[k](e) * goals[k] : 0), 0) / sum; };
+const poolGain = (e) => (e.was?.life > 0 && e.now?.life > 0 ? (e.now.life / e.was.life - 1) * 100 : 0);
 const then = (x) => x.later || x;
 // Вес этапа после кампании в главном выборе. Пока до неё далеко, этапы равны. Когда кампания почти пройдена, важнее то, что будет после.
 const EVENLY = 0.5, LATE = 0.8, MAPS = 65; // 65: уровень первых карт
 const lateOf = (level) => (level >= MAPS ? LATE : EVENLY);
 const mix = ({ late = EVENLY } = {}) => (x, f) => (x.later ? f(x) * (1 - late) + f(x.later) * late : f(x));
-const worthOf = (focus, goals) => (e) => gain({ damage: e.damage, life: tough(e, goals) }, focus);
+const worthOf = (focus) => (e) => gain(e, focus);
 const BEST = "Лучший выбор", TWIN = "Не хуже первого", NOW = "Лучший сейчас", END = "Лучший после кампании", RARE = "С особыми рунами, прочитай оговорки", MINE = "Твой выбор";
 // Руну можно заменить другой, поэтому главный набор выбираем по обоим этапам сразу, а лучший для каждого называем отдельно.
-const MODES = (focus, goals = GOALS) => {
-  const both = mix(goals), w = worthOf(focus, goals), lack = (e) => missing(e.now) * 0.01; // при равной пользе выше тот, кому до предела стихий не хватает меньше
+const MODES = (focus, goals = {}) => {
+  const both = mix(goals), w = worthOf(focus), lack = (e) => missing(e.now) * 0.01; // при равной пользе выше тот, кому до предела стихий не хватает меньше
   return [
     { id: "even", name: BEST, score: (x) => both(x, w) - both(x, lack) },
     { id: "now", name: NOW, staged: true, score: (x) => w(x) - lack(x) },
@@ -165,7 +159,7 @@ const LOWER = ["perfect", "greater", "usual", "lesser"];
 
 // compare(a, b): разница двух ответов движка, её даёт exact.js. items: вещи, которые уже решено надеть.
 // whole: если наборов немного, считаем все до одного. rare: отдельно пробуем ядра душ и особые руны.
-function* fill({ holes, tier, focus, goals = GOALS, items = [], pick = "", modes = MODES(focus, goals), whole = false, rare = false, had = [], pool = null }, compare) {
+function* fill({ holes, tier, focus, goals = {}, items = [], pick = "", modes = MODES(focus, goals), whole = false, rare = false, had = [], pool = null }, compare) {
   const total = Object.values(holes).reduce((n, x) => n + x, 0), ask = (sets) => ({ had, list: sets.map((runes) => ({ items, runes })) });
   const [bare] = yield ask([{}]);
   const self = { picks: [], runes: {}, raw: bare, x: compare(bare, bare) };
@@ -255,7 +249,7 @@ function facts(e) {
 }
 // Раскладываем набор на шаги: последней идёт руна, без которой теряем меньше всего. Потом пробуем на её месте все остальные.
 function* explain({ holes, focus, goals, chosen, all }, compare) {
-  const w = worthOf(focus, goals), worth = (e) => mix(goals)(e, w), known = new Map();
+  const w = worthOf(focus), worth = (e) => mix(goals)(e, w), known = new Map();
   function* raws(list) {
     const fresh = [...new Map(list.map((p) => [keyOf(p), p])).values()].filter((p) => !known.has(keyOf(p)));
     if (fresh.length) { const got = yield { list: fresh.map((p) => ({ items: [], runes: assign(p, holes) || {} })) }; fresh.forEach((p, i) => known.set(keyOf(p), got[i])); }
@@ -286,7 +280,7 @@ function changeLater(lead, end, compare) {
 
 // План для надетого: руны, потом выбранные замены, и только после них считаем, что даст следующая.
 // chain: замены, которые игрок уже добавил в план. rivals: кого ещё пробовать.
-function* plan({ holes, tier, focus, goals = GOALS, rare = false, had = [], min, risk, keep = [], pick = "", chain = [], rivals = [] }, compare) {
+function* plan({ holes, tier, focus, goals = {}, rare = false, had = [], min, risk, keep = [], pick = "", chain = [], rivals = [] }, compare) {
   const { bare, best, more = [], all = [], tier: size, checked, full } = yield* fill({ holes, tier, focus, goals, pick, whole: true, rare, had }, compare);
   const chosen = best.find((b) => b.key === pick) || best[0] || bare;
   const why = chosen.picks.length ? yield* explain({ holes, focus, goals, chosen, all }, compare) : null;
@@ -311,8 +305,8 @@ function* plan({ holes, tier, focus, goals = GOALS, rare = false, had = [], min,
 }
 
 // Новая вещь с рунами против надетой с рунами: пустые гнёзда бывают у обеих, иначе сравнение нечестное.
-function* fit({ id, place, mine, theirs, tier, focus, goals = GOALS, cores = null }, compare) {
-  const mode = MODES(focus, cores ? { ehp: 1, hits: 0, pool: 0, resist: 0, late: goals.late } : goals).slice(0, 1), items = [{ place, id }], ask = (n, list, pool) => fill({ holes: n ? { [place]: n } : {}, tier, focus, goals, items: list, modes: mode, pool }, compare);
+function* fit({ id, place, mine, theirs, tier, focus, goals = {}, cores = null }, compare) {
+  const mode = MODES(cores ? endured(focus) : focus, goals).slice(0, 1), items = [{ place, id }], ask = (n, list, pool) => fill({ holes: n ? { [place]: n } : {}, tier, focus, goals, items: list, modes: mode, pool }, compare);
   const a = yield* ask(mine, items, cores), b = yield* ask(theirs, []);
   const x = a.best[0] || a.bare, y = b.best[0] || b.bare;
   if (x.raw.bad || y.raw.bad) return null;
@@ -320,7 +314,7 @@ function* fit({ id, place, mine, theirs, tier, focus, goals = GOALS, cores = nul
   return { place, cores: !!cores, put: Object.values(x.runes).flat(), e: compare(now, was), runes: flat(x.runes), worn: flat(y.runes) };
 }
 // Руна для одной надетой вещи из общего набора: набор тот же, что на вкладке «Руны», а называем часть этой вещи и что даёт именно она.
-function* mount({ holes, place, tier, focus, goals = GOALS, pick = "" }, compare) {
+function* mount({ holes, place, tier, focus, goals = {}, pick = "" }, compare) {
   const { best } = yield* fill({ holes, tier, focus, goals, pick, modes: MODES(focus, goals).slice(0, 1) }, compare);
   const chosen = best.find((b) => b.key === pick) || best[0], mine = chosen?.runes[place];
   if (!mine) return { place, runes: [], rest: chosen ? shown(chosen.runes) : [] };
@@ -330,4 +324,4 @@ function* mount({ holes, place, tier, focus, goals = GOALS, pick = "" }, compare
 const names = (list) => list.map((r) => (r.n > 1 ? `${r.n} × ${r.name}` : r.name)).join(", ");
 const kindOf = (f, { focus, min }) => weighBoth(f.e, focus, min).kind;
 
-module.exports = { choices, mix, worthOf, MODES, COMMON, linesOf, SOCKETED, TIERS, AXES, GOALS, MOST, cleanGoals, facts, specials, rareIn, lateOf, hitsGain, empty, ruleOf, forRunes, coresFor, countIn, reserve, assign, fill, plan, fit, mount, names, kindOf, ruName };
+module.exports = { choices, mix, worthOf, MODES, COMMON, linesOf, SOCKETED, TIERS, facts, specials, rareIn, lateOf, hitsGain, empty, ruleOf, forRunes, coresFor, countIn, reserve, assign, fill, plan, fit, mount, names, kindOf, ruName };

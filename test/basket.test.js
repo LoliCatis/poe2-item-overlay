@@ -63,3 +63,11 @@ test("покупку, которую не надеть, не берём, а не
   assert.equal(run(want(7, "dex"), { life: 1 }).why.text, "пользы почти нет");
   assert.equal(run(want(7, "dex"), { life: 15 }).best.items[0].id, 1);
 });
+test("прожорливый лук доходит до набора вместе с колчаном, который бережёт ману", () => {
+  const dry = { ...FINE, mana: { net: -60, seconds: 10 } }, calm = { ...FINE, mana: { net: -12, seconds: 60 } }, was = { ...FINE, mana: { net: -12, seconds: 60 } };
+  const bow = { id: 1, place: "Weapon 1", cost: 5, value: 40, e: { damage: 40, life: 0, broken: [], was, now: dry } }, mild = { id: 3, place: "Belt", cost: 5, value: 5, e: { damage: 0, life: 5, broken: [], was, now: calm } };
+  const quiver = { id: 2, place: "Weapon 2", cost: 5, value: 1, e: { damage: 1, life: 0, broken: [], was, now: { ...FINE, mana: null } } }, goods = [bow, mild, quiver];
+  assert.ok(shortlist(goods).includes(quiver));
+  const r = play({ list: baskets(goods, 50), goods, budget: Infinity }, (items) => { const on = (id) => items.some((i) => i.id === id); return { was, damage: on(1) ? 40 : on(2) ? 1 : 0, life: on(3) ? 5 : 0, now: on(1) ? (on(2) ? calm : dry) : calm }; });
+  assert.deepEqual(r.best.items.map((x) => x.id).sort(), [1, 2, 3]);
+});

@@ -385,7 +385,7 @@ function farmerPlate(c) {
 function nextPlate(c) {
   if (c.exact.on) { window.api.runes(); if (c.settled) { if (c.room && (!c.way?.ready || c.way.old)) window.api.way(); window.api.gems(); window.api.full(); } }
   const r = c.full, glass = c.profile.aim === "glass", s = r?.sum, busy = c.exact.on ? !r : c.exact.busy;
-  const modes = el("div", "ways", null, ...c.aims.map((a) => { const b = button(a.name, () => save({ aim: a.id }), `btn ${a.id === c.profile.aim ? "on" : ""}`); b.setAttribute("aria-pressed", a.id === c.profile.aim); return b; }));
+  const modes = el("p", "", null, "Цель: ", button(c.aims.find((a) => a.id === c.profile.aim)?.name || "", () => go("pick"), "link"));
   const steps = (r?.steps || []).map((x) => planStep(c, x));
   const total = s && el("div", "total", null, el("small", "", steps.length > 1 ? "Всё вместе" : "Итог"), gainsOf(s, true));
   // Цена режима: сколько живучести ты не получишь или потеряешь по сравнению с обычным планом.
@@ -692,8 +692,7 @@ function drawRunes(c) {
   tiers.addEventListener("change", (e) => save({ runeTier: e.target.value }));
   const skip = (x) => { const s = { ...c.profile.runeSkip }; if (x.skip) delete s[x.place]; else s[x.place] = x.name; return save({ runeSkip: s }); };
   const rare = el("input"); rare.type = "checkbox"; rare.id = "runeRare"; rare.checked = c.profile.runeRare; rare.addEventListener("change", () => save({ runeRare: rare.checked }));
-  const goal = ({ id, name }) => { const x = el("select"); x.id = `goal-${id}`; x.append(...["Не важно", "Немного", "Важно", "Главное"].map((t, i) => new Option(t, i))); x.value = c.profile.runeGoals[id]; x.addEventListener("change", () => save({ runeGoals: { ...c.profile.runeGoals, [id]: Number(x.value) } })); return el("label", "", name, x); };
-  const goals = tucked("Что тебе важнее", ...q.axes.map(goal), el("label", "check", null, rare, " Пробовать ядра душ и особые руны"));
+  const goals = tucked("Что считать", el("p", null, null, "Важность урона и защиты берётся из цели: ", button(c.aims.find((a) => a.id === c.profile.aim)?.name || "", () => go("pick"), "link")), el("label", "check", null, rare, " Пробовать ядра душ и особые руны"));
   const focused = document.activeElement?.closest("#page-runes") && document.activeElement.id;
   const holes = plate("Пустые гнёзда", open.length ? el("ul", "talents rewards", null, ...open.map((x) => el("li", "", null, el("div", "talent", null, el("b", "", placeName(x.slot, x.place)), el("span", "bonus", x.empty === 1 ? "1 пустое" : `${x.empty} пустых`)), el("small", "", x.name), el("div", "buttons", null, button(x.skip ? "Считать руны и для неё" : "Скоро сменю её", () => skip(x))), x.skip ? el("small", "warn", "Руны в неё не советую") : null))) : el("p", "", unknown.length || unread.length ? "На остальном надетом пустых гнёзд нет." : "На надетом пустых гнёзд не вижу."),
     altered.length ? el("p", "warn", `Руны изменились: ${quote(altered)}. Нажми на этих вещах ${c.profile.wearKey}, пока что всё посчитано без новых рун.`) : null,
@@ -945,8 +944,6 @@ function drawSettings(c) {
   const had = document.activeElement?.dataset?.tick;
   $("keep").replaceChildren($("keep").querySelector("legend"), ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep })));
   if (had) $("keep").querySelector(`[data-tick="${had}"]`)?.focus({ preventScroll: true });
-  $("focus").replaceChildren(...c.focuses.map((f) => new Option(f.name, f.id)));
-  $("focus").value = c.profile.focus;
   // Выбранное умение оставляем в списке, даже если в этом билде его нет.
   const skills = [...new Set([...(c.exact.skills || []), c.profile.skill].filter(Boolean))];
   $("skill").replaceChildren(new Option(c.exact.skill && !c.profile.skill ? `Из билда: ${c.exact.skillName}` : "Из билда", ""), ...skills.map((s) => new Option(c.exact.names[s] || s, s)));
@@ -1040,7 +1037,7 @@ async function save(change) {
   clearTimeout(note);
   if (r.ok) note = setTimeout(() => { $("state").textContent = ""; }, 1500);
 }
-for (const id of ["hotkey", "wearKey", "viewKey", "haveKey", "focus", "skill", "pobFile", "target"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+for (const id of ["hotkey", "wearKey", "viewKey", "haveKey", "skill", "pobFile", "target"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
 $("talk").addEventListener("change", (e) => save({ plain: e.target.value === "plain" }));
 $("spot").addEventListener("change", (e) => {
   // Пока своё место не выбрано, сохранять нечего: сначала показываем карточку, её надо поставить.

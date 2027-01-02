@@ -1,5 +1,5 @@
 "use strict";
-// Главная, подбор и эндгейм. Крупно одно главное, остальное по нажатию. Данные собирает board.js.
+// Главная, подбор и эндгейм. Крупно одно главное, остальное по нажатию. Данные собирают board.js и slots.js.
 // Булавка нарисована здесь: в наборе значков её нет.
 window.ICONS.pin = "M320 32l160 160-40 24-88 88v96l-40 40-104-104L80 480H32v-48l144-128L72 200l40-40h96l88-88z";
 const two = (n, d = 2) => exactly(n, d);
@@ -26,13 +26,13 @@ function nextCard(c) {
     const calm = c.full && !c.full.error;
     return box(el("p", calm ? "calm" : "", calm ? "Сейчас менять нечего" : c.exact.on ? "Примеряю вещи, обычно до минуты…" : c.exact.busy ? "Запускаю расчёт…" : "Нужен персонаж из Path of Building"), el("div", "buttons", null, button("Что искать", () => go("pick"))));
   }
-  const s = n.step ? planStep(c, n.step) : null, where = n.place ? placeName(n.slot, n.place) : "";
-  const title = n.title || (s ? s.title : `Ищи замену: ${where.toLowerCase()}`);
-  const look = n.id != null ? button("Открыть вещь", () => open(n.slot, n.id), "btn main") : n.kind === "runes" ? button("Открыть руны", () => go("runes"), "btn main") : n.kind === "find" ? button("Что искать", () => { spotted = n.place; go("pick"); }, "btn main") : button("Открыть", () => go(n.tab || "plan"), "btn main");
+  const act = n.act || {}, step = c.full?.steps?.[0], s = step && step.kind === act.kind ? planStep(c, step) : null, where = act.place ? placeName(act.slot, act.place) : "";
+  const title = s ? s.title : act.kind === "find" && where ? `Ищи замену: ${where.toLowerCase()}` : n.title;
+  const look = act.id != null ? button("Открыть вещь", () => open(act.slot, act.id), "btn main") : act.kind === "runes" ? button("Открыть руны", () => go("runes"), "btn main") : act.kind === "find" ? button("Что искать", () => { spotted = act.place; go("pick"); }, "btn main") : button("Открыть", () => go(act.tab || "plan"), "btn main");
   // Этап называем всегда: одна и та же руна бывает нужна только сейчас или только на картах.
   const soon = Math.abs(n.e?.life || 0) >= 0.5 || Math.abs(n.e?.damage || 0) >= 0.5, then = n.e?.later && Math.abs(n.e.later.life || 0) >= 0.5;
   const stage = c.profile.stage !== "leveling" ? "После кампании" : !n.e?.later ? "Сейчас, в кампании" : soon && then ? "И сейчас, и после кампании" : then ? "Пригодится после кампании" : "Только пока идёт кампания";
-  const why = [n.why, ...(s?.more || [])].filter(Boolean);
+  const why = (s ? s.more || [] : n.why).filter(Boolean).map(upper);
   return box(el("p", "deedname", title), n.e ? el("div", "gains", null, ...[["Урон", n.e.damage], ["Живучесть", n.e.life]].filter((x) => tone(x[1]) !== "even").map((x) => shift(...x)), then && !soon ? shift("Живучесть", n.e.later.life) : null) : null, el("p", "stage", stage), el("div", "buttons", null, look, all), why.length ? more("Почему", ...why.map((t) => el("p", "", t))) : null);
 }
 const grew = el("input");
@@ -60,20 +60,26 @@ function drawHome(c) {
 let spotted = null;
 const LEVELS = { high: "высокий", mid: "средний", low: "низкий", trade: "спорно" };
 // Пример слабее надетого не значит, что на рынке нет лучше: минусами не пугаем, но искать предлагаем.
-const isDone = (s) => !!(s.strong ?? s.done);
+const isDone = (s) => !!s.strong;
 const plain = (v, unit) => (v == null ? "—" : typeof v === "number" ? `${two(v)}${unit || ""}` : v);
+// Что даёт само свойство, без остальных: видно, ради чего его ищут.
+function gives(r) {
+  const g = r.gives, got = g ? [["урон", g.damage], ["живучесть", g.life]].filter((x) => x[1] >= 0.5) : [];
+  if (!got.length) return null;
+  const x = el("small", "", got.map(([k, v]) => `${k} ${bonus(v)}`).join(", ")); x.title = `Само свойство, если его ${plain(g.at, r.unit)}`; return x;
+}
 function reqTable(c, s, kind, title, rows) {
   if (!rows?.length) return null;
   const locks = c.profile.locks?.[s.place] || [], keep = kind === "keep";
-  const pin = (r) => { const b = button(null, () => save({ locks: { [s.place]: locks.includes(r.id) ? locks.filter((x) => x !== r.id) : [...locks, r.id] } }), "pin"); b.append(icon("pin")); b.title = r.pinned ? "Открепить" : "Закрепить: искать только с этим свойством"; b.setAttribute("aria-label", `${b.title}: ${r.name}`); b.setAttribute("aria-pressed", String(!!r.pinned)); return b; };
+  const full = locks.length >= 4, pin = (r) => { if (!r.lock && !r.pinned) return null; const b = button(null, () => save({ locks: { [s.place]: locks.includes(r.id) ? locks.filter((x) => x !== r.id) : [...locks, r.id] } }), "pin"); b.append(icon("pin")); b.disabled = full && !r.pinned; b.title = r.pinned ? "Открепить" : full ? "Закрепить можно четыре свойства" : "Закрепить: искать только с этим свойством"; b.setAttribute("aria-label", `${b.title}: ${r.name}`); b.setAttribute("aria-pressed", String(!!r.pinned)); return b; };
   return el("table", `req ${kind}`, null, el("caption", "", title), keep ? null : el("tr", "cap", null, el("th"), el("td", "", "Сейчас"), el("td", "", "Ищем"), el("td")),
-    ...rows.map((r) => el("tr", "", null, el("th", "", r.name), keep ? el("td") : null, el("td", keep ? "" : `now ${r.ok ? "ok" : ""}`, plain(r.now, r.unit)), keep ? null : el("td", "", r.goal == null ? "—" : `${plain(r.goal, r.unit)}+`), el("td", "", null, pin(r)))));
+    ...rows.map((r) => el("tr", "", null, el("th", "", upper(r.name), gives(r)), keep ? el("td") : null, el("td", keep ? "" : `now ${r.ok ? "ok" : ""}`, keep && r.now == null ? "" : plain(r.now, r.unit)), keep ? null : el("td", "", r.goal == null ? "—" : `${plain(r.goal, r.unit)}+`), el("td", "", null, ...[pin(r)].filter(Boolean)))));
 }
 function pickDetail(c, s) {
   const name = placeName(s.slot, s.place), done = isDone(s), q = s.req, find = s.shop ? button(tries.get(s.place) ? shopWord(s.place) : "Найти на сайте", () => shop(s.place), "btn main") : null;
   const worn = s.worn && button("Что надето", () => { picked = cellAt(c, s.place); pickedId = null; go("hero"); });
   const first = (rows) => { const open = rows?.slice(0, 5) || [], rest = rows?.slice(5) || []; return [open, rest]; }, [must, mustMore] = first(q?.must), [want, wantMore] = first(q?.want);
-  const notes = [s.use && `Ради чего: ${s.use}.`, ...(s.about || []).map((t) => `${upper(t)}.`), ...(q ? s.why : []), s.shop?.must?.length && `Поиск требует: ${list_(s.shop.must)}.`, s.shop?.lends?.length && `Надетое даёт ${list_(s.shop.lends)}, без этого не надеть остальное.`].filter(Boolean);
+  const notes = [...s.why, s.shop?.must?.length && `Поиск требует: ${list_(s.shop.must)}.`, s.shop?.lends?.length && `Надетое даёт ${list_(s.shop.lends)}, без этого не надеть остальное.`].filter(Boolean);
   return el("section", "plate detail", null, el("div", "top", null, icon(s.slot), el("div", "", null, el("h2", "", name), el("p", "", s.worn ? s.worn.name : "Место свободно"))),
     done ? el("p", "say", "Наш пример слабее твоей вещи. На рынке бывает и лучше.") : s.main?.text ? el("p", "say", s.main.text) : s.waiting ? el("p", "say", "Считаю, что даст хорошая вещь…") : null,
     s.best ? el("p", "say", null, "Уже найдена: ", button(s.best.name, () => open(s.slot, s.best.id), "link")) : null,
@@ -98,7 +104,7 @@ const cellOfSlot = (s, id) => s.cells ? s.cells[id] : s.gain?.[id] == null ? nul
 function drawPick(c) {
   const list = c.slots, at = list.find((s) => s.place === spotted) || list[0], cols = (c.cols?.length ? c.cols : BASIC).slice(0, 4), levels = list.some((s) => s.level);
   const row = (s) => {
-    const b = button(null, () => { spotted = s.place; draw(last); }, "place"), done = isDone(s), names = s.seek.join(", ");
+    const b = button(null, () => { spotted = s.place; draw(last); }, "place"), done = isDone(s), names = upper(s.seek.join(", "));
     b.setAttribute("aria-pressed", String(s === at));
     const seek = el("span", "seek", names || (s.waiting ? "считаю…" : "")); seek.title = names;
     b.append(el("span", "n", s.n), icon(s.slot), el("strong", "", placeName(s.slot, s.place)), seek,

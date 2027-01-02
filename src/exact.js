@@ -5,7 +5,7 @@ const path = require("path");
 const { createHash } = require("crypto");
 const { toEnglish } = require("./english");
 
-const { FOCUS } = require("./build");
+const { gain, terms, axes } = require("./aims");
 
 const PLACES = {
   bow: ["Weapon 1"], quiver: ["Weapon 2"], helmet: ["Helmet"], body_armour: ["Body Armour"], gloves: ["Gloves"],
@@ -81,16 +81,15 @@ function broken(o, base) {
 }
 // Один вывод из двух чисел. Размен считаем выгодным, если выигрыш втрое больше потери.
 // Что важнее игроку, стоит вдвое дороже. Сам порог не трогаем: он решает, когда спросить человека.
-const gain = (e, focus = "even") => (e.damage || 0) * FOCUS[focus].damage + (e.life || 0) * FOCUS[focus].life;
 // min: прибавка меньше этого процента не стоит смены вещи.
 function weigh(e, focus = "even", min = 1) {
-  const kind = weighAll(e, focus), up = Math.max(e.damage || 0, e.life || 0), down = Math.max(-e.damage || 0, -e.life || 0);
+  const kind = weighAll(e, focus), all = terms(e, focus).map((t) => t.v), up = Math.max(...all), down = Math.max(...all.map((v) => -v));
   if (e.broken?.length || Math.abs(e.speed || 0) >= RUN || up >= min || kind === "same") return kind;
   return down < min ? "same" : "worse";
 }
 // Урон считаем дважды: со всеми эффектами и обычным выстрелом. Если выводы разные, прямо говорим об этом и решает игрок.
 function weighBoth(e, focus = "even", min = 1) {
-  const all = weigh(e, focus, min), hit = e.hit == null ? all : weigh({ ...e, damage: e.hit }, focus, min);
+  const all = weigh(e, focus, min), hit = e.hit == null ? all : weigh({ ...e, damage: e.hit, boss: pct(e.now?.hitBoss, e.was?.hitBoss) ?? e.hit }, focus, min);
   if (all === hit) return { kind: all, split: "" };
   const digits = Math.round(e.damage) === Math.round(e.hit) ? 1 : 0, show = (n) => { const v = Math.abs(n).toFixed(digits).replace(".", ","); return Number(v.replace(",", ".")) ? `${n > 0 ? "+" : "−"}${v}%` : "так же"; };
   const split = `обычным выстрелом урон ${show(e.hit)}, со всеми эффектами ${show(e.damage)}${Math.abs(e.life) >= 1 ? `, живучесть ${e.life > 0 ? "+" : "−"}${Math.abs(Math.round(e.life))}%` : ""}`;
@@ -99,8 +98,7 @@ function weighBoth(e, focus = "even", min = 1) {
 const RUN = 5; // скорость бега меньше этого вывода не меняет
 function weighAll(e, focus) {
   const { broken: lost = [] } = e, speed = Math.abs(e.speed || 0) >= RUN ? e.speed : 0;
-  const d = (e.damage ?? 0) * FOCUS[focus].damage, l = (e.life ?? 0) * FOCUS[focus].life;
-  const up = Math.max(d, 0) + Math.max(l, 0), down = Math.max(-d, 0) + Math.max(-l, 0);
+  const all = terms(e, focus).map((t) => t.v * t.w), up = all.reduce((n, v) => n + Math.max(v, 0), 0), down = all.reduce((n, v) => n + Math.max(-v, 0), 0);
   if (lost.length) return "breaks";
   if (up < 1 && down < 1) return speed > 0 ? "better" : speed < 0 ? "worse" : "same";
   if (up >= down * 3) return speed < 0 ? "trade" : "better";
@@ -116,7 +114,7 @@ function mana(o) {
 // Самый сильный удар каждого типа, который персонаж переживёт с полным здоровьем.
 const HITS = { physical: "Physical", fire: "Fire", cold: "Cold", lightning: "Lightning", chaos: "Chaos" };
 const hits = (o) => (o.PhysicalMaximumHitTaken > 0 ? Object.fromEntries(Object.entries(HITS).map(([k, n]) => [k, o[`${n}MaximumHitTaken`]])) : null);
-const numbers = (o) => ({ hits: hits(o), armour: o.Armour, evasion: o.Evasion, damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, full: { fire: o.FireResistTotal, cold: o.ColdResistTotal, lightning: o.LightningResistTotal }, cap: { fire: o.FireResistMax ?? 75, cold: o.ColdResistMax ?? 75, lightning: o.LightningResistMax ?? 75 }, spirit: o.Spirit, evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), str: o.Str, dex: o.Dex, int: o.Int, fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
+const numbers = (o) => ({ hits: hits(o), armour: o.Armour, evasion: o.Evasion, damage: o.CombinedDPS, boss: o.BossDPS, hit: o.HitDPS, hitBoss: o.HitBossDPS, endure: o.TotalEHP, life: o.Life, pool: o.Mana, full: { fire: o.FireResistTotal, cold: o.ColdResistTotal, lightning: o.LightningResistTotal }, cap: { fire: o.FireResistMax ?? 75, cold: o.ColdResistMax ?? 75, lightning: o.LightningResistMax ?? 75 }, spirit: o.Spirit, spiritFree: o.SpiritUnreserved, regen: o.ManaRegenRecovery, cost: o.ManaPerSecondCost, loot: o.EffectiveLootRarityMod == null ? null : Math.round((o.EffectiveLootRarityMod - 1) * 100), evade: o.EvadeChance, rate: o.Speed, arrows: o.ProjectileCount, pierce: o.PierceCount, chain: o.ChainMax, flight: o.ProjectileSpeedMod == null ? null : Math.round((o.ProjectileSpeedMod - 1) * 100), crit: o.PreEffectiveCritChance, critMulti: o.CritMultiplier, accuracy: o.AccuracyHitChance, charms: o.CharmLimit, run: o.EffectiveMovementSpeedMod == null ? null : Math.round((o.EffectiveMovementSpeedMod - 1) * 100), mana: mana(o), str: o.Str, dex: o.Dex, int: o.Int, fire: o.FireResist, cold: o.ColdResist, lightning: o.LightningResist, chaos: o.ChaosResist });
 // О чём предупредить даже на короткой карточке.
 function warnings(was, now) {
   const out = [], boss = pct(now.boss, was.boss), usual = pct(now.damage, was.damage);
@@ -168,13 +166,14 @@ const ids = new WeakMap();
 const idOf = (item) => { if (!ids.has(item)) ids.set(item, hash(JSON.stringify(item))); return ids.get(item); };
 const hash = (text) => createHash("sha1").update(text).digest("base64");
 // Версия самого движка: после обновления Path of Building прежним числам не верим.
+const SHAPE = 39; // состав чисел в ответе. Поменяли его, и сохранённые ответы прошлых версий уже не подходят
 const engineMark = (root) => { for (const f of [path.join(root, "manifest.xml"), path.join(root, "..", "manifest.xml")]) try { return hash(fs.readFileSync(f)); } catch { /* в другом месте */ } return ""; };
 const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"].map((k) => Math.round((base[k] || 0) * 100) / 100).join();
 
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 // first: вещь и места, на которые сейчас смотрят, их считаем раньше остальных. saved: { get, put }, память между запусками.
 function createExact({ spawn, log, changed, first = () => ({}), saved = null }) {
-  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), outfits = {}, wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, plant = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), outfits = {}, wanted = null, room = null, measured = new Map(), roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
   let full = null, fullKey = "";
   let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
   // Сколько ушло на каждый этап вещи: по журналу видно, что именно было долгим.
@@ -184,7 +183,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
   const store = () => { if (saved && memory && base && !job && kept !== known()) { kept = known(); saved.put(memory, { proof: proof(base), ...(roomDone() ? { room: { key: roomKey, list: room } } : {}), items: Object.fromEntries([...results].filter(([, r]) => !r.error).map(([i, r]) => [idOf(i), r])), fits: Object.fromEntries([...fits].filter(([, f]) => "value" in f && !f.value?.error).map(([i, f]) => [idOf(i), f])) }); } };
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
-    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; outfits = {}; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
+    room = null; measured = new Map(); roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; outfits = {}; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
   }
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
@@ -212,8 +211,10 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     const gone = () => left.splice(left.indexOf(plan), 1);
     if (!plan) { room = got; roomWanted = null; return changed(); }
     const ask = (items) => c.ask({ cmd: "variants", slot: plan.place, items }, 20000), adds = [...plan.adds.prefix, ...plan.adds.suffix];
-    const against = (o, b) => (o.bad ? { error: true } : { damage: pct(o.CombinedDPS, b.CombinedDPS), life: pct(o.TotalEHP, b.TotalEHP) });
-    const all = [plan.blank, ...adds.map((a) => ({ ...plan.blank, mods: a.mods }))], done = (plan.done ||= []);
+    const against = (o, b) => (o.bad ? { error: true } : axes(swapped(o, b)));
+    // Польза каждого свойства от цели не зависит: сменил цель, и заново примеряем только сами находки.
+    const sameBlank = JSON.stringify([plan.place, plan.blank, adds.map((a) => a.mods)]); plan.done ||= measured.get(sameBlank); measured.set(sameBlank, plan.done ||= []);
+    const all = [plan.blank, ...adds.map((a) => ({ ...plan.blank, mods: a.mods }))], done = plan.done;
     if (done.length < all.length) {
       const r = await ask(all.slice(done.length, done.length + ROOM));
       if (base !== from || job || roomWanted !== w) return;
@@ -223,11 +224,11 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     }
     gone();
     const each = done.slice(1).map((o) => against(o, done[0]));
-    const { want = [], ...thing } = find(plan, each), last = await ask([thing]);
+    const { want = [], refs = [], made = [], ...thing } = find(plan, each), last = await ask([thing]);
     if (base !== from || job || roomWanted !== w || last.error || last.list[0].bad) return;
     // Свойства, которые выпадают только парой, по отдельности не меряли.
     const worth = Object.fromEntries(adds.map((a, i) => [a.refs, each[i], a.at]).filter(([refs, e]) => refs.length === 1 && !e.error).map(([refs, e, at]) => [refs[0], { ...e, at }]));
-    got.push({ place: plan.place, slot: plan.slot, worth, want, cost: { was: base.ManaPerSecondCost || 0, now: last.list[0].ManaPerSecondCost || 0 }, spirit: { was: base.Spirit || 0, now: last.list[0].Spirit ?? base.Spirit ?? 0 }, charms: { was: base.CharmLimit ?? 0, now: last.list[0].CharmLimit ?? base.CharmLimit ?? 0 }, ...against(last.list[0], base) });
+    got.push({ place: plan.place, slot: plan.slot, worth, want, refs, made, now: numbers(last.list[0]), cost: { was: base.ManaPerSecondCost || 0, now: last.list[0].ManaPerSecondCost || 0 }, spirit: { was: base.Spirit || 0, now: last.list[0].Spirit ?? base.Spirit ?? 0 }, charms: { was: base.CharmLimit ?? 0, now: last.list[0].CharmLimit ?? base.CharmLimit ?? 0 }, ...against(last.list[0], base) });
     if (plan.slot === near) changed();
   }
   // Комплекты вещей. search: генератор из optimizer.js, он просит посчитать порцию и по ответам решает, что пробовать дальше.
@@ -375,7 +376,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
       while (job || (base && (items.some((s) => !results.has(s)) || wanted || quests.length || setsWanted || roomWanted || treeWanted || gemsWanted || wayWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; outfits = {}; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; measured = new Map(); roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; outfits = {}; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -387,7 +388,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
           loading = Date.now() - since;
           // Пока грузили, персонаж сменился или расчёт выключили: этот ответ уже ничей.
           if (job || key !== q.key) continue;
-          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; marked = Array.isArray(r.marked) ? r.marked : []; absent = Array.isArray(r.absent) ? r.absent : []; wornMissed = missedOn(r.unknown, absent); repeats = r.repeats !== false; memory = q.memory; old = memory ? saved?.get(memory) || null : null; if (old?.proof !== proof(base)) old = null; kept = 0; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
+          if (r.error) { problem = r.error; log({ engine: r.error }); } else { base = r.base; detail = r.detail || null; skill = r.skill || ""; skills = r.skills || []; used = r.used ?? null; plant = r.plant || null; marked = Array.isArray(r.marked) ? r.marked : []; absent = Array.isArray(r.absent) ? r.absent : []; wornMissed = missedOn(r.unknown, absent); repeats = r.repeats !== false; memory = q.memory; old = memory ? saved?.get(memory) || null : null; if (old?.proof !== proof(base)) old = null; kept = 0; problem = ""; log({ engine: "готов", skill, damage: Math.round(base.CombinedDPS || 0), life: base.Life, mana: base.Mana, str: base.Str, dex: base.Dex, int: base.Int, missed: Object.entries(wornMissed).flatMap(([place, list]) => list.map((l) => `${place}: ${l}`)) }); }
           changed();
           continue;
         }
@@ -458,7 +459,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
         }
         problem = "";
         // Имя и время файла для памяти не важны, важно содержимое: пересохранённый без изменений файл тот же.
-        const memory = saved ? JSON.stringify([hash(xml), q.penalty, q.worn, q.skills, q.rewards, q.talents, engineMark(engine.root)]) : "";
+        const memory = saved ? JSON.stringify([SHAPE, hash(xml), q.penalty, q.worn, q.skills, q.rewards, q.talents, engineMark(engine.root)]) : "";
         job = { key, memory, engine, xml, penalty: q.penalty, worn: q.worn, skills: q.skills, rewards: q.rewards, talents: q.talents, started };
       }
       run();
@@ -532,6 +533,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     counted: (list) => !!base && !job && list.every((s) => results.has(s)),
     settled: () => !!base && !job && items.every((s) => results.has(s)),
     room: () => (job ? null : room),
+    roomBusy: () => !!job || !!roomWanted,
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
     tree: () => (!job && tree && (tree.error || !tree.rest.length) ? tree : null),
     // way: направление, start: { chart, search } из route.js. Переключили направление, не дождавшись ответа: считаем новое.
@@ -544,7 +546,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     gems: () => (!job && gems && !gemsWanted ? gems : null),
     get: (item) => (!job && results.get(item)) || null,
     numbers,
-    state: () => ({ ready: !!base && !job, base: job ? null : base, detail: job ? null : detail, used: job || !base ? null : used, marked: job || !base ? null : marked, wornMissed: job ? {} : wornMissed, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
+    state: () => ({ ready: !!base && !job, base: job ? null : base, detail: job ? null : detail, used: job || !base ? null : used, plant: job || !base ? null : plant, marked: job || !base ? null : marked, wornMissed: job ? {} : wornMissed, skill, skills, problem, busy: !!job || (!base && !problem && !!key) }),
     stop: () => c?.stop(),
   };
 }

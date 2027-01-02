@@ -34,7 +34,7 @@ function report({ reason, version, skill, level, item, row, ask, profile, names 
     c?.name && `Сравнивал с «${c.name}» (${c.place})`, ...calc("Расчёт", e), ...(e?.later ? calc("После кампании", e.later) : []), !e && "Path of Building эту вещь не считал",
     c?.other?.exact && calc(`Вместо «${c.other.name}»`, c.other.exact).join("\n"), "",
     `Персонаж: уровень ${level}, умение ${skill || "не известно"}, этап ${profile.stage}`,
-    `Настройки: цель ${profile.focus}, план ${profile.aim}, порог ${profile.min}%, риск ${profile.risk}%, не терять: ${[...(profile.keep || []), ...(profile.hold || [])].join(", ") || "ничего"}`];
+    `Настройки: цель ${profile.aim}${profile.aim === "custom" ? ` ${JSON.stringify(profile.custom)}` : ""}, порог ${profile.min}%, риск ${profile.risk}%, не терять: ${[...(profile.keep || []), ...(profile.hold || [])].join(", ") || "ничего"}`];
   return scrub(lines.filter((t) => t || t === "").join("\n"), names);
 }
 module.exports = { REASONS, report, scrub };

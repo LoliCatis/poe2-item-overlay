@@ -3,12 +3,13 @@
 // Проверить все сочетания нельзя, их миллионы. Поэтому от каждого места берём лучших кандидатов и шаг за шагом
 // достраиваем самые удачные комплекты, а каждый из них движок считает целиком, а не складывает проценты.
 const { contest, comfort, losses, holes, prices, thirst } = require("./advice");
+const { gain, resolve, isGlass, MOVES } = require("./aims");
 const { arrange, unaided: aided, ATTRS } = require("./order");
 
 const PER_RULE = 2;   // сколько вещей на место берём по каждому признаку
 const BEAM = 4;       // сколько лучших комплектов развиваем за шаг
 const WIDE = { rule: 6, beam: 8 }; // с бюджетом похожих вещей много, и узкий отбор терял лучший набор в каждом четвёртом случае
-const MOST = 5;       // больше вещей за раз не меняем
+const MOST = MOVES;   // больше вещей за раз не меняем
 const BUDGET = 2500;  // предел проверок на один подбор
 const SWAP_COST = 1.5, LEAST = 3; // каждая замена должна окупаться, а весь комплект быть заметным
 const LOSS_COST = 3.5; // замена, которая отнимает скорость атаки, пробивание или особое свойство, должна дать хотя бы 5%
@@ -23,21 +24,23 @@ const lowest = (n) => Math.min(...ELEMENTS.map((k) => n[k]));
 // Сколько процентов стихий не хватает до предела.
 const missing = (n) => sum(ELEMENTS, (k) => Math.max(0, FULL - n[k]));
 const closed = (e) => missing(e.was) - missing(e.now);
-const MODES = [
-  { id: "even", name: "Баланс", score: (e) => e.damage + e.life + (lowest(e.now) - lowest(e.was)) * 0.4 },
+// Первым идёт комплект под цель персонажа, остальные это другие варианты на выбор.
+const towards = (e) => (lowest(e.now) - lowest(e.was)) * 0.4;
+const modesFor = (aim) => { const a = resolve(aim), main = (e) => gain(e, a) + (isGlass(a) ? 0 : towards(e)); return [
+  { id: "even", name: a.name, score: main },
   { id: "damage", name: "Больше урона", score: (e) => e.damage + Math.min(e.life, 0) * 0.3 },
   { id: "life", name: "Больше живучести", score: (e) => e.life + Math.min(e.damage, 0) * 0.3 },
   { id: "resist", name: "Закрыть сопротивления", score: (e) => closed(e) * 0.5 + (e.damage + e.life) * 0.3 },
-  { id: "speed", name: "Без потери скорости атаки", keep: ["speed"], score: (e) => e.damage + e.life + (lowest(e.now) - lowest(e.was)) * 0.4 },
-];
+  { id: "speed", name: "Без потери скорости атаки", keep: ["speed"], score: main },
+]; };
 
 // Кого пробуем: лучшие на своём месте по урону, живучести, обоим сразу, по недостающим сопротивлениям и по самой слабой стихии.
 // costs: цены вещей, которые ещё надо купить. Тогда к сильнейшим добавляем и самые выгодные: на них хватит, когда дорогую уже взяли.
-function candidates(ranked, pins = [], costs = null) {
+function candidates(ranked, pins = [], costs = null, aim = "even") {
   // Не хватает характеристик: решает движок, их может дать другая вещь. А уровень вещами не поднять.
   const all = ranked.filter((r) => r.slot !== "jewel" && !r.early && r.compare?.exact?.was?.fire != null && r.sure?.level !== "low")
     .flatMap((r) => [r.compare, r.compare.other].filter((v) => v?.exact && !pins.includes(v.place)).map((v) => ({ id: r.id, name: r.name, slot: r.slot, place: v.place, old: v.name, comfort: v.comfort || [], special: v.special || [], again: v.again || 0, owed: v.owed || [], sure: v.sure || r.sure, asks: r.asks || [], ...(costs ? { cost: costs.get(r.id) || 0 } : {}), e: unaided([r], v.exact), dear: losses(v, v.exact).some((n) => !["редкость находок", "бонус к уровню камней"].includes(n)) })));
-  const most = costs ? WIDE.rule : PER_RULE, rules = [(e) => e.damage + e.life, (e) => e.damage, (e) => e.life, closed, (e) => lowest(e.now) - lowest(e.was)], out = [];
+  const most = costs ? WIDE.rule : PER_RULE, rules = [(e) => gain(e, aim), (e) => e.damage, (e) => e.life, closed, (e) => lowest(e.now) - lowest(e.was)], out = [];
   const lacks = Object.keys(ATTRS).filter((k) => all.some((x) => x.e.broken.some((b) => b.endsWith(ATTRS[k]))));
   for (const place of new Set(all.map((x) => x.place))) {
     const here = all.filter((x) => x.place === place), chosen = new Set();
@@ -87,7 +90,8 @@ function foresee(items, e) {
 const keyOf = (items) => items.map((x) => `${x.place}=${x.id}`).sort().join("|");
 
 // Генератор: отдаёт список комплектов на расчёт и получает ответы в том же порядке.
-function* search(list, { keep = [], hold = [], risk = 10, budget = null } = {}) {
+function* search(list, { keep = [], hold = [], risk = 10, budget = null, aim = "even" } = {}) {
+  const MODES = modesFor(aim);
   // Цена комплекта только растёт: что уже дороже бюджета, дальше не развиваем.
   const price = (items) => sum(items, (x) => x.cost || 0), fits = (items) => budget == null || price(items) <= budget;
   const known = new Map();
@@ -156,7 +160,7 @@ function* search(list, { keep = [], hold = [], risk = 10, budget = null } = {}) 
     if (fresh.length) { const got = yield { list: fresh }; fresh.forEach((s, i) => met.set(s.key, { e: got[i] })); }
     return sets.map((i) => met.get(keyOf(i)));
   };
-  for (const s of shown) dress.set(s.key, yield* arrange(s.items, { count: gear, asks: (x) => x.asks, gain: ({ e }) => e.damage + e.life, compare: ({ e }) => e, base: null }));
+  for (const s of shown) dress.set(s.key, yield* arrange(s.items, { count: gear, asks: (x) => x.asks, gain: ({ e }) => gain(e, aim), compare: ({ e }) => e, base: null }));
   const out = shown.map((s) => {
     const { path, stuck } = dress.get(s.key), steps = [...path.map((p) => [p.u, { off: p.off }]), ...stuck.map((x) => [x.u, { lack: x.lack }])];
     const e = final.get(s.key), all = together(s.items);

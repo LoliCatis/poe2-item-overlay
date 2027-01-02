@@ -184,14 +184,14 @@ test("билд меняет советы, но не персонажа: вещи
   // Доводим предыдущую загрузку до конца.
   for (let i = 0; i < 3 && asked.some((q) => q.cmd === "load"); i++) reply(await question("load"), { base, skill: "Lightning Arrow", skills: [], unknown: [] });
   const before = ipc.character();
-  ipc.save({ focus: "life", keep: ["speed"] });
+  ipc.save({ aim: "life", keep: ["speed"] });
   const { id } = await ipc.addBuild({ name: "Боссы" });
-  ipc.save({ target: id, focus: "damage", keep: [] });
+  ipc.save({ target: id, aim: "boss", keep: [] });
   const c = ipc.character();
-  assert.deepEqual([c.guide.title, c.profile.focus, c.profile.keep], ["Боссы", "damage", []]);
+  assert.deepEqual([c.guide.title, c.profile.aim, c.profile.keep], ["Боссы", "boss", []]);
   assert.deepEqual([c.marked, c.seen.length, c.build.file], [before.marked, before.seen.length, before.build.file]);
   ipc.save({ target: "me" });
-  assert.deepEqual([ipc.character().profile.focus, ipc.character().profile.keep], ["life", ["speed"]]);
+  assert.deepEqual([ipc.character().profile.aim, ipc.character().profile.keep], ["life", ["speed"]]);
   assert.equal((await ipc.addBuild({ file: path.join(home, "profile.json") })).ok, false);
   ipc.removeBuild(id);
   assert.ok(!ipc.character().targets.some((t) => t.id === id));

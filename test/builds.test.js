@@ -43,30 +43,30 @@ test("гайд без своих важностей не подставляет 
 });
 
 test("у каждого билда свои настройки, при переключении они не теряются", () => {
-  let p = { ...P, focus: "life", keep: ["speed"], skill: "Barrage", pins: ["Belt"] };
+  let p = { ...P, aim: "life", keep: ["speed"], skill: "Barrage", pins: ["Belt"] };
   const a = add(p, "Ледяной выстрел", "ice.xml");
   p = a.profile;
   assert.deepEqual([prefsOf(p, a.id).skill, prefsOf(p, a.id).pins, prefsOf(p, a.id).keep], ["", [], ["speed"]]);
   p = choose(p, a.id);
-  assert.deepEqual([p.target, p.skill, p.focus], [a.id, "", "life"]);
-  p = { ...p, focus: "damage", keep: [] };
+  assert.deepEqual([p.target, p.skill, p.aim], [a.id, "", "life"]);
+  p = { ...p, aim: "boss", keep: [] };
   p = choose(p, "me");
-  assert.deepEqual([p.focus, p.keep, p.skill, p.pins], ["life", ["speed"], "Barrage", ["Belt"]]);
+  assert.deepEqual([p.aim, p.keep, p.skill, p.pins], ["life", ["speed"], "Barrage", ["Belt"]]);
   p = choose(p, a.id);
-  assert.deepEqual([p.focus, p.keep], ["damage", []]);
+  assert.deepEqual([p.aim, p.keep], ["boss", []]);
   assert.match(add(p, "Ещё раз", "ice.xml").error, /уже есть/);
   p = rename(p, a.id, "  Лёд ");
   assert.equal(title(p), "Лёд");
   p = remove(p, a.id);
-  assert.deepEqual([p.target, p.own, p.focus, p.skill], ["me", [], "life", "Barrage"]);
+  assert.deepEqual([p.target, p.own, p.aim, p.skill], ["me", [], "life", "Barrage"]);
   assert.equal(choose(p, "нет такого"), p);
 });
 test("старый профиль становится «Моим персонажем», испорченный список не мешает", () => {
   const same = (x) => x;
   assert.deepEqual(cleanBuilds({ stage: "farmer" }, same), { own: [], target: "me", kept: {} });
-  const raw = { target: "b7", own: [{ id: "b1", name: "А" }, { id: "b1", name: "Б" }, { id: "x", name: "В" }, null, { id: "b2", name: " " }], kept: { b1: { focus: "life" }, b9: {}, leveling: 5 } };
+  const raw = { target: "b7", own: [{ id: "b1", name: "А" }, { id: "b1", name: "Б" }, { id: "x", name: "В" }, null, { id: "b2", name: " " }], kept: { b1: { aim: "life" }, b9: {}, leveling: 5 } };
   const c = cleanBuilds(raw, same);
-  assert.deepEqual([c.own, c.target, Object.keys(c.kept), c.kept.b1.focus], [[{ id: "b1", name: "А", file: "" }], "me", ["b1"], "life"]);
+  assert.deepEqual([c.own, c.target, Object.keys(c.kept), c.kept.b1.aim], [[{ id: "b1", name: "А", file: "" }], "me", ["b1"], "life"]);
 });
 
 test("лишнюю здесь вещь оставляем другому билду, нужную здесь не трогаем", () => {

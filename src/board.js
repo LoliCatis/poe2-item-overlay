@@ -1,83 +1,58 @@
 "use strict";
-// Данные для Главной и подбора: показатели, десять мест, что требует внимания и один следующий шаг.
-// Своих расчётов здесь нет: только то, что уже посчитал движок, разложенное для окна.
-const PLACES = [["bow", "Weapon 1"], ["quiver", "Weapon 2"], ["helmet", "Helmet"], ["body_armour", "Body Armour"], ["gloves", "Gloves"], ["boots", "Boots"], ["belt", "Belt"], ["amulet", "Amulet"], ["ring", "Ring 1"], ["ring", "Ring 2"]];
-const ELEMENTS = ["fire", "cold", "lightning"], RESISTS = [...ELEMENTS, "chaos"];
-const NAME = { fire: "Огонь", cold: "Холод", lightning: "Молния", chaos: "Хаос" };
-const DRY = 30, SLOW = 25; // секунд стрельбы без фляг; скорость бега, ниже которой неудобно
-const round = (n) => (Number.isFinite(n) ? Math.round(n) : null);
+// Данные Главной: показатели, что требует внимания и одно следующее дело. Своих расчётов здесь нет, только ответы движка.
+const comma = (n, d = 1) => String(Math.round(Math.abs(n) * 10 ** d) / 10 ** d).replace(".", ",");
 
-function resist(key, all, cap) {
-  const full = round(all), top = round(cap) ?? 75;
-  return full == null ? null : { v: Math.min(full, top), full, cap: top, over: Math.max(0, full - top) };
+// n: числа движка (numbers в exact.js). after: те же числа после кампании, если игра ещё снимет сопротивления.
+function sheetOf(n) {
+  if (!n) return null;
+  const v = (x) => (Number.isFinite(x) ? x : null), res = (k, cap) => { const full = v(n.full?.[k] ?? n[k]); return { v: full == null ? v(n[k]) : Math.min(full, cap), full, cap, over: full == null ? null : Math.max(0, full - cap) }; };
+  return { damage: v(n.damage), boss: v(n.boss), hit: v(n.hit), rate: v(n.rate), arrows: v(n.arrows), pierce: v(n.pierce), chain: v(n.chain), flight: v(n.flight), crit: v(n.crit), critMulti: v(n.critMulti), accuracy: v(n.accuracy), loot: v(n.loot),
+    life: v(n.life), pool: v(n.pool), endure: v(n.endure), evade: v(n.evade), evasion: v(n.evasion), run: v(n.run), spirit: v(n.spirit), spiritFree: v(n.spiritFree), mana: n.mana || null, manaRegen: v(n.regen), manaCost: v(n.cost), hits: n.hits || null,
+    resists: { fire: res("fire", n.cap?.fire ?? 75), cold: res("cold", n.cap?.cold ?? 75), lightning: res("lightning", n.cap?.lightning ?? 75), chaos: res("chaos", 75) } };
 }
-// Показатели персонажа. Чего движок не посчитал, того нет: ноль вместо пустоты читался бы как ответ.
-function sheetOf(n, now, drop = 0) {
-  const part = (less) => Object.fromEntries(RESISTS.map((k) => [k, resist(k, (k === "chaos" ? n?.chaos : n?.full?.[k]) ?? (now?.[k] ?? null), n?.cap?.[k])]).map(([k, r]) => [k, r && less && k !== "chaos" ? resist(k, r.full - less, r.cap) : r]).filter((x) => x[1]));
-  return { now: { ...(n || {}), resists: part(0) }, later: drop ? { resists: part(drop) } : null };
-}
-// Длинную строку искомого свойства называем одним-двумя словами.
-const WORDS = [[/брони также применяется/i, "Броня от стихий"], [/сопротивлени\S* (?:к )?хаос|сопротивлению хаос/i, "Хаос"], [/сопротивлени\S* всем/i, "Все стихии"], [/сопротивлени\S* огн/i, "Огонь"], [/сопротивлени\S* холод/i, "Холод"], [/сопротивлени\S* молни/i, "Молния"],
-  [/максимуму здоровья/i, "Здоровье"], [/максимуму маны/i, "Мана"], [/скорост\S* (?:передвижения|бега)/i, "Бег"], [/скорост\S* атаки/i, "Скорость атаки"], [/уровню всех (?:камней )?умений/i, "Уровень умений"],
-  [/урона от огня/i, "Урон огнём"], [/урона от холода/i, "Урон холодом"], [/урона от молнии/i, "Урон молнией"], [/физического урона/i, "Физический урон"], [/урон\S* от стихий/i, "Урон стихиями"],
-  [/отклонени/i, "Отклонение"], [/брони и уклонени/i, "Броня и уклонение"], [/уклонени/i, "Уклонение"], [/брон/i, "Броня"], [/дух/i, "Дух"], [/ловкост/i, "Ловкость"], [/сил/i, "Сила"], [/интеллект/i, "Интеллект"], [/урон/i, "Урон"]];
-const shortWant = (text) => WORDS.find(([re]) => re.test(text))?.[1] || null;
-// Ради чего искать: главная польза места, одним-двумя словами.
-const USES = [[/^Бег$/, "бегать быстрее"], [/^Скорость атаки$/, "темп стрельбы"], [/^(Урон|Физический|Уровень)/, "урон"], [/^(Огонь|Холод|Молния|Хаос|Все стихии|Броня от стихий)$/, "закрыть стихии"], [/^Здоровье$/, "запас здоровья"], [/^(Броня|Уклонение|Отклонение)/, "защита"]];
-function useOf(seek, gain) {
-  const all = seek.map((w) => USES.find(([re]) => re.test(w))?.[1]).filter(Boolean);
-  if (all.includes("бегать быстрее")) return "бегать быстрее";
-  return (gain?.damage > gain?.life && all.find((u) => u === "урон" || u === "темп стрельбы")) || all[0] || null;
-}
-const seekOf = (want, n = 3) => [...new Set((want || []).map(shortWant).filter(Boolean))].slice(0, n);
-
-// Скорость бега поиск требует сам, в пример она не входит: её называем первой.
-function wanted(r) {
-  const must = seekOf((r?.shop?.must || []).filter((t) => /скорост\S* бега/i.test(t)), 1), all = seekOf(r?.want, 9), hurts = (w) => /урон/i.test(w) || w === "Скорость атаки";
-  // Место берут ради урона: тогда урон и называем первым, а не сопротивления.
-  const first = r?.damage > r?.life ? [...all.filter(hurts), ...all.filter((w) => !hurts(w))] : all, seek = [...new Set([...must, ...first])].slice(0, 3);
-  return { seek, use: useOf(seek, r) };
-}
-// Пример не лучше надетого: место в конец, минусами не пугаем.
-const settled = (g) => !!g && !(g.damage >= 0.5 || g.life >= 0.5 || g.boss >= 0.5);
-// Ровно десять мест: сначала те, что посчитаны, по пользе, потом остальные.
-function slotsOf(room, worn, waiting) {
-  const rows = PLACES.map(([slot, place]) => {
-    const r = (room || []).find((x) => x.place === place), w = (worn || []).find((x) => x.place === place);
-    return { place, slot, worn: w ? { id: w.id ?? null, name: w.name } : null, gain: r ? { damage: r.damage, life: r.life } : null, main: null, ...wanted(r), why: r?.want || [], about: (r?.about || []).filter((t) => !t.startsWith("столько дала бы вещь")), best: null, shop: r?.shop || null, rank: !r ? null : settled(r) ? -1e6 + r.gain : r.gain, done: settled(r), waiting: !r && !!waiting };
-  }).sort((a, b) => (b.rank ?? -1e9) - (a.rank ?? -1e9));
-  return rows.map(({ rank, ...r }, i) => ({ ...r, n: i + 1 }));
+// Сопротивления снимает конец кампании. Остальное от него не зависит, кроме живучести: её после кампании знает только полный расчёт.
+function afterCampaign(sheet, drop) {
+  if (!sheet || !(drop > 0)) return null;
+  const resists = Object.fromEntries(Object.entries(sheet.resists).map(([k, r]) => { if (k === "chaos" || r.full == null) return [k, r]; const full = r.full - drop; return [k, { ...r, full, v: Math.min(full, r.cap), over: Math.max(0, full - r.cap) }]; }));
+  return { ...sheet, endure: null, hits: null, resists };
 }
 
-// Что требует внимания, самое срочное сверху. Каждая строка ведёт туда, где это исправляют.
-function alertsOf({ sheet, next = [], check = 0, old = false, manual = false }) {
-  const out = [], add = (key, level, text, more, tab) => out.push({ key, level, text, more, tab }), now = sheet.now;
+// Крупно показываем не всё: хаос ниже 30% и бег ниже 25% заметны в игре сразу.
+const CHAOS = 30, SLOW = 25;
+const LOW = { fire: "Огонь", cold: "Холод", lightning: "Молния" }, DRY = 30, TIGHT = 60;
+// Что требует внимания, по важности. Текст до 40 знаков, подробность отдельно.
+function alertsOf({ now, later = null, needs = {}, attrs = {}, stale = false, tree = null, check = 0 }) {
+  const out = [], put = (key, level, text, more, tab) => out.push({ key, level, text, more, tab });
+  if (!now) return out;
   const s = now.mana?.seconds;
-  if (s != null && s < DRY) add("mana", "bad", `Маны хватит на ${s} с стрельбы`, `Без фляг и убийств уходит на ${String(Math.abs(now.mana.net)).replace(".", ",")} в секунду больше, чем возвращается.`, "pick");
-  const low = ELEMENTS.map((k) => [k, now.resists[k]]).filter(([, r]) => r && r.full < r.cap).sort((a, b) => a[1].v - b[1].v);
-  for (const [k, r] of low) add(k, r.v < 45 ? "bad" : "warn", `${NAME[k]} ${r.v}%, предел ${r.cap}%`, null, "runes");
-  const later = !low.length && sheet.later ? ELEMENTS.map((k) => [k, sheet.later.resists[k]]).filter(([, r]) => r && r.full < r.cap) : [];
-  if (later.length) add("later", "warn", `После кампании просядут: ${later.map(([k]) => NAME[k].toLowerCase()).join(", ")}`, later.map(([k, r]) => `${NAME[k]} станет ${r.v}%`).join(", "), "runes");
-  const chaos = now.resists.chaos;
-  if (chaos && chaos.v < 30) add("chaos", "warn", `Хаос всего ${chaos.v}%`, null, "pick");
-  if (now.run != null && now.run < SLOW) add("run", "warn", `Скорость бега +${now.run}%`, null, "pick");
-  if (check) add("check", "warn", `Не отмечено наград: ${check}`, null, "rewards");
-  if (old && !manual) add("old", "warn", "Персонаж давно не обновлялся", null, "sync");
-  return out;
+  if (s != null && s < TIGHT) put("mana", s < DRY ? "bad" : "warn", `Маны на ${s} с стрельбы`, `Если стрелять без остановки, уходит ${comma(-now.mana.net)} маны в секунду сверх возврата. Фляги и мана с убийств не посчитаны`, "gems");
+  if (now.spiritFree < 0) put("spirit", "bad", `Не хватает духа: ${Math.ceil(-now.spiritFree)}`, "Одно из постоянных умений выключено", "gems");
+  for (const [k, name] of [["str", "силы"], ["dex", "ловкости"], ["int", "интеллекта"]]) { const lack = Math.ceil((needs[k] || 0) - (attrs[k] ?? Infinity)); if (lack > 0) put(k, "bad", `Не хватает ${name}: ${lack}`, "Вещь или камень с этим требованием не работает", "plan"); }
+  const short = (sheet) => Object.keys(LOW).map((k) => [k, sheet?.resists[k]]).filter(([, r]) => r?.full != null && r.full < r.cap), low = short(now);
+  for (const [k, a] of low) { const b = later?.resists[k]; put(k, a.cap - a.full >= 20 ? "bad" : "warn", `${LOW[k]} ${Math.round(a.full)}% из ${a.cap}%`, b ? `После кампании станет ${Math.round(b.full)}%` : "", "runes"); }
+  // Сейчас закрыто, а после кампании нет: одной строкой, чтобы три стихии не вытеснили остальное.
+  const soon = short(later).filter(([k]) => !low.some((x) => x[0] === k));
+  if (soon.length) put("later", "warn", `После кампании просядут: ${soon.map(([k]) => LOW[k].toLowerCase()).join(", ")}`, soon.map(([k, r]) => `${LOW[k]} станет ${Math.round(r.full)}%`).join(", "), "runes");
+  const chaos = now.resists.chaos.v;
+  if (chaos != null && chaos < CHAOS) put("chaos", "warn", `Хаос всего ${Math.round(chaos)}%`, "", "pick");
+  if (now.run != null && now.run < SLOW) put("run", "warn", `Скорость бега +${Math.round(now.run)}%`, "", "pick");
+  // Дерево и камни берём из файла. Дорос после него, значит новых талантов расчёт не видит.
+  if (tree?.behind > 0) put("tree", "warn", `Дерево из файла на ${tree.file} уровне`, `Сейчас ${tree.level}. Талантов, которых расчёт не видит: до ${tree.behind}. Отметь их или импортируй персонажа заново`, "tree");
+  if (tree?.lost > 0) put("nodes", "bad", `Неизвестных талантов: ${tree.lost}`, "Path of Building не нашёл их в своём дереве и не посчитал", "sync");
+  if (tree?.old) put("version", "warn", "Дерево от старой версии игры", "Обнови его в Path of Building", "sync");
+  if (check) put("check", "warn", `Не отмечено наград: ${check}`, "", "rewards");
+  if (stale) put("stale", "warn", "Персонаж давно не обновлялся", "Импортируй его заново в Path of Building", "sync");
+  return out.sort((a, b) => (b.level === "bad") - (a.level === "bad"));
 }
 
-// Один следующий шаг: первый из плана, а если план пуст, место с самой большой прибавкой.
-function nextOf(full, slots, names) {
+// Одно следующее дело. Сначала первый шаг полного плана, он посчитан вместе с остальными, потом общий список дел.
+function nextOne({ full = null, next = [] }) {
   const s = full?.steps?.[0];
-  if (s) return { kind: s.kind, step: s, e: s.e, slot: s.slot || null, id: s.id ?? null, place: s.place || null };
-  const top = full && slots.find((x) => x.gain && x.n === 1 && (x.gain.damage >= 1 || x.gain.life >= 1));
-  return top ? { kind: "find", step: null, e: top.gain, slot: top.slot, id: null, place: top.place } : null;
+  if (s) {
+    const runes = [...(s.put || []).map((r) => `${r.n > 1 ? `${r.n} × ` : ""}«${r.name}»`), ...(s.over || []).map((o) => `«${o.to}»`)].join(", ");
+    return { title: s.kind === "wear" ? `Надень «${s.name}»` : s.kind === "gem" ? `Поддержка «${s.name}» вместо «${s.old}»` : `Вставь руны: ${runes}`, e: s.e, act: { kind: s.kind, slot: s.slot || "", id: s.id ?? null, place: s.place || "" }, why: [s.kind === "wear" && s.old && `Вместо «${s.old}»`, s.kind === "wear" && runes && `Руны: ${runes}`, s.kind === "runes" && s.name && `В «${s.name}»`, s.lost].filter(Boolean) };
+  }
+  const n = next[0];
+  return n ? { title: n.title || "Найди замену", e: n.e || null, act: { kind: n.kind, slot: n.slot || "", id: n.id ?? null, place: n.place || "", tab: n.tab || "" }, why: n.why || [] } : null;
 }
-
-const AIMS = [["clear", "Зачистка"], ["boss", "Боссы"], ["farm", "Быстрый фарм"], ["life", "Выживаемость"], ["loot", "Добыча"], ["even", "Баланс"], ["guide", "По гайду"], ["custom", "Свой"]];
-// out: то, что уже собрано для окна. Готовые поля не трогаем.
-function board(out, { numbers, drop = 0, check = 0 }) {
-  const sheet = out.sheet || sheetOf(numbers, out.now, drop), slots = Array.isArray(out.slots) ? out.slots : slotsOf(out.room, out.worn, out.exact?.on || out.exact?.busy);
-  return { sheet, slots, alerts: out.alerts || alertsOf({ sheet, check, old: out.fresh?.old, manual: out.profile?.manual }), nextOne: out.nextOne !== undefined ? out.nextOne : nextOf(out.full, slots) };
-}
-module.exports = { board, sheetOf, slotsOf, alertsOf, nextOf, seekOf, useOf, settled, PLACES, AIMS };
+module.exports = { sheetOf, afterCampaign, alertsOf, nextOne };
