@@ -401,6 +401,24 @@ function ticks(list, on, change) {
   });
 }
 const MANY = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? few : many}`;
+// Новый набор: что на каждом месте и что выходит вместе. Пустое место занимает надетая вещь.
+const DRAFT = [["bow", "Weapon 1"], ["quiver", "Weapon 2"], ["helmet", "Helmet"], ["body_armour", "Body Armour"], ["gloves", "Gloves"], ["boots", "Boots"], ["belt", "Belt"], ["amulet", "Amulet"], ["ring", "Ring 1"], ["ring", "Ring 2"]];
+function draftPlate(c) {
+  const d = c.draft, hint = el("p", "", `Нажми ${c.profile.haveKey} на вещи в игре, и она встанет в набор. Уровень не важен.`);
+  const rows = DRAFT.map(([slot, place]) => {
+    const box = el("select"), mine = d.list.find((x) => x.place === place), on = c.worn.find((w) => w.place === place)?.name;
+    box.id = `draft-${place}`;
+    box.append(new Option(on ? `На мне: ${on}` : "Пусто", ""), ...d.options.filter((o) => o.slot === slot && (o.id === mine?.id || !d.list.some((x) => x.id === o.id))).map((o) => new Option(`${o.name}${o.level > c.now.level ? `, с ${o.level} ур.` : ""}`, o.id)));
+    box.value = mine ? String(mine.id) : "";
+    box.addEventListener("change", () => window.api.draft(place, box.value ? Number(box.value) : null));
+    return el("label", mine ? "fresh" : "", null, el("span", "", placeName(slot, place)), box);
+  });
+  const lack = d.lacks?.map((x) => (x.need ? `${x.name} ${x.have} из ${x.need}%` : x.name)).join(", ");
+  return el("section", "plate next draft", null, el("h2", "", "Новый набор"), d.list.length ? null : hint,
+    !d.list.length ? null : d.failed ? el("p", "warn", "Этот набор посчитать не вышло.") : !d.sum ? el("p", "", c.exact.on || c.exact.busy ? "Считаю набор…" : "Нужен расчёт Path of Building.") : el("div", "", null,
+      el("p", lack ? "warn" : "", lack ? `Не хватает${d.sum.later ? " после кампании" : ""}: ${lack}` : "Сопротивления и характеристики закрыты"), hero(d.sum), d.level > c.now.level ? el("p", "", `Целиком надевается с ${d.level} уровня.`) : null, stageTable(d.sum, !!d.sum.later)),
+    el("div", "places", null, ...rows), d.list.length ? el("div", "buttons", null, button("Очистить набор", () => window.api.draft())) : null);
+}
 function drawSets(c) {
   const r = c.sets, had = document.activeElement?.dataset?.tick, list = (x) => x.toLowerCase();
   if (c.exact.on) window.api.sets();
@@ -420,7 +438,7 @@ function drawSets(c) {
     group("Общие", ...ticks(c.holds, c.profile.hold, (hold) => save({ hold }))),
     group("Не хочу терять", ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep }))),
     group("Эти вещи не менять", ...ticks(places, c.profile.pins, (pins) => save({ pins }))));
-  $("page-sets").replaceChildren(el("div", "plan", null, el("div", "stack", null, poolBar(c), ...found), el("div", "stack", null, rules,
+  $("page-sets").replaceChildren(el("div", "plan", null, el("div", "stack", null, draftPlate(c), poolBar(c), ...found), el("div", "stack", null, rules,
     el("section", "plate", null, el("h2", "", "Как читать"), el("p", "", "Меняй всё из комплекта сразу: по одной эти вещи могут сделать хуже. Надел, нажми на каждой " + c.profile.wearKey + "."), ...note.map((n) => el("p", "", n))))));
   if (had) $("page-sets").querySelector(`[data-tick="${had}"]`)?.focus({ preventScroll: true });
 }

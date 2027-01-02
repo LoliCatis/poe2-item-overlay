@@ -87,7 +87,7 @@ function rejoin(item) {
 }
 
 const signed = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
-const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${signed(e.life)}`, e.speed && `скорость бега ${signed(e.speed)}`].filter(Boolean).join(", ");
+const say = (e) => [Math.abs(e.damage) >= 1 && `урон ${signed(e.damage)}`, Math.abs(e.life) >= 1 && `живучесть ${signed(e.life)}`, Math.abs(e.speed || 0) >= 2 && `скорость бега ${signed(e.speed)}`].filter(Boolean).join(", ");
 
 // Ставит рядом со сравнением точные числа. Выгоднее то место, где замена даёт больше.
 // known: надетое, что о нём известно и как оно названо в игре.

@@ -33,6 +33,21 @@ function countIn(mod, slot) {
   }
   return null;
 }
+// Особые правила гнёзд написаны на самой вещи. core: только ядра душ, rune: только руны.
+// odd: вещь меняет силу вставленного или получает бонус за каждое занятое гнездо, или правило не распознано. Такое не считаем и ничего не обещаем.
+const CORE = /Soul Core|Thesis$/, ALSO = /^This item gains bonuses from Socketed Soul Cores as though it was also (?:a )?(.+)$/;
+function ruleOf(item) {
+  const refs = (item?.mods || []).filter((m) => !m.rune).map((m) => m.ref), has = (re) => refs.some((r) => re.test(r));
+  if (has(/effect of Socketed (Augment|Rune|Soul)|per Socket filled|^This item gains bonuses from Socketed Items as though/i) || (item?.unknown || []).some((t) => /гн[её]зд|размещ|размест|вставл|socket/i.test(t))) return "odd";
+  return has(/^Only Soul Cores can be Socketed/) ? "core" : has(/^Only Runes can be Socketed/) ? "rune" : "";
+}
+// Сколько гнёзд вещи можно честно занять обычными рунами.
+const forRunes = (item) => (["core", "odd"].includes(ruleOf(item)) ? 0 : empty(item));
+// Ядра душ для вещи, куда входят только они. Вещь может брать бонус ещё и от чужого типа: «как если бы он также был и перчатками».
+function coresFor(item, place) {
+  const also = item.mods.map((m) => ALSO.exec(m.ref)?.[1]).filter(Boolean), kinds = new Set(["Armour", place, ...also]);
+  return Object.entries(THINGS).filter(([en, t]) => CORE.test(en) && t[1] === "rune" && t[3] && !FOREVER.test(t[2]) && Object.keys(t[3]).some((k) => kinds.has(k))).map(([rune]) => ({ rune, at: place }));
+}
 // Пустые гнёзда вещи. null: не знаем, запись старая или вставленное не узнали.
 function empty(item) {
   if (!SOCKETED[item.slot]) return 0;
@@ -150,7 +165,7 @@ const LOWER = ["perfect", "greater", "usual", "lesser"];
 
 // compare(a, b): разница двух ответов движка, её даёт exact.js. items: вещи, которые уже решено надеть.
 // whole: если наборов немного, считаем все до одного. rare: отдельно пробуем ядра душ и особые руны.
-function* fill({ holes, tier, focus, goals = GOALS, items = [], pick = "", modes = MODES(focus, goals), whole = false, rare = false, had = [] }, compare) {
+function* fill({ holes, tier, focus, goals = GOALS, items = [], pick = "", modes = MODES(focus, goals), whole = false, rare = false, had = [], pool = null }, compare) {
   const total = Object.values(holes).reduce((n, x) => n + x, 0), ask = (sets) => ({ had, list: sets.map((runes) => ({ items, runes })) });
   const [bare] = yield ask([{}]);
   const self = { picks: [], runes: {}, raw: bare, x: compare(bare, bare) };
@@ -164,7 +179,7 @@ function* fill({ holes, tier, focus, goals = GOALS, items = [], pick = "", modes
   }
   // Уровня для больших рун ещё нет: берём размер поменьше.
   let all = [], size = tier;
-  for (const t of LOWER.slice(LOWER.indexOf(tier))) { all = choices(holes, (size = t)); yield* count(all.map((p) => [p])); if (known.size) break; }
+  for (const t of LOWER.slice(LOWER.indexOf(tier))) { all = pool || choices(holes, (size = t)); yield* count(all.map((p) => [p])); if (known.size) break; }
   const ranked = (list, mode) => [...list].sort((a, b) => mode.score(b.x) - mode.score(a.x) || keyOf(a.picks).localeCompare(keyOf(b.picks)));
   // Поиск пучком по каждой цели. Возвращает лучший набор цели среди полных.
   function* hunt(singles, goalsNow) {
@@ -296,13 +311,13 @@ function* plan({ holes, tier, focus, goals = GOALS, rare = false, had = [], min,
 }
 
 // Новая вещь с рунами против надетой с рунами: пустые гнёзда бывают у обеих, иначе сравнение нечестное.
-function* fit({ id, place, mine, theirs, tier, focus, goals = GOALS }, compare) {
-  const mode = MODES(focus, goals).slice(0, 1), items = [{ place, id }], ask = (n, list) => fill({ holes: n ? { [place]: n } : {}, tier, focus, goals, items: list, modes: mode }, compare);
-  const a = yield* ask(mine, items), b = yield* ask(theirs, []);
+function* fit({ id, place, mine, theirs, tier, focus, goals = GOALS, cores = null }, compare) {
+  const mode = MODES(focus, cores ? { ehp: 1, hits: 0, pool: 0, resist: 0, late: goals.late } : goals).slice(0, 1), items = [{ place, id }], ask = (n, list, pool) => fill({ holes: n ? { [place]: n } : {}, tier, focus, goals, items: list, modes: mode, pool }, compare);
+  const a = yield* ask(mine, items, cores), b = yield* ask(theirs, []);
   const x = a.best[0] || a.bare, y = b.best[0] || b.bare;
   if (x.raw.bad || y.raw.bad) return null;
   const [now, was] = yield { list: [{ items, runes: x.runes }, { items: [], runes: y.runes }], final: true };
-  return { place, e: compare(now, was), runes: flat(x.runes), worn: flat(y.runes) };
+  return { place, cores: !!cores, put: Object.values(x.runes).flat(), e: compare(now, was), runes: flat(x.runes), worn: flat(y.runes) };
 }
 // Руна для одной надетой вещи из общего набора: набор тот же, что на вкладке «Руны», а называем часть этой вещи и что даёт именно она.
 function* mount({ holes, place, tier, focus, goals = GOALS, pick = "" }, compare) {
@@ -315,4 +330,4 @@ function* mount({ holes, place, tier, focus, goals = GOALS, pick = "" }, compare
 const names = (list) => list.map((r) => (r.n > 1 ? `${r.n} × ${r.name}` : r.name)).join(", ");
 const kindOf = (f, { focus, min }) => weighBoth(f.e, focus, min).kind;
 
-module.exports = { choices, mix, worthOf, MODES, COMMON, linesOf, SOCKETED, TIERS, AXES, GOALS, MOST, cleanGoals, facts, specials, rareIn, lateOf, hitsGain, empty, countIn, reserve, assign, fill, plan, fit, mount, names, kindOf, ruName };
+module.exports = { choices, mix, worthOf, MODES, COMMON, linesOf, SOCKETED, TIERS, AXES, GOALS, MOST, cleanGoals, facts, specials, rareIn, lateOf, hitsGain, empty, ruleOf, forRunes, coresFor, countIn, reserve, assign, fill, plan, fit, mount, names, kindOf, ruName };

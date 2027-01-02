@@ -85,7 +85,7 @@ const gain = (e, focus = "even") => (e.damage || 0) * FOCUS[focus].damage + (e.l
 // min: прибавка меньше этого процента не стоит смены вещи.
 function weigh(e, focus = "even", min = 1) {
   const kind = weighAll(e, focus), up = Math.max(e.damage || 0, e.life || 0), down = Math.max(-e.damage || 0, -e.life || 0);
-  if (e.broken?.length || e.speed || up >= min || kind === "same") return kind;
+  if (e.broken?.length || Math.abs(e.speed || 0) >= RUN || up >= min || kind === "same") return kind;
   return down < min ? "same" : "worse";
 }
 // Урон считаем дважды: со всеми эффектами и обычным выстрелом. Если выводы разные, прямо говорим об этом и решает игрок.
@@ -96,8 +96,9 @@ function weighBoth(e, focus = "even", min = 1) {
   const split = `обычным выстрелом урон ${show(e.hit)}, со всеми эффектами ${show(e.damage)}${Math.abs(e.life) >= 1 ? `, живучесть ${e.life > 0 ? "+" : "−"}${Math.abs(Math.round(e.life))}%` : ""}`;
   return { kind: [all, hit].every((k) => k === "same" || k === "worse") ? "same" : "trade", split };
 }
+const RUN = 5; // скорость бега меньше этого вывода не меняет
 function weighAll(e, focus) {
-  const { speed, broken: lost = [] } = e;
+  const { broken: lost = [] } = e, speed = Math.abs(e.speed || 0) >= RUN ? e.speed : 0;
   const d = (e.damage ?? 0) * FOCUS[focus].damage, l = (e.life ?? 0) * FOCUS[focus].life;
   const up = Math.max(d, 0) + Math.max(l, 0), down = Math.max(-d, 0) + Math.max(-l, 0);
   if (lost.length) return "breaks";
@@ -173,7 +174,7 @@ const proof = (base) => ["CombinedDPS", "BossDPS", "HitDPS", "TotalEHP", "Life"]
 // Держит персонажа загруженным и по очереди считает все просмотренные вещи, свежие первыми.
 // first: вещь и места, на которые сейчас смотрят, их считаем раньше остальных. saved: { get, put }, память между запусками.
 function createExact({ spawn, log, changed, first = () => ({}), saved = null }) {
-  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
+  let c = null, key = "", engineKey = "", base = null, detail = null, skill = "", skills = [], used = null, marked = [], wornMissed = {}, repeats = true, absent = [], problem = "", results = new Map(), running = false, job = null, items = [], tree = null, treeWanted = false, upgrades = new Map(), outfits = {}, wanted = null, room = null, roomKey = "", roomWanted = null, sets = null, setsKey = "", setsWanted = null, setsKnown = new Map(), gems = null, gemsWanted = false, quests = [], fits = new Map(), runes = null, runesKey = "", tried = new Map(), ways = null, wayWanted = null, charts = 0;
   let full = null, fullKey = "";
   let again = null, old = null, kept = 0, memory = "", loading = 0, cost = new WeakMap();
   // Сколько ушло на каждый этап вещи: по журналу видно, что именно было долгим.
@@ -183,7 +184,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
   const store = () => { if (saved && memory && base && !job && kept !== known()) { kept = known(); saved.put(memory, { proof: proof(base), ...(roomDone() ? { room: { key: roomKey, list: room } } : {}), items: Object.fromEntries([...results].filter(([, r]) => !r.error).map(([i, r]) => [idOf(i), r])), fits: Object.fromEntries([...fits].filter(([, f]) => "value" in f && !f.value?.error).map(([i, f]) => [idOf(i), f])) }); } };
   function forget() {
     key = ""; job = null; base = null; problem = ""; results = new Map(); upgrades = new Map(); tree = null; treeWanted = false; wanted = null;
-    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
+    room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; outfits = {}; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
   }
   // Порция вариантов за раз. parts: сколько первых вариантов показывают вклад отдельных свойств.
   async function nextUpgrade() {
@@ -374,7 +375,7 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
       while (job || (base && (items.some((s) => !results.has(s)) || wanted || quests.length || setsWanted || roomWanted || treeWanted || gemsWanted || wayWanted))) {
         if (job) {
           const q = job;
-          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
+          job = null; base = null; results = new Map(); tree = null; upgrades = new Map(); wanted = null; room = null; roomWanted = null; roomKey = ""; sets = null; setsWanted = null; setsKey = ""; setsKnown = new Map(); gems = null; gemsWanted = false; quests = []; outfits = {}; fits = new Map(); runes = null; runesKey = ""; full = null; fullKey = ""; tried = new Map(); ways = null; wayWanted = null;
           if (!q.started) {
             c = client(spawn, log);
             const r = await c.ask({ cmd: "start", ...q.engine }, 90000);
@@ -480,10 +481,18 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     cost: (item) => ({ load: loading, ...cost.get(item) }),
     quiet: () => !!base && !job && !quests.length && !wanted,
     fit: (item) => { const f = !job && fits.get(item)?.value; return f && !f.error ? f : null; },
+    // Новый набор. tag: "sum" это итог для окна, "card" это вещь на карточке. Оба идут раньше подбора рун: их ждут.
+    askOutfit(tag, k, later, start, itemOf) {
+      if (!base || job || outfits[tag]?.key === k) return;
+      outfits[tag] = { key: k, old: outfits[tag]?.value || outfits[tag]?.old };
+      quests = [{ tag, later, search: start(against), source: (id) => sourceOf(itemOf(id)), ask: null, done: (value) => { outfits[tag] = { key: k, value }; } }, ...quests.filter((x) => x.tag !== tag)];
+      run();
+    },
+    outfit(tag, k) { const o = !job && outfits[tag]; return !o ? null : o.key === k && o.value ? (o.value.error || o.value.failed ? { failed: true } : o.value) : "wait"; },
     askRunes(k, later, start, itemOf) {
       if (!base || job || runesKey === k) return;
       runesKey = k;
-      quests = [...quests.filter((x) => x.item || x.plan), { later, search: start(against), source: (id) => sourceOf(itemOf(id)), ask: null, done: (value) => { runes = { key: k, ...value }; } }];
+      quests = [...quests.filter((x) => x.item || x.plan || x.tag), { later, search: start(against), source: (id) => sourceOf(itemOf(id)), ask: null, done: (value) => { runes = { key: k, ...value }; } }];
       run();
     },
     // Полный план улучшений. Идёт после рун: он начинается с них, и большая часть ответов уже есть.

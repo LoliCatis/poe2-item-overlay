@@ -11,6 +11,7 @@ const trade = require("./trade");
 const { isPage, pageItems } = require("./page");
 const { pickBest, hiddenLosses } = require("./pick");
 const { own: linesOf } = require("./advice");
+const outfit = require("./outfit");
 const { openCalc } = require("./calc");
 const { remember: recall, clean, rank, sameBody, reforged, twins, merge, GO, LOSES } = require("./seen");
 const { createExact, findEngine, gain, idOf } = require("./exact");
@@ -60,6 +61,7 @@ const LIMITS = { level: [1, 100], str: [0, 2000], dex: [0, 2000], int: [0, 2000]
 // F1 и F8 заняты самой игрой: показатели и снимок экрана.
 const HOTKEYS = Array.from({ length: 12 }, (_, i) => `F${i + 1}`).filter((k) => k !== "F1" && k !== "F8");
 
+const plainObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 // Настройки советов: у каждого билда свои, см. builds.js.
 function cleanPrefs(raw) {
   const out = { focus: FOCUS[raw?.focus] ? raw.focus : DEFAULT_PROFILE.focus };
@@ -89,6 +91,8 @@ function cleanProfile(raw) {
   // Новый игрок начинает с того, что у него есть. Кто уже пользовался окном и не выбирал, остаётся на прежнем.
   out.pool = raw ? (raw.pool === "own" ? "own" : "all") : DEFAULT_PROFILE.pool;
   out.full = raw?.full === true;
+  // Новый набор у каждого персонажа свой.
+  out.drafts = Object.fromEntries(Object.entries(plainObject(raw?.drafts) ? raw.drafts : {}).filter(([, d]) => plainObject(d)).map(([who, d]) => [who, Object.fromEntries(Object.entries(d).filter(([p, id]) => Object.values(PLACES).flat().includes(p) && Number.isInteger(id)))]));
   out.route = route.ROUTES[raw?.route] ? raw.route : "";
   // Вид карточки.
   for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
@@ -133,7 +137,6 @@ function readOwn(file, good) {
   try { fs.copyFileSync(file, copy); spoiled.push(path.basename(copy)); } catch (e) { console.error(e); }
   return null;
 }
-const plainObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const loadProfile = () => cleanProfile(readOwn(profilePath, plainObject));
 
 let profile = loadProfile();
@@ -349,6 +352,36 @@ function setsShown(c = choice()) {
   const r = exact.sets();
   return r && c && r.key === setsKey(c) ? r : null;
 }
+// --- Новый набор ---
+const draft = () => outfit.clean(profile.drafts[owner], seen);
+const setDraft = (d) => { profile.drafts = { ...profile.drafts, [owner]: d }; store(); pushCharacter(); };
+const itemById = (id) => seen.find((s) => s.id === id)?.item;
+const draftKey = (d, item, extra) => JSON.stringify([Object.entries(d).map(([p, id]) => [p, idOf(itemById(id))]), item ? idOf(item) : "", extra, laterPenalty()]);
+// Итог всего набора для окна.
+function draftShown() {
+  const d = draft(), list = Object.entries(d).map(([place, id]) => { const s = seen.find((x) => x.id === id); return { place, id, slot: s.item.slot, name: s.item.name, level: s.item.requires.level || 0 }; });
+  const mine = named(worn()), options = seen.filter((s) => outfit.fits(s.item).length && !mine.some((w) => sameItem(w, s.item)) && !["sold", "gone", "reforged"].includes(s.have)).map((s) => ({ id: s.id, slot: s.item.slot, name: s.item.name, level: s.item.requires.level || 0, time: s.time })).sort((a, b) => b.time - a.time);
+  if (!list.length) return { list, options };
+  const key = draftKey(d, null), items = new Map(list.map((x) => [x.id, itemById(x.id)]));
+  exact.askOutfit("sum", key, laterPenalty(), (compare) => outfit.measure({ set: d }, compare), (id) => items.get(id));
+  const got = exact.outfit("sum", key), sum = got?.sum;
+  return { list, options, level: outfit.level([...items.values()]), waiting: !got || got === "wait", failed: !!got?.failed, sum: sum || null, lacks: sum ? outfit.lacks(sum) : [] };
+}
+// Вещь под курсором против набора, а не против надетого: игрок меняет всё сразу.
+function draftFor(item, s) {
+  const d = draft(), inIt = s && Object.values(d).includes(s.id), places = inIt ? [] : outfit.tryOn(d, item);
+  if (!Object.keys(d).length || !outfit.fits(item).length || !exact.state().ready) return null;
+  const key = draftKey(d, item, places), items = new Map(Object.values(d).map((id) => [id, itemById(id)]));
+  exact.askOutfit("card", key, laterPenalty(), (compare) => outfit.measure({ set: d, extra: -1, places }, compare), (id) => (id === -1 ? item : items.get(id)));
+  const got = exact.outfit("card", key);
+  if (!got || got === "wait") return { waiting: true };
+  if (got.failed) return null;
+  if (inIt) { const lack = outfit.lacks(got.sum); return { inIt, why: lack.length ? `Набору не хватает: ${lack.map((x) => (x.need ? `${x.name} ${x.have} из ${x.need}%` : x.name)).join(", ")}` : "Сопротивления и характеристики набора закрыты" }; }
+  const v = outfit.verdict(got.picks, profile);
+  if (!v) return null;
+  const old = d[v.place] != null ? itemById(d[v.place]).name : named(worn()).find((w) => w.place === v.place)?.name || "";
+  return { yes: v.yes, why: v.why, level: item.requires.level > profile.level ? item.requires.level : 0, view: outfit.view(v, old) };
+}
 // --- Руны ---
 // Пустые гнёзда надетого. Запись из игры новее файла: после импорта гнездо могли добавить или занять.
 const since = (place) => (active(marks, build?.worn || []).find(([p]) => p === place)?.[1].time ?? build?.time) || 0;
@@ -360,7 +393,7 @@ function looked(w) {
   // Гнёзд на вещи меньше не становится: верим той записи, где их больше.
   return it.sockets == null || w.sockets == null ? it : { ...it, sockets: Math.max(it.sockets, w.sockets) };
 }
-const emptyIn = (w) => runes.empty(looked(w));
+const emptyIn = (w) => runes.forRunes(looked(w));
 // Следующий этап снимет ещё часть сопротивлений, а руну потом не вынуть. После кампании этап один.
 const laterPenalty = () => (STAGES[profile.stage].penalty > STAGES.farmer.penalty ? STAGES.farmer.penalty : null);
 let planned = { pick: "", chain: [] }, plannedFor = ""; // выбранный набор рун и замены поверх него
@@ -445,12 +478,19 @@ function runesShown(c = choice()) {
   const result = !r ? null : r.error ? r : { ...r, busy: r.busy || set !== hadSet || (from === hadFrom && plan !== hadPlan), ...(from !== hadFrom || from === RIVALS_WAIT ? { next: [], chain: [], partial: true } : {}) };
   return { list, count: Object.values(holes).reduce((n, x) => n + x, 0), tier: profile.runeTier, tiers: Object.entries(runes.TIERS).map(([id, t]) => ({ id, name: t.name })), twoStages: laterPenalty() != null, soon: runes.lateOf(build?.level) > 0.5, stage: STAGES[profile.stage].name, axes: Object.entries(runes.AXES).map(([id, name]) => ({ id, name })), result: priced(result) };
 }
+// Сколько экзальтов стоят вставки. null: хотя бы для одной цены нет.
+function runesCost(list = []) {
+  const unit = priceOf("Exalted Orb")?.div, all = list.map((en) => priceOf(en)?.div);
+  return unit && all.length && all.every(Number.isFinite) ? all.reduce((n, x) => n + x / unit, 0) : null;
+}
+// Ядра дороже этого в совет не берём: за сотни экзальтов они добавляют доли процента.
+const CORE_TOP = 200, coreCost = (en) => runesCost([en]) || 0;
 // Новая вещь с рунами: спрашиваем про ту, что на карточке, и только если пустые гнёзда есть у неё или у надетой.
 function fitOrder(item, place) {
-  const on = worn().find((w) => w.place === place), mine = runes.empty(item) || 0, theirs = (on && emptyIn(on)) || 0;
+  const on = worn().find((w) => w.place === place), rule = runes.ruleOf(item), cores = rule === "core" && place ? runes.coresFor(item, place).filter((x) => !(coreCost(x.rune) > CORE_TOP)) : null, mine = (rule === "core" ? runes.empty(item) : runes.forRunes(item)) || 0, theirs = (on && emptyIn(on)) || 0;
   const sure = exact.get(item), { runeTier: tier, focus } = profile, goals = runeAims();
   if (!place || !(mine || theirs) || !sure?.exact) return null;
-  return { mine, theirs, key: JSON.stringify([place, mine, theirs, tier, goals, focus]), start: (compare) => runes.fit({ id: 1, place, mine, theirs, tier, goals, focus }, compare) };
+  return { mine, theirs, key: JSON.stringify([place, mine, theirs, tier, goals, focus, rule]), start: (compare) => runes.fit({ id: 1, place, mine, theirs, tier, goals, focus, cores }, compare) };
 }
 function askFit(item, place) {
   const o = fitOrder(item, place);
@@ -517,7 +557,7 @@ function character() {
   const out = {
     shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pagePick(p, on, rates),
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
-    profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
+    draft: draftShown(), profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
     spoiled, fresh: freshness(), emptyBuild, foreignBuild, builds: builds.map(({ file, name }) => ({ file, name })),
     build: build && { file: build.file, name: build.name, time: build.time, className: build.className, imported: build.imported, setTitle: build.setTitle, ...(({ Life, Mana, Spirit }) => ({ life: Life ?? build.life, mana: Mana ?? build.mana, spirit: Spirit ?? build.spirit }))(exact.state().base || {}) },
@@ -747,7 +787,7 @@ function clock(what) {
   timing[what] = Date.now() - timing.at;
   if (timing.shown != null && timing.ready != null) { const { at, ...ms } = timing; timing = null; journal({ card: ms }); }
 }
-const packed = () => ({ ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, full: profile.full, plain: profile.plain, scale: profile.scale, opacity: profile.opacity });
+const packed = () => ({ ...last, source: undefined, guide: guide(), viewKey: profile.viewKey, haveKey: profile.haveKey, full: profile.full, plain: profile.plain, scale: profile.scale, opacity: profile.opacity });
 function hide() {
   shownAt = null; timing = null; lastSent = "";
   if (overlay.isVisible()) overlay.hide();
@@ -795,18 +835,21 @@ let again = null; // как перерисовать то, что сейчас �
 function showOther(item, at) {
   const r = { name: item.name, base: item.base, rarity: item.rarity, icon: "other", stats: [], facts: [], slot: "", grade: "unknown", loot: true };
   again = () => showOther(item, shownAt);
-  show({ ...r, advice: { label: "Не для твоего билда", why: `${item.itemClass ? `${item.itemClass}: ` : ""}для себя такие вещи не оцениваю`, tone: "unknown" }, market: appraise(item, market) }, at);
+  show({ ...r, advice: { label: "Не для твоего билда", why: `${item.itemClass ? `${item.itemClass}: ` : ""}для себя такие вещи не оцениваю`, tone: "unknown" }, market: valued(item) }, at);
 }
 
 // Одно нажатие игрока: одно Ctrl+C и одно чтение буфера. Обе клавиши берут вещь под курсором заново,
 // поэтому отметить прошлую вещь вместо этой нельзя.
 async function copyUnderCursor(key) {
   const r = await copyItem({ active: gameActive, press: win.pressCopy, stamp: win.clipboardStamp, hasText: win.clipboardHasText, read: () => clipboard.readText(), sleep });
-  journal({ key, reason: r.reason, ...r.log });
+  journal({ key, reason: r.reason, ...(r.reason === "item" ? { ask: trade.priceLine(r.text) } : {}), ...r.log });
   // Посторонний текст на диск не попадает, нераспознанная вещь только с разрешения.
   if (r.reason === "item" || (r.reason === "unknown" && profile.saveUnknown)) saveText("last-item.txt", r.text);
   return r;
 }
+// Цена продавца из того же копирования. Живёт, пока жива сама вещь: в историю не пишем, завтра она другая.
+const asks = new WeakMap();
+const valued = (item) => { const ask = asks.get(item) || null; return appraise(item, market, Date.now(), ask, trade.inExalted(ask, market.rates(), market.priceOf)); };
 const onKey = (use, key, loot) => async () => {
   if (busy || moving) return;
   busy = true;
@@ -817,7 +860,7 @@ const onKey = (use, key, loot) => async () => {
     const r = await copyUnderCursor(key);
     if (r.reason === "away") return hide();
     if (r.reason !== "item") return show({ error: ERRORS[r.reason] });
-    try { const thing = readLoot(r.text); if (thing) loot(thing); else { timing = key === profile.hotkey ? { at, read: Date.now() - at } : null; await use(parseItem(r.text)); } }
+    try { const thing = readLoot(r.text); if (thing) loot(thing); else { const item = parseItem(r.text), ask = trade.askOf(r.text); if (item && ask) asks.set(item, ask); timing = key === profile.hotkey ? { at, read: Date.now() - at } : null; await use(item); } }
     catch (e) { journal({ error: String(e.stack || e) }); show({ error: "Не смог разобрать эту вещь. Её текст лежит в last-item.txt рядом с программой" }); }
   } finally { busy = false; }
 };
@@ -848,7 +891,7 @@ async function judgeItem(item) {
     // Запись на диск и окно персонажа подождут, пока появится карточка.
     setTimeout(() => setSeen(seen), 50);
   }
-  if (result.error) { const m = item && appraise(item, market); return m && !item.slot ? showOther(item) : show(m ? { ...result, market: m } : result); }
+  if (result.error) { const m = item && valued(item); return m && !item.slot ? showOther(item) : show(m ? { ...result, market: m } : result); }
   recent = item.slot;
   slow = timing && { item, at: timing.at };
   // Одна вещь считается быстро: даём движку мгновение, чтобы карточка появилась сразу с ответом и не мигала.
@@ -884,7 +927,8 @@ function draw(item) {
   const mine = seen.find((s) => s.item === item)?.have;
   // Сравнили ещё не со всеми соперницами этого места или не посчитали руны: слово может смениться, и это видно.
   if (!on && !result.error && !result.waiting && result.advice && result.compare?.exact && (result.unfitted || near.some((x) => x.waiting))) result.advice = { ...result.advice, early: true };
-  show({ ...result, have: !on && mine ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, market: appraise(item, market), source: item }, shownAt);
+  const fresh = on || result.error ? null : draftFor(item, seen.find((s) => s.item === item));
+  show({ ...result, ...(fresh?.view ? { compare: fresh.view, runes: null, waiting: false } : {}), draft: fresh, have: !on && mine ? `${took === item ? "Отмечено: " : ""}${stock.SAY[mine]}` : "", holes, mount, potential, owned: !!on || ["yes", "stash", "later"].includes(mine), rule: runes.empty(item) ? runes.ruleOf(item) : "", runes: result.runes && { ...result.runes, cost: runesCost(result.runes.put) }, market: valued(item), source: item }, shownAt);
   // В журнал: через сколько после нажатия готовы руны и ответ про улучшение.
   if (slow?.item !== item) return;
   const o = options(item, current()), list = (item.slot === "jewel" || (o && !o.stop)) && place && exact.get(item)?.exact && !exact.get(item).missed.length && variants(item, o);
@@ -901,6 +945,7 @@ async function haveItem(item) {
   seen = remember(seen, item);
   const s = seen.at(-1);
   if (!stock.owned(s)) seen = stock.put(seen, [s.id], "yes");
+  if (!named(worn()).some((w) => sameItem(w, item))) { profile.drafts = { ...profile.drafts, [owner]: outfit.add(draft(), { id: s.id, item }) }; store(); }
   undoHave = null;
   took = item;
   await judgeItem(item);
@@ -957,6 +1002,8 @@ function wearItem(item) {
   seen = remember(seen, item);
   keepWorn([item, done && !done.both && !forged && done.old]);
   if (done && forged?.place === done.place) retire(done.old);
+  // Надетое в новом наборе больше не нужно: оно и так в расчёте.
+  profile.drafts = { ...profile.drafts, [owner]: Object.fromEntries(Object.entries(draft()).filter(([, id]) => !sameItem(itemById(id), item))) };
   setSeen(seen);
   updateExact();
   const old = was && had.find((x) => x.place === was.place), now = was && holesNow().list.find((x) => x.place === was.place);
@@ -1043,6 +1090,8 @@ ipcMain.handle("save", (_, raw) => {
 });
 ipcMain.handle("wear", (_, id, place) => { const s = seen.find((x) => x.id === id), forged = s && named(worn()).find((w) => (!place || w.place === place) && reforged(w, s.item)), r = s && wear(s.item, place || forged?.place); if (r?.marks) { keepWorn([s.item, !r.both && !forged && r.old]); if (forged) retire(r.old); setSeen(seen); } });
 ipcMain.handle("have", (_, ids, have) => { const list = [].concat(ids).filter((id) => seen.some((s) => s.id === id)); if (list.length) setHave(list, have); });
+// Место нового набора: id вещи, null вернуть надетое. Без места набор очищаем.
+ipcMain.handle("draft", (_, place, id) => setDraft(place ? outfit.put(draft(), String(place), Number.isInteger(id) ? id : null) : {}));
 ipcMain.handle("undoHave", () => {
   if (!undoHave) return;
   // Если вещь с тех пор отметили по-другому, новая отметка вернее. А просто увиденная снова наличия не знает: возвращаем.
