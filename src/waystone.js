@@ -11,8 +11,10 @@ const NAME = { fire: "огонь", cold: "холод", lightning: "молния"
 const BLOW = { physical: "физические удары", fire: "удары огнём", cold: "удары холодом", lightning: "удары молнией", chaos: "удары хаосом" };
 const low = (r) => [...ELEMENTS].sort((a, b) => r[a] - r[b])[0];
 const say = (grade, text) => () => [grade, text];
-const against = (key, name) => (r) => (r[key] >= 75 ? ["good", `${name} у тебя ${r[key]}%, сопротивление на пределе`] : [r[key] < 50 ? "trash" : "mid", `${name} у тебя всего ${r[key]}%`]);
-const weakest = (what) => (r) => [r[low(r)] < 75 ? "trash" : "mid", `${what}, а ${NAME[low(r)]} у тебя ${r[low(r)]}%`];
+// Пока идёт кампания, сопротивления на картах ниже тех, что видны в окне: говорим об этом прямо.
+const owns = (name, v, me, only = "") => (me.later ? `после кампании ${name} будет ${v}%` : `${name} у тебя ${only}${v}%`);
+const against = (key, name) => (r, me) => (r[key] >= 75 ? ["good", `${owns(name, r[key], me)}, сопротивление на пределе`] : [r[key] < 50 ? "trash" : "mid", owns(name, r[key], me, "всего ")]);
+const weakest = (what) => (r, me) => [r[low(r)] < 75 ? "trash" : "mid", `${what}, а ${owns(NAME[low(r)], r[low(r)], me)}`];
 // Сколько снимает проклятие карты, в файлах игры не сказано. Берём наименьшее, что Path of Building ставит этому умению. Запас сверх предела спасает.
 const WEAK = 30;
 function cursed(r, caps) {
@@ -22,7 +24,7 @@ function cursed(r, caps) {
 // trash: опасно, mid: учти, good: не страшно. Числа персонажа берём, где они есть, остальное правила самой игры.
 const RULES = {
   MonsterDamageAsFire: against("fire", "огонь"), MonsterDamageAsCold: against("cold", "холод"), MonsterDamageAsLightning: against("lightning", "молния"),
-  MonsterDamageAsChaos: (r) => [r.chaos >= 60 ? "good" : r.chaos < 30 ? "trash" : "mid", `хаос у тебя ${r.chaos}%`],
+  MonsterDamageAsChaos: (r, me) => [r.chaos >= 60 ? "good" : r.chaos < 30 ? "trash" : "mid", owns("хаос", r.chaos, me)],
   MonstersElementalPenetration: weakest("сопротивления станут слабее"), PlayerMaximumResists: weakest("предел сопротивлений упадёт"), PlayerElementalWeakness: (r, me) => cursed(r, me.caps),
   MonsterDamageIncrease: say("mid", "бьют больнее любым уроном"), MonsterSpeedIncrease: say("mid", "от быстрых труднее уйти"), MonsterCritIncrease: say("mid", "бывают внезапные сильные удары"),
   PlayerRecoveryRate: say("mid", "здоровье восстанавливается медленнее"),
