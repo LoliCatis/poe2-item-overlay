@@ -66,6 +66,8 @@ test("выбор со страницы держит условия гайда", 
   assert.equal(f.fits(boots), true); assert.equal(f.fits(slow), false);
   const belt = (n) => { const b = make("Belts", "Utility Belt", "belt", ["+120 to maximum Life"]); b.mods.push({ ref: "Has # Charm Slot", value: n }); return b; };
   assert.deepEqual([1, 2, 3].map((n) => look("belt", W).fits(belt(n))), [false, true, true]);
+  const more = belt(1); more.mods.push({ ref: "# Charm Slot", value: 1 });
+  assert.equal(look("belt", W).fits(more), true);
 });
 test("флакон и обереги ищем по названию, бюджет общий", () => {
   const { smallQuery, priceOf } = require("../src/trade"), flask = smallQuery(set.small[0], priceOf(50, "exalted"));

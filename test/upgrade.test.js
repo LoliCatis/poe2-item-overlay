@@ -76,3 +76,10 @@ test("какие руны стоят: из файла по имени, из иг
   assert.equal(held({ slot: "gloves", mods: [{ ref: "такого нет", value: 5, rune: true }] }), null);
   assert.deepEqual(held({ slot: "ring" }), []);
 });
+test("стеклянная пушка берёт живучесть, если урон от этого не падает", () => {
+  const q = (e) => ({ ...Q, aim: "glass", list: [thing(1, "Ring 1", "ring", e)] }), has = (r) => r.steps.some((s) => s.id === 1);
+  assert.ok(has(run(q({ damage: 0, life: 20 }), engine({ 1: { ehp: 0.2 } }))));
+  assert.ok(!has(run(q({ damage: -5, life: 20 }), engine({ 1: { dps: -0.05, ehp: 0.2 } }))));
+  const two = run({ ...Q, aim: "glass", list: [thing(1, "Ring 1", "ring", { life: 20 }), thing(2, "Ring 1", "ring", { damage: 5 })] }, engine({ 1: { ehp: 0.2 }, 2: { dps: 0.05 } }));
+  assert.ok(two.steps.some((s) => s.id === 2)); // урон по-прежнему главнее
+});

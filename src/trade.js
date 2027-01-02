@@ -147,7 +147,7 @@ function searchFor({ slot, worth = {} }, item, { now, focus, keep = [], drop = 0
     else { groups.push({ type: "count", value: { min: 2 }, filters: QUIVER.map(([ref, v]) => ({ id: idOf(ref, slot), value: { min: v } })) }); notes.push("хотя бы два сильных свойства"); }
   }
   // Условия гайда проверяем и при выборе: страницу игрок мог открыть не нашей кнопкой. Бег берём по мягкой ступени.
-  const fits = (x) => !full || ((slot !== "boots" || has(x, RUN) >= full.set.run - 5) && (slot !== "amulet" || has(x, "# to Spirit", true) >= full.set.spirit) && (slot !== "belt" || has(x, "Has # Charm Slot") >= full.set.charms));
+  const fits = (x) => !full || ((slot !== "boots" || has(x, RUN) >= full.set.run - 5) && (slot !== "amulet" || has(x, "# to Spirit", true) >= full.set.spirit) && (slot !== "belt" || has(x, "Has # Charm Slot") + has(x, "# Charm Slot") >= full.set.charms));
   const query = { status: { option: how.any ? "available" : "securable" }, stats: [{ type: "weight", value: { min }, filters: weights }, ...(must.length ? [{ type: "and", filters: must }] : []), ...groups], filters };
   return { query, min, full: !!full, fresh, sum, fits, worn: Math.round(worn), must: notes, lends: lends.map(([a, v]) => `${ATTR_NAMES[a]} ${v}`) };
 }

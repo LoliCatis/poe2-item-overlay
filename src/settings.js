@@ -349,6 +349,9 @@ function nextPlate(c) {
   const price = glass && r?.price, lost = price && Math.round(price.life) < 0 ? el("p", "warn", `Живучесть на ${Math.abs(Math.round(price.life))}% ниже обычного плана${price.later < -1 ? `, после кампании на ${Math.abs(Math.round(price.later))}%` : ""}. На любителя.`) : null;
   // Ближайшие таланты меряем поверх всего плана. Флаконы и обереги движок в урон и живучесть не переводит.
   const talents = (r?.later || []).filter((t) => t.name).map((t, i) => fold({ key: `talent${t.id}`, title: `Талант «${t.name}»`, e: t.e, more: [t.stats.join("; "), t.goal && `Через него путь к «${t.goal}»`], act: ["Открыть «Дерево»", () => go("tree")] }));
+  // В игре талант берут раньше, чем обновят файл персонажа: ближайший отмечаем прямо здесь.
+  const first = (r?.later || []).find((t) => t.name);
+  if (first) talents[0].append(el("div", "got", null, ...gotIt(first)));
   const flasks = fromPool(c).filter((x) => /_flask$|^charm$/.test(x.slot) && puts(x)).slice(0, 2).map((x) => fold({ key: `flask${x.id}`, title: `${x.advice.label} «${x.name}»`, e: null, more: [upper(x.advice.why)], act: ["Открыть", () => open(x.slot, x.id)] }));
   const rest = c.next.filter((x) => !["wear", "runes", "talent"].includes(x.kind)).map((x) => fold({ key: x.kind, title: x.kind === "find" ? `Ищи замену: ${placeName(x.slot, x.place).toLowerCase()}` : x.title, e: null, more: [upper(x.why[0]), x.kind === "find" && x.e && `Дала бы около: урон ${fine(x.e.damage)}, живучесть ${fine(x.e.life)}`, ...x.why.slice(1).map(upper)], act: x.kind === "find" ? ["Открыть место", () => { picked = cellAt(c, x.place); pickedId = null; go("hero"); }] : x.tab && x.tab !== "plan" ? ["Открыть", () => go(x.tab)] : null }));
   const part = (name, list) => (list.length ? [el("h3", "", name), el("ol", "deeds", null, ...list)] : []);

@@ -8,6 +8,7 @@ const { matchLine } = require("./item");
 
 const ITEMS = 4;       // больше вещей за один план не меняем
 const PER_PLACE = 3, WIDE = 8, NEXT = 12, TOP = 5; // сколько кандидатов и рун доводим до следующего круга
+const GIFT = 3; // меньшую прибавку живучести «Стеклянная пушка» не замечает
 const SEEN = 0.5;       // польза, с которой шаг вообще стоит пробовать: прибавку одного урона общий счёт делит пополам
 const SWAP_LEAST = 1;  // ради меньшей прибавки занятое гнездо не трогаем: прежняя руна пропадёт
 const FLOOR = -35;     // ниже этой потери живучести не заходит даже «Стеклянная пушка»
@@ -66,13 +67,15 @@ function* full({ worn: wornList, list = [], gem = null, nodes = [], tier, focus 
     if (fresh.length) { const got = yield { had, list: fresh.map((k) => JSON.parse(k)), ...extra }; fresh.forEach((k, i) => known.set(k, got[i])); }
     return keys.map((k) => known.get(k));
   }
+  // «Стеклянной пушке» живучесть не нужна, но даром она её берёт: урон не падает, а прибавка заметна.
+  const gift = (e) => glass && e.damage > -0.5 && falls(e) >= GIFT;
   const view = (x, e) => ({ comfort: x.comfort || [], special: x.special || [], again: x.again || 0, exact: e });
   const falls = (e) => both(e, (x) => x.life);
   // Можно ли принять шаг: e это разница с состоянием до него, all это разница со всем нынешним.
   const allowed = (e, all, x) => {
     if (e.broken.length || all.broken.length || e.now.spirit < e.was.spirit) return false;
     if (x && (contest(view(x, e), { ...e, damage: 100 }, { keep }, true) && keep.length)) return false;
-    if (glass) return e.damage >= min && falls(all) >= FLOOR;
+    if (glass) return (e.damage >= min || gift(e)) && falls(all) >= FLOOR;
     if (x && contest(view(x, e), e, { keep })) return false;
     return weigh(e, focus, min) === "better" && (!e.later || weigh({ ...e.later, broken: [] }, focus, min) !== "worse");
   };
@@ -93,6 +96,7 @@ function* full({ worn: wornList, list = [], gem = null, nodes = [], tier, focus 
   // 2. Вещи по одной, каждая поверх уже выбранных. Первый круг без рун, лучших пробуем и с рунами.
   const alone = (x) => gain(x.e, glass ? "damage" : focus), places = new Map();
   for (const x of [...list].sort((a, b) => alone(b) - alone(a) || a.id - b.id)) { const here = places.get(x.place) || []; if (here.length < PER_PLACE) places.set(x.place, [...here, x]); }
+  if (glass) for (const x of [...list].filter((x) => gift(x.e)).sort((a, b) => b.e.life - a.e.life || a.id - b.id)) { const here = places.get(x.place) || []; if (!here.includes(x) && here.length < PER_PLACE * 2) places.set(x.place, [...here, x]); }
   let pool = [...places.values()].flat();
   const runes = choices({ "Body Armour": 1, Helmet: 1, "Weapon 1": 1 }, tier);
   for (let n = 0; n < ITEMS && pool.length; n++) {
@@ -102,7 +106,7 @@ function* full({ worn: wornList, list = [], gem = null, nodes = [], tier, focus 
     const rich = first.slice(0, WIDE).filter((r) => r.x.empty > 0).flatMap((r) => runes.filter((p) => !p.at || p.at === r.x.place).filter((p) => (r.x.place === "Weapon 1") === (p.at === "Weapon 1")).map((p) => ({ x: r.x, order: r.order, s: { ...r.s, put: { ...r.s.put, [r.x.place]: Array(r.x.empty).fill(p.rune) } } })));
     const more = yield* count(rich.map((r) => r.s));
     const all = ranked([...rows, ...rich.map((r, i) => ({ ...r, raw: more[i], gain: more[i].bad ? -1e9 : score(compare(more[i], now)) }))]);
-    const best = all.find((r) => r.gain >= (glass ? min : SEEN) && allowed(compare(r.raw, now), compare(r.raw, base), r.x));
+    const best = all.find((r) => r.gain >= (glass ? min : SEEN) && allowed(compare(r.raw, now), compare(r.raw, base), r.x)) || (glass && all.find((r) => !r.raw.bad && gift(compare(r.raw, now)) && allowed(compare(r.raw, now), compare(r.raw, base), r.x)));
     if (!best) break;
     state = best.s; raw = best.raw;
     pool = [...new Set(all.map((r) => r.x))].slice(0, NEXT);
@@ -131,7 +135,7 @@ function* full({ worn: wornList, list = [], gem = null, nodes = [], tier, focus 
   for (const place of Object.keys(state.items)) {
     const { [place]: x, ...items } = state.items, { [place]: a, ...put } = state.put, w = worn[place];
     const back = { ...state, items, put: w?.empty > 0 && a ? { ...put, [place]: Array(w.empty).fill(a[0]) } : put }, [r] = yield* count([back]);
-    if (!r.bad && score(compare(raw, r)) < SEEN) { state = back; raw = r; }
+    if (!r.bad && score(compare(raw, r)) < SEEN && !gift(compare(raw, r))) { state = back; raw = r; }
   }
   // 5. Порядок: на каждом месте берём то, что сейчас даёт больше всего. Последний шаг приводит ровно к посчитанному итогу.
   const units = [...new Set([...Object.keys(state.items), ...Object.keys(state.put).filter((p) => state.put[p].length), ...Object.keys(state.over)])].map((place) => ({ place }));

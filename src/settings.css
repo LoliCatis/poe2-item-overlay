@@ -235,3 +235,4 @@ select.have{width:160px}
 @media(max-width:960px){.goods{grid-template-columns:36px minmax(0,1fr) auto}.goods .buttons{grid-column:2/-1}}
 .draft .places{display:grid;gap:6px;margin-top:12px}.draft .places label{display:grid;grid-template-columns:120px minmax(0,1fr);align-items:center;gap:10px;margin:0}.draft .places select{width:100%;min-width:0}.draft .fresh span{color:var(--gold,#dcb667);font-weight:600}
 .draft p{margin-bottom:12px}.draft>.buttons{margin-top:12px}
+.deed+.got{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px 58px}

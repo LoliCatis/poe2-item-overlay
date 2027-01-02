@@ -464,7 +464,7 @@ function askRunes() {
 function helpers() {
   const g = adviseGems(exact.gems(), profile.keep)?.groups?.find((x) => x.main), best = g?.options.filter((o) => o.clean).sort((a, b) => b.sure - a.sure)[0], way = planShown();
   return { gem: best ? { name: best.name, instead: best.instead, ask: { group: g.group, at: best.at, id: best.id } } : null,
-    nodes: way?.ready && !way.old ? way.steps.slice(0, 3).map(({ id, name, stats, goal }) => ({ id, name, stats: stats || [], goal: goal || "" })) : [] };
+    nodes: way?.ready && !way.old ? way.steps.slice(0, 3).map(({ id, name, stats, goal, any }) => ({ id, name, stats: stats || [], goal: goal || "", any: !!any })) : [] };
 }
 // Самоцветы в общий подбор комплектов не входят, для плана берём те, что уже признаны лучше надетых.
 const stones = (ranked = judged(pool())) => ranked.filter((r) => r.slot === "jewel" && r.advice.go && r.compare?.exact).map((r) => ({ id: r.id, name: r.name, slot: r.slot, place: r.compare.place, old: r.compare.name, comfort: r.compare.comfort || [], special: r.compare.special || [], again: 0, e: r.compare.exact }));
