@@ -78,7 +78,7 @@ const TIPS = [
   [/^Scroll of Wisdom$/, "Опознаёт", "good", "Опознавай редкие вещи на хорошей основе, затем F4."],
 ];
 function judgeCurrency(t, { worn, profile }) {
-  const s = spend(t.en, worn, profile), tip = TIPS.find(([re]) => re.test(t.en) || re.test(t.text)), base = { name: t.ru, base: t.kind === "omen" ? "Предзнаменование" : "Валюта", icon: "rarity", rarity: "other", stats: [], facts: t.text ? [t.text] : [] };
+  const s = spend(t.en, worn, profile), tip = TIPS.find(([re]) => re.test(t.en) || re.test(t.text)), base = { name: t.ru, base: t.kind === "omen" ? "Предзнаменование" : "Валюта", icon: "rarity", rarity: "other", stats: [], facts: [], notes: t.text ? [t.text] : [] }; // описание игра показывает сама
   if (!s) return { ...base, advice: tip ? { label: tip[1], tone: tip[2], why: tip[3] } : { label: "Для справки", tone: "unknown", why: "куда выгоднее потратить, не сужу" } };
   const blind = s.blind ? [`Надетых вещей, о которых не знаю, есть ли свободное место: ${s.blind}. Нажми на них ${profile.hotkey}.`] : [];
   if (s.unsure?.length) blind.push(`Место есть и на этих вещах, но понял я на них не всё, реши сам: ${s.unsure.map((n) => `«${n}»`).join(", ")}.`);
@@ -94,11 +94,11 @@ const FITS = { bow: ["Bow", "Crossbow Bow or Spear", "Martial Weapon", "Martial 
 const SLOT = { bow: "Лук", helmet: "Шлем", body_armour: "Нагрудник", gloves: "Перчатки", boots: "Сапоги" };
 const ELEMENT = { fire: /сопротивлению огню/i, cold: /сопротивлению холоду/i, lightning: /сопротивлению молнии/i, chaos: /сопротивлению хаосу/i };
 function judgeRune(t, { resists }) {
-  const stats = Object.entries(FITS).flatMap(([slot, keys]) => {
-    const lines = ["All", ...keys].flatMap((k) => t.runes?.[k] || []);
-    return lines.length ? [{ text: `${SLOT[slot]}: ${lines.join("; ")}`, ref: "", weight: 0, grade: "unknown", label: "", key: Object.keys(ELEMENT).find((k) => lines.some((l) => ELEMENT[k].test(l))) }] : [];
-  });
-  const base = { name: t.ru, base: "Усилитель в гнездо вещи", icon: "jewel", rarity: "other", stats, facts: ["Из гнезда её не вынуть, только заменить другой."] };
+  // Места с одинаковым действием сводим в одну строку.
+  const same = new Map();
+  for (const [slot, keys] of Object.entries(FITS)) { const text = ["All", ...keys].flatMap((k) => t.runes?.[k] || []).join("; "); if (text) same.set(text, [...(same.get(text) || []), SLOT[slot]]); }
+  const stats = [...same].map(([text, slots]) => ({ text: `${slots.map((s, i) => (i ? s.toLowerCase() : s)).join(", ")}: ${text}`, ref: "", weight: 0, grade: "unknown", label: "", key: Object.keys(ELEMENT).find((k) => ELEMENT[k].test(text)) }));
+  const base = { name: t.ru, base: "Усилитель в гнездо вещи", icon: "jewel", rarity: "other", stats, facts: [], notes: ["Из гнезда её не вынуть, только заменить другой."] };
   if (!stats.length) return { ...base, advice: { label: "Тебе не подходит", tone: "trash", why: "она для другого оружия или щита" } };
   const key = stats.map((s) => s.key).find(Boolean), names = { ...NAME, chaos: "хаос" };
   if (key && resists[key] < 75) return { ...base, advice: { label: "Пригодится", tone: "good", why: `${names[key]} у тебя ${resists[key]}%, до предела есть куда расти` } };
@@ -108,7 +108,7 @@ function judgeRune(t, { resists }) {
 
 // --- Камни умений ---
 function judgeGem(t, { gems }) {
-  const ru = GEMS[t.en] || t.name, base = { name: ru, base: SUPPORTS[t.en] != null ? "Камень поддержки" : "Камень умения", icon: "other", rarity: "other", stats: [], facts: SUPPORTS[t.en] ? [SUPPORTS[t.en]] : [] };
+  const ru = GEMS[t.en] || t.name, base = { name: ru, base: SUPPORTS[t.en] != null ? "Камень поддержки" : "Камень умения", icon: "other", rarity: "other", stats: [], facts: [], notes: SUPPORTS[t.en] ? [SUPPORTS[t.en]] : [] };
   if (SUPPORTS[t.en] == null) return { ...base, advice: { label: "Для справки", tone: "unknown", why: "камни умений целиком пока не сравниваю, поддержки к ним есть на вкладке «Умения»" } };
   if (!gems?.groups) return { ...base, advice: { label: "Посчитаю в окне", tone: "unknown", why: "открой вкладку «Умения», и я сравню её с твоими" } };
   const held = gems.groups.filter((g) => g.held.some((h) => h.name === ru)), fit = gems.groups.flatMap((g) => g.options.filter((o) => o.name === ru).map((o) => ({ g, o })));

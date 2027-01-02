@@ -141,7 +141,7 @@ test("проклятие «Уязвимость к стихиям»: 75% от н
   assert.equal(r.advice.label, "Осторожно"); assert.match(r.advice.why, /под проклятием огонь 75% станет примерно 45%/);
   assert.equal(ask(map([CURSE], 15), big(110, 9000)).advice.label, "Можно идти");
   const dead = ask(map([CURSE], 15), big(75, 3000));
-  assert.equal(dead.advice.label, "Отложи"); assert.match(dead.advice.why, /под проклятием переживёшь/);
+  assert.equal(dead.advice.label, "Отложи"); assert.match(dead.advice.why, /под проклятием сильный удар босса/);
   assert.equal(ask(map([CURSE])).advice.label, "Осторожно", "и без чисел движка");
 });
 test("незнакомое свойство камня не пропускаем молча, а пояснения игры за свойства не принимаем", () => {
@@ -151,4 +151,24 @@ test("незнакомое свойство камня не пропускаем
   assert.equal(label(map([LIFE], 1, help)), "Можно идти");
   assert.equal(label("Класс предмета: Путевые камни\nРедкость: Обычный\nПутевой камень (Ур. 1)\n--------\nУровень путевого камня: 1\nДоступно возрождений: 6\n--------\nУровень предмета: 70\n--------\nОтнесите его в устройство и откройте путь к новым землям."), "Можно идти");
   assert.equal(label(map(["{ Суффикс «Силы» }", `${LIFE} (augmented)`, "(Пояснение к свойству)"])), "Можно идти");
+});
+
+// Шапка и суммы как у настоящего камня с шестью свойствами: верхние строки игра складывает из самих свойств.
+const SIX = ["В области есть участки подожженной земли", "9% увеличение урона монстров", "Монстры разрушают броню в размере 18% от нанесенного физического урона", "70% усиление наложения стихийных состояний у монстров", "Монстры имеют 51% увеличение накопления шкалы оглушения", "Игроки получают уменьшение зарядов флакона на 21%"];
+const HEAD = ["Уровень монстров: 67", "Доступно возрождений: 0", "Редкость предметов: +11% (augmented)", "Размер групп монстров: +7%", "Редкость монстров: +44%", "Эффективность монстров: +28%", "Шанс выпадения путевого камня: +90%"];
+test("путевой камень: попытки и добыча на виду, числа и оговорки под F7", () => {
+  const six = ask(map(SIX, 3), hero()), head = ask(map(SIX, 3).replace("--------", `--------\n${HEAD.join("\n")}\n--------`), hero());
+  assert.equal(head.facts[0], "Добыча: путевых камней +90%, редких монстров +44%");
+  assert.equal(six.facts[0], head.facts[0], "без верхних строк складываем сами и получаем то же");
+  assert.match(head.need, /Одна попытка/); assert.equal(six.need, "", "сколько попыток, не сказано: не придумываем");
+  assert.ok(!/\d/.test(head.facts.slice(1).join())); assert.match(head.notes.join(), /прикидка Path of Building/); assert.ok(head.notes.includes("Ещё добыча: монстров в группах +7%, редкость вещей +11%")); assert.match(head.notes.join(), /Эффективность монстров \+28%/);
+  assert.ok(!head.stats.some((s) => s.grade === "unknown"), "верхние строки за свойства не принимаем");
+  const some = ask(map(SIX, 3).replace("--------", "--------\nДоступно возрождений: 2\n--------"), hero());
+  assert.equal(some.need, ""); assert.match(some.notes.join(), /Попыток на карту: 3/);
+  assert.match(ask("Item Class: Waystones\nRarity: Rare\nDire Road\nWaystone (Tier 2)\n--------\nRevives Available: 0\nMonster Rarity: +25%\n--------\nItem Level: 70\n--------\n9% increased Monster Damage", hero()).need, /Одна попытка/);
+});
+test("усилитель: одинаковое действие одной строкой, описание игры только под F7", () => {
+  const r = ask(coin("Большая руна ледника", "Усилители"));
+  assert.deepEqual(r.stats.map((s) => s.text.split(":")[0]), ["Лук", "Шлем, нагрудник, перчатки, сапоги"]);
+  const orb = ask(coin("Сфера хаоса")); assert.deepEqual(orb.facts, []); assert.match(orb.notes[0], /случайным свойством/);
 });

@@ -29,13 +29,16 @@ for row in things.values():
 
 # tops: свойства путевых камней для строки поиска. Худшее число в каждой группе уровней (1–5, 6–10, 11–15, 16) и строки, как их пишет игра.
 GROUPS = ["map_key_low", "map_key_medium", "map_key_high", "map_key_highest"]
-maps, tops, russian = {}, {}, load("Russian/mods.json")
+# pays: чем платит каждое свойство. Игра складывает эти числа в верхние строки камня.
+PAYS = {"map_map_item_drop_chance": "stones", "map_item_drop_rarity": "rarity", "map_pack_size": "pack", "map_monster_potency": "power", "map_number_of_magic_and_rare_packs": "rare"}
+maps, tops, pays, russian = {}, {}, {}, load("Russian/mods.json")
 for key, mod in load("mods.json").items():
     if mod["domain"] != "area" or mod["generation_type"] not in ("prefix", "suffix") or not any(w["weight"] > 0 for w in mod["spawn_weights"]): continue
     name = re.sub(r"^Map|\d+$", "", key)
     first = [plain(mod["text"].split("\n")[0]), plain(russian[key]["text"].split("\n")[0])]
     number = re.search(r"\((\d+)-(\d+)\)", first[0])
     top = tops.setdefault(name, [[0] * 4, *(re.sub(r"\(\d+-\d+\)|\d+", "#", t) for t in first)])
+    pays[name] = {PAYS[s["id"].split("_+%")[0]]: s["min"] for s in mod["stats"] if s["id"].split("_+%")[0] in PAYS and s["id"].endswith("_from_map")}
     for tag in (w["tag"] for w in mod["spawn_weights"] if w["weight"] > 0):
         for i in ([GROUPS.index(tag)] if tag in GROUPS else range(4)): top[0][i] = max([int(n) for n in number.groups()] if number else [0])
     for text in (mod["text"], russian[key]["text"]):
@@ -43,5 +46,5 @@ for key, mod in load("mods.json").items():
             maps[norm(line)] = "Reward" if re.search(r"Waystones found|Rarity of Items|Pack size|Magic and Rare Monsters|chance of Monster Modifiers|путевых камней|редкости находимых|размера групп|волшебных и редких|шанса появления свойств", plain(line)) \
                 else "Effectiveness" if re.search(r"more Effectiveness|эффективности монстров", plain(line)) else name
 rows = lambda d: "{\n" + ",\n".join(f"{json.dumps(k, ensure_ascii=False)}:{json.dumps(v, ensure_ascii=False)}" for k, v in sorted(d.items())) + "\n}"
-out.write_text('{"things":' + rows(things) + ',\n"maps":' + rows(maps) + ',\n"tops":' + rows(tops) + "}\n")
+out.write_text('{"things":' + rows(things) + ',\n"maps":' + rows(maps) + ',\n"tops":' + rows(tops) + ',\n"pays":' + rows(pays) + "}\n")
 print(len(things), len(maps))
