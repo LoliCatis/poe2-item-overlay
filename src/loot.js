@@ -93,16 +93,16 @@ function judgeCurrency(t, { worn, profile }) {
 const FITS = { bow: ["Bow", "Crossbow Bow or Spear", "Martial Weapon", "Martial Weapon Wand or Staff", "Martial Or Caster Weapon"], helmet: ["Helmet", "Armour"], body_armour: ["Body Armour", "Armour"], gloves: ["Gloves", "Armour"], boots: ["Boots", "Armour"] };
 const SLOT = { bow: "Лук", helmet: "Шлем", body_armour: "Нагрудник", gloves: "Перчатки", boots: "Сапоги" };
 const ELEMENT = { fire: /сопротивлению огню/i, cold: /сопротивлению холоду/i, lightning: /сопротивлению молнии/i, chaos: /сопротивлению хаосу/i };
-function judgeRune(t, { resists }) {
+function judgeRune(t, { resists, later }) {
   // Места с одинаковым действием сводим в одну строку.
   const same = new Map();
   for (const [slot, keys] of Object.entries(FITS)) { const text = ["All", ...keys].flatMap((k) => t.runes?.[k] || []).join("; "); if (text) same.set(text, [...(same.get(text) || []), SLOT[slot]]); }
   const stats = [...same].map(([text, slots]) => ({ text: `${slots.map((s, i) => (i ? s.toLowerCase() : s)).join(", ")}: ${text}`, ref: "", weight: 0, grade: "unknown", label: "", key: Object.keys(ELEMENT).find((k) => ELEMENT[k].test(text)) }));
   const base = { name: t.ru, base: "Усилитель в гнездо вещи", icon: "jewel", rarity: "other", stats, facts: [], notes: ["Из гнезда её не вынуть, только заменить другой."] };
   if (!stats.length) return { ...base, advice: { label: "Тебе не подходит", tone: "trash", why: "она для другого оружия или щита" } };
-  const key = stats.map((s) => s.key).find(Boolean), names = { ...NAME, chaos: "хаос" };
-  if (key && resists[key] < 75) return { ...base, advice: { label: "Пригодится", tone: "good", why: `${names[key]} у тебя ${resists[key]}%, до предела есть куда расти` } };
-  if (key) return { ...base, advice: { label: "Пока не нужна", tone: "mid", why: `${names[key]} у тебя уже ${resists[key]}%` } };
+  const key = stats.map((s) => s.key).find(Boolean), names = { ...NAME, chaos: "хаос" }, has = (k) => (later ? `после кампании ${names[k]} будет ${resists[k]}%` : `${names[k]} у тебя ${resists[k]}%`);
+  if (key && resists[key] < 75) return { ...base, advice: { label: "Пригодится", tone: "good", why: `${has(key)}, до предела есть куда расти` } };
+  if (key) return { ...base, advice: { label: "Пока не нужна", tone: "mid", why: `${has(key)}, это предел` } };
   return { ...base, advice: { label: "Можно вставить", tone: "good", why: "подходит к твоему снаряжению, эффекты ниже" } };
 }
 

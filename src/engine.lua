@@ -533,6 +533,9 @@ function commands.load(q)
 	local main = env and env.player and env.player.mainSkill
 	local repeats = nil
 	if main and main.skillTypes then repeats = main.skillTypes[SkillType.Barrageable] and true or false end
+	-- Скорость снарядов прибавляет урон только через колчан, поддержку или талант. Тогда она уже внутри него.
+	local mods = main and main.skillModList
+	if mods and (mods:Flag(main.skillCfg, "ProjectileSpeedAppliesToBowDamage") or mods:Flag(main.skillCfg, "ProjectileSpeedAppliesToProjectileDamage")) then now.FlightDamage = 1 end
 	return { base = now, detail = ok and detail or nil, repeats = repeats, skill = skill, skills = names, unknown = unknown, used = pointsUsed(), given = given, marked = marked, absent = absent, plant = treeState(q.xml) }
 end
 -- Гнёзда самоцветов: открытые и те, до которых недалеко. У гнезда нет имени, поэтому называем ближайшие крупные таланты.
