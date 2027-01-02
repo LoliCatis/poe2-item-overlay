@@ -157,3 +157,6 @@ kbd{font:600 16px/1 "Fira Sans",sans-serif;padding:5px 8px;border:1px solid var(
 .market li svg{width:16px;height:16px;margin-top:3px;color:var(--c)}
 /* Ответ о странице торговли поверх браузера */
 .site p{margin:0 0 6px}.site .sum strong{color:var(--gold);font-size:24px;margin-right:8px}.site .warn{color:#e8a05c}
+/* Чужая вещь: что в ней ценят покупатели. «Не для твоего билда» мелко, потому что главное решение ниже. */
+.tags>.other{color:var(--dim);font-weight:400}
+.market .sell{margin-top:6px}.market .sell h3{margin:0 0 2px}.market .sell li{grid-template-columns:20px minmax(0,1fr) auto;gap:0 10px;padding:2px 0}.market .sell li svg{width:20px;height:20px;margin-top:1px}.market .sell li b{color:var(--c)}

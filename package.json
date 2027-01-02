@@ -1,7 +1,7 @@
 {
   "name": "poe2-item-overlay",
   "productName": "PoE2 Item Overlay",
-  "version": "0.42.0",
+  "version": "0.43.0",
   "description": "Оценка вещей Path of Exile 2 поверх игры",
   "author": "LoliCatis",
   "private": true,

@@ -201,10 +201,16 @@ const STALL = { "сфера хаоса": "chaos", "chaos orb": "chaos", "сфе�
 const STALL_LINE = new RegExp(`^(?:[^:\\n]{1,20}:\\s*)?(\\d+)\\s*[xх×]?\\s*(${Object.keys(STALL).join("|")})\\s*$`, "im");
 function stallAsk(text) {
   const m = STALL_LINE.exec(String(text));
-  return m && +m[1] > 0 ? { amount: +m[1], currency: STALL[m[2].toLowerCase()], firm: true } : null;
+  return m && +m[1] > 0 ? { amount: +m[1], currency: STALL[m[2].toLowerCase()], firm: true } : shopAsk(text);
+}
+// Цена у торговцев игры: дань ритуала или золото, «Цена: 1 000 дани». В другую валюту не переводим, такого курса нигде нет.
+const SHOP_LINE = /^(?:[^:\n\d]{1,20}:\s*)?(\d[\d \u00a0\u202f.,]*?)[ \u00a0\u202f]*[xх×]?[ \u00a0\u202f]*(дан[ьи]|(?:ritual )?tribute|золот[оа]|gold)[ \t]*\r?$/im;
+function shopAsk(text) {
+  const m = SHOP_LINE.exec(String(text)), amount = m && Number(m[1].replace(/\D/g, ""));
+  return amount > 0 ? { amount, currency: /дан|tribute/i.test(m[2]) ? "tribute" : "gold", firm: true, shop: true } : null;
 }
 // Сама строка цены для журнала. Имени продавца и чужого текста в ней нет.
-const priceLine = (text) => (/~(?:b\/o|price)\s+[\d.,/]+\s+[a-z-]+/i.exec(String(text)) || STALL_LINE.exec(String(text)) || [""])[0].trim();
+const priceLine = (text) => (/~(?:b\/o|price)\s+[\d.,/]+\s+[a-z-]+/i.exec(String(text)) || STALL_LINE.exec(String(text)) || SHOP_LINE.exec(String(text)) || [""])[0].trim();
 function askOf(text) {
   const m = String(text).match(/~(b\/o|price)\s+(\d+(?:[.,]\d+)?)(?:\/(\d+(?:[.,]\d+)?))?\s+([a-z][a-z-]*)/i), n = (s) => parseFloat(s.replace(",", "."));
   const amount = m && n(m[2]) / (m[3] ? n(m[3]) : 1);

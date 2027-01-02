@@ -1093,7 +1093,8 @@ let again = null; // как перерисовать то, что сейчас �
 function showOther(item, at) {
   const r = { name: item.name, base: item.base, rarity: item.rarity, icon: "other", stats: [], facts: [], slot: "", grade: "unknown", loot: true };
   again = () => showOther(item, shownAt);
-  show({ ...r, advice: { label: "Не для твоего билда", why: `${item.itemClass ? `${item.itemClass}: ` : ""}для себя такие вещи не оцениваю`, tone: "unknown" }, market: valued(item) }, at);
+  const value = valued(item);
+  show({ ...r, foreign: true, sold: !!asks.get(item), advice: value.sale, market: value }, at);
 }
 
 // Одно нажатие игрока: одно Ctrl+C и одно чтение буфера. Обе клавиши берут вещь под курсором заново,

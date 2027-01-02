@@ -83,6 +83,21 @@ function ownMods(item, base) {
   return item.mods.map((m) => named(m, base?.table.slot)).filter((m) => { if (m.rune || IDLE.test(m.ref)) return false; const i = left.indexOf(m.ref); if (i < 0) return true; left.splice(i, 1); return false; });
 }
 
+// Оценка каждого свойства глазами покупателя: нужно ли оно кому-то и хорошее ли у него число.
+// Где ступень одна (самоцветы), смотрим место числа в её пределах.
+const MARKS = { top: "сильное", mid: "среднее", trash: "слабое", unknown: "спрос не знаю" };
+function saleOf(table, seen, unknown, wanted, young) {
+  const share = (m) => { const t = m.of === 1 && table.mods[m.key]?.tiers[0][1], [a, b] = t ? [Math.min(...t.map(Math.abs)), Math.max(...t.map(Math.abs))] : [0, 0]; return b > a ? Math.min(1, Math.max(0, (Math.abs(m.value) - a) / (b - a))) : young ? m.young : m.q; };
+  const list = seen.map((m) => {
+    if (m.q == null || (m.of > 1 && m.q >= STRONG && !wanted(m))) return { text: m.text, ref: m.ref, grade: "unknown", mark: MARKS.unknown, step: "" };
+    if (wanted(m) < 2) return { text: m.text, ref: m.ref, grade: "", mark: "", step: "" };
+    const q = share(m), grade = q >= STRONG ? "top" : q >= FAIR ? "mid" : "trash";
+    return { text: m.text, ref: m.ref, grade, mark: MARKS[grade], step: young ? "для своего уровня" : m.of > 1 ? (m.rank === 1 ? "лучшая ступень" : `${m.rank}-я ступень из ${m.of}`) : "" };
+  });
+  const order = ["top", "mid", "trash", "unknown", ""];
+  return [...list, ...unknown.map((text) => ({ text, ref: "", grade: "unknown", mark: MARKS.unknown, step: "" }))].sort((a, b) => order.indexOf(a.grade) - order.indexOf(b.grade));
+}
+
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 // Разбор вещи: что в ней сильного и кому это нужно. Возвращает null, если это не снаряжение.
 function worth(item) {
@@ -93,7 +108,11 @@ function worth(item) {
   if (item.rarity === "unique") return out("check", { why: "у уникальной вещи ценность в её особых свойствах, по обычным её не судят", rules: ["VAL-U1"] });
   if (!["normal", "magic", "rare"].includes(item.rarity)) return null;
   if (!base) return out("check", { why: "не узнал основу этой вещи", rules: ["VAL-00"] });
-  if (base.table.slot === "jewel" && item.rarity !== "normal") { const j = jewelWorth(item); return out(j.level, { craft: "", strange: 0, brief: true, ...j }); }
+  if (base.table.slot === "jewel" && item.rarity !== "normal") {
+    const j = jewelWorth(item), all = new Map(item.mods.map((m) => [m.ref, m.value])), main = new Set(j.main);
+    const sale = saleOf(base.table, item.mods.map((m) => ({ ...m, ...(rankOf(base.table, m, all) || { of: 1, q: 0.5, key: "" }) })), item.unknown, (m) => (main.has(m.text) ? 3 : 1));
+    return out(j.level, { craft: "", strange: 0, brief: true, ...j, sale });
+  }
   const { table } = base, slot = table.slot, lvl = item.props.ilvl || 0, rules = [];
   const mods = ownMods(item, base), refs = new Map(mods.map((m) => [m.ref, m.value]));
   const seen = whole(mods.map((m) => ({ ...m, ...(rankOf(table, m, refs, lvl) || { q: null }) })), table, slot);
@@ -145,7 +164,7 @@ function worth(item) {
   // --- Вывод ---
   const names = (list) => [...new Set(list)].slice(0, 3);
   const builds = names(fits.filter((f) => f.own && f.sum >= best.sum * 0.8 && (f.key || f.strong >= 2)).map((f) => f.name));
-  const rest = { good, builds, craft, strong: top, strange: strange.length };
+  const rest = { sale: saleOf(table, seen, item.unknown, wanted), good, builds, craft, strong: top, strange: strange.length };
   const say = (level, why, ids) => out(level, { ...rest, why, rules: [...ids, ...rules] });
   if (alone.length) return say("dear", alone[0].why, alone.map((x) => x.id));
   if (top >= 3 && (best.key || top >= 4)) return say("dear", `${top} сильных свойства для одного билда`.replace(/^([5-9]) сильных свойства/, "$1 сильных свойств"), ["VAL-R1"]);
@@ -171,7 +190,7 @@ function worth(item) {
   // Для прокачки хватает того, что вещь сильна на своём уровне. Покупают её чаще в начале лиги, поэтому это слабее всех прежних выводов.
   if (item.rarity === "rare" && lvl >= EARLY_FROM && lvl <= EARLY_TO) {
     const young = DEMAND.archetypes.filter((a) => !a.slots || a.slots.includes(slot)).map((a) => ({ name: a.name, mine: seen.filter((m) => a.wants[m.ref] >= 2 && m.young >= STRONG) })).sort((x, y) => y.mine.length - x.mine.length)[0];
-    if (young?.mine.length >= EARLY_OF) return out("early", { ...rest, good: young.mine.map((m) => ({ text: m.text, ref: m.ref, mark: "почти предел для этого уровня", rank: m.rank })), builds: [young.name], why: `почти предел для вещи ${lvl} уровня: нужных свойств ${young.mine.length}. Такие берут на прокачку, чаще в начале лиги`, rules: ["VAL-L1"] });
+    if (young?.mine.length >= EARLY_OF) return out("early", { ...rest, sale: saleOf(table, seen, item.unknown, wanted, true), good: young.mine.map((m) => ({ text: m.text, ref: m.ref, mark: "почти предел для этого уровня", rank: m.rank })), builds: [young.name], why: `почти предел для вещи ${lvl} уровня: нужных свойств ${young.mine.length}. Такие берут на прокачку, чаще в начале лиги`, rules: ["VAL-L1"] });
   }
   const some = seen.filter((m) => m.q >= FAIR && wanted(m) >= 2).reduce((n, m) => n + (m.lines || 1), 0);
   if (good.length || some >= 2) return say("plain", good.length ? "сильное свойство одно, остальное слабое" : "свойства нужные, но средние", ["VAL-R4"]);

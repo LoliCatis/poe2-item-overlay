@@ -49,14 +49,14 @@ function fitting(mods, build) {
 function jewelWorth(item) {
   const mods = item.mods.map((m) => { const ref = plainRef(m.ref); return { text: m.text, ref, tags: tagsOf(ref), minor: !STRONG.test(ref) || WEAK.test(ref) }; });
   const main = mods.filter((m) => !m.minor), fits = BUILDS.map((b) => ({ name: b.name, mods: fitting(main, b) })).sort((a, b) => b.mods.length - a.mods.length);
-  const top = fits[0].mods.length, builds = fits.filter((f) => f.mods.length === top && top >= ENOUGH).map((f) => f.name), good = (list) => list.map((m) => ({ text: m.text, ref: m.ref, mark: "" }));
-  if (top >= ENOUGH) return { level: "hope", why: `свойств для одного билда: ${top}`, builds: builds.length > 3 ? [] : builds, good: good(fits[0].mods), rules: ["VAL-J1"] };
+  const top = fits[0].mods.length, builds = fits.filter((f) => f.mods.length === top && top >= ENOUGH).map((f) => f.name), good = (list) => list.map((m) => ({ text: m.text, ref: m.ref, mark: "" })), worthy = mods.filter((m) => !m.minor || PRIZED.test(m.ref)).map((m) => m.text);
+  if (top >= ENOUGH) return { main: worthy, level: "hope", why: `свойств для одного билда: ${top}`, builds: builds.length > 3 ? [] : builds, good: good(fits[0].mods), rules: ["VAL-J1"] };
   const prized = mods.filter((m) => PRIZED.test(m.ref));
-  if (prized.length) return { level: "check", label: "Не уверен в цене", why: `такое свойство ценят отдельно: ${prized[0].text}`, builds: [], good: good(prized), rules: ["VAL-J3"] };
+  if (prized.length) return { main: worthy, level: "check", label: "Не уверен в цене", why: `такое свойство ценят отдельно: ${prized[0].text}`, builds: [], good: good(prized), rules: ["VAL-J3"] };
   // Непонятое свойство важно, только если с ним набралось бы на один билд.
-  if (item.unknown.length && top + item.unknown.length >= ENOUGH) return { level: "check", label: "Не уверен в цене", why: "одно из свойств мне незнакомо, остальные друг другу подходят", builds: [], good: [], rules: ["VAL-00"] };
+  if (item.unknown.length && top + item.unknown.length >= ENOUGH) return { main: worthy, level: "check", label: "Не уверен в цене", why: "одно из свойств мне незнакомо, остальные друг другу подходят", builds: [], good: [], rules: ["VAL-00"] };
   const sides = [...new Set(mods.flatMap((m) => m.tags.slice(0, 1)))].map((t) => NAME[t]), split = top < main.length && sides.length > 1;
   const why = split ? `свойства для разных билдов: ${sides.slice(0, 3).join(", ")}` : !main.length ? "одни мелкие свойства" : item.rarity === "magic" ? "свойств мало, у редких самоцветов их до четырёх" : top > 1 ? "одному билду полезны только два свойства" : top ? "одному билду полезно только одно свойство" : "свойства для редких умений";
-  return { level: "plain", label: "Рядовой", why, builds: [], good: [], rules: ["VAL-J2"] };
+  return { main: worthy, level: "plain", label: "Рядовой", why, builds: [], good: [], rules: ["VAL-J2"] };
 }
 module.exports = { jewelWorth, tagsOf };
