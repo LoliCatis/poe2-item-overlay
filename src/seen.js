@@ -13,23 +13,54 @@ const { owned, lost, trim, clean: cleanHave } = require("./stock");
 const GO = new Set(["Надень", "Надень с оговоркой", "Вероятно лучше", "Вставь", "Вероятно поможет"]);
 const { levelOf, quickLevel, againLost, unseen, contest, comfort, holes, risky, seal, WORDS, TONE } = require("./advice");
 
-// Редкую вещь узнаём по имени: после перековки это она же, старая запись не нужна. Но имена складываются случайно и повторяются.
-// Уровень предмета перековка не меняет, а почти все свойства разом сменить не может: разошлось это, значит перед нами другая вещь.
+// Похожа на ту же редкую вещь: имя, основа и уровень предмета те же, и хотя бы треть свойств общая. Имена складываются случайно
+// и повторяются, поэтому сходства мало: без чисел это только повод спросить игрока.
+const own = (x) => new Map(x.mods.filter((m) => m.ref && !m.rune).map((m) => [m.ref, JSON.stringify(m.values?.length ? m.values : m.value)]));
+const level = (a, b) => !a.props?.ilvl || !b.props?.ilvl || a.props.ilvl === b.props.ilvl; // уровень предмета не меняет ни одна сфера
+// Ровно та же вещь. Сверяем и края разброса: «от 3 до 10» и «от 4 до 9» в среднем одинаковы.
+function copy(a, b) {
+  if (!level(a, b) || !sameItem(a, b)) return false;
+  const y = new Map(b.mods.map((m) => [m.ref, m.values]));
+  return a.name !== b.name || a.mods.every((m) => !m.values?.length || !y.get(m.ref)?.length || a.mods.filter((x) => x.ref === m.ref).length > 1 || JSON.stringify(m.values) === JSON.stringify(y.get(m.ref)));
+}
+function alike(a, b) {
+  if (a.rarity !== "rare" || b.rarity !== "rare") return false;
+  if (a.slot !== b.slot || a.name !== b.name || a.base !== b.base || !level(a, b)) return false;
+  const x = own(a), y = own(b), least = Math.min(x.size, y.size);
+  return least < 2 || [...x.keys()].filter((ref) => y.has(ref)).length >= least / 3;
+}
+// Та же вещь после перековки или с новой руной. Сферы меняют одно свойство, остальные числа остаются точно прежними.
+// Разошлись числа сразу у двух свойств, значит перед нами другая вещь: её запись не заменяет первую.
+// Сфера, которая меняет все числа разом, от другой вещи не отличима. Тогда храним обе и даём объединить их в «Истории».
 function again(a, b) {
-  if (a.rarity !== "rare" || b.rarity !== "rare") return sameItem(a, b);
-  if (a.slot !== b.slot || a.name !== b.name || a.base !== b.base || (a.props?.ilvl && b.props?.ilvl && a.props.ilvl !== b.props.ilvl)) return false;
-  const own = (x) => new Set(x.mods.filter((m) => m.ref && !m.rune).map((m) => m.ref)), x = own(a), y = own(b), least = Math.min(x.size, y.size);
-  return least < 2 || [...x].filter((ref) => y.has(ref)).length >= least / 3;
+  if (copy(a, b) || (level(a, b) && sameBody(a, b))) return true;
+  if (!alike(a, b)) return false;
+  const x = own(a), y = own(b), both = [...x.keys()].filter((ref) => y.has(ref)), exact = both.filter((ref) => x.get(ref) === y.get(ref)).length;
+  return both.length - exact <= 1 && exact >= 1 && exact >= Math.min(x.size, y.size) / 3;
+}
+// Прежняя запись, которую новая, возможно, заменяет: { номер новой: номер прежней }.
+function twins(seen) {
+  const out = {};
+  seen.forEach((s, i) => { const t = seen.slice(0, i).findLast((o) => alike(o.item, s.item)); if (t) out[s.id] = t.id; });
+  return out;
 }
 
 // Номер записи не повторяется никогда, даже после «Забыть» и перезапуска: по номерам хранятся посчитанные комплекты и улучшения.
 let lastId = 0;
-// Отметка «есть у меня» переходит к новой записи. Проданную или выброшенную снова видно в игре: наличие опять не известно.
+// Увидел ту же вещь ещё раз: номер записи и отметка «есть у меня» остаются. Проданную или выброшенную снова видно в игре: наличие опять не известно.
 // worn: какие записи лежат на персонаже, их предел истории не трогает.
 function remember(seen, item, time = Date.now(), worn) {
-  const id = lastId = Math.max(Date.now(), lastId + 1, ...seen.map((s) => s.id + 1));
-  const old = seen.filter((s) => again(s.item, item)), mark = old.find(owned);
-  return trim([...seen.filter((s) => !old.includes(s)), { id, time, item, ...(mark ? { have: mark.have, haveAt: mark.haveAt, ...(mark.haveBy ? { haveBy: mark.haveBy } : {}) } : {}) }], worn);
+  const same = seen.filter((s) => copy(s.item, item)), near = same.length ? null : seen.findLast((s) => again(s.item, item)), old = near ? [near] : same;
+  const mark = old.find(owned), before = mark || old.at(-1);
+  if (!before) lastId = Math.max(Date.now(), lastId + 1, ...seen.map((s) => s.id + 1));
+  return trim([...seen.filter((s) => !old.includes(s)), { id: before ? before.id : lastId, time, item, ...(mark ? { have: mark.have, haveAt: mark.haveAt, ...(mark.haveBy ? { haveBy: mark.haveBy } : {}) } : {}) }], worn);
+}
+// Игрок сказал, что это одна вещь после перековки: прежняя запись уходит, её отметка переходит к новой.
+function merge(seen, id, from) {
+  const s = seen.find((x) => x.id === id), o = seen.find((x) => x.id === from);
+  if (!s || !o || s === o) return seen;
+  const take = !s.have && owned(o) ? { have: o.have, haveAt: o.haveAt, ...(o.haveBy ? { haveBy: o.haveBy } : {}) } : {};
+  return seen.filter((x) => x !== o).map((x) => (x === s ? { ...s, ...take } : x));
 }
 
 function clean(raw) {
@@ -224,4 +255,4 @@ function rankFlasks(list, known, profile) {
 const unruned = kept((mods) => mods.filter((m) => !m.rune)), bare = (x) => ({ ...x, mods: unruned(x.mods) });
 const sameBody = (a, b) => a.slot === b.slot && (unruned(a.mods).length < a.mods.length || unruned(b.mods).length < b.mods.length) && sameItem(bare(a), bare(b));
 
-module.exports = { GO, LOSES, sameBody, remember, clean, rank };
+module.exports = { twins, merge, GO, LOSES, sameBody, remember, clean, rank };

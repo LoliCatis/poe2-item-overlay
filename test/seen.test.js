@@ -21,7 +21,7 @@ test("без расчёта советуем осторожно, лучшая о
   assert.equal(list.at(-1).name, "Bad");
 });
 test("перекованная вещь заменяет старую запись, номера не повторяются", () => {
-  const seen = all(ring("A", 50, 20), ring("B", 60, 20), ring("A", 90, 30));
+  const seen = all(ring("A", 50, 20), ring("B", 60, 20), ring("A", 50, 30));
   assert.deepEqual(seen.map((s) => s.item.name), ["B", "A"]);
   // Забытая запись не отдаёт свой номер следующей: по нему хранятся посчитанные комплекты.
   const gone = seen[1], next = remember(seen.slice(0, 1), ring("C", 10, 10));

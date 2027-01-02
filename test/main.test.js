@@ -409,3 +409,99 @@ test("талант, отмеченный взятым, уходит в расч�
   assert.deepEqual(ipc.character().way.marks, []);
   assert.ok(Array.isArray(ipc.character().next));
 });
+
+// --- OVR-AUDIT-002 ---
+const stored = (name) => { try { return JSON.parse(fs.readFileSync(path.join(home, "seen.json"), "utf8")).filter((s) => s.item.name === name); } catch { return []; } };
+// Отвечает движком на всё, кроме того, что оставили без ответа: вещь даёт столько урона, сколько записано в gives.
+const gives = { Alpha: 1300, Beta: 1200, Gamma: 1250 };
+const nameOf = (item) => JSON.stringify(item).match(/Alpha|Beta|Gamma/)?.[0];
+function serve(hold = () => false) {
+  const seenCmds = [];
+  const timer = setInterval(() => {
+    for (let i = 0; i < asked.length; i++) {
+      const q = asked[i];
+      if (hold(q)) continue;
+      asked.splice(i--, 1);
+      seenCmds.push(q);
+      const dps = (items) => Math.max(1000, ...items.map((x) => gives[nameOf(x)] || 900));
+      if (q.cmd === "swap") swap(q, gives[nameOf(q.item)] || 900, 1000);
+      else if (q.cmd === "start") reply(q, {});
+      else if (q.cmd === "load") reply(q, { base, skill: "Bow Shot", skills: ["Bow Shot"], unknown: [] });
+      else if (["sets", "runes"].includes(q.cmd)) reply(q, { list: q.sets.map((s) => { const n = dps((s.items || s).map((x) => q.items[x.key])), o = { ...numbers(n, 1000), HitDPS: n, HitBossDPS: n }; return q.cmd === "runes" && q.later ? { ...o, later: o } : o; }) });
+      else reply(q, { error: "не в этом тесте" });
+    }
+  }, 2);
+  return { cmds: seenCmds, stop: () => clearInterval(timer) };
+}
+const shownNames = (r) => r.list.flatMap((s) => s.items.map((i) => i.name));
+
+test("OVR-003: продал, увидел в игре снова, вернул как было: прежнее наличие на месте", async () => {
+  const s = serve();
+  try {
+    await press("F6", ring("Alpha", 71));
+    await until(() => stored("Alpha")[0]?.have === "yes");
+    const { id } = stored("Alpha")[0];
+    ipc.have([id], "stash");
+    ipc.have([id], "sold");
+    await press("F4", ring("Alpha", 71));
+    await until(() => stored("Alpha")[0]?.have === undefined);
+    assert.equal(stored("Alpha")[0].id, id, "запись та же");
+    ipc.undoHave();
+    assert.deepEqual(stored("Alpha").map((x) => x.have), ["stash"]);
+    // Отметка новее той, которую отменяют, остаётся.
+    ipc.have([id], "sold");
+    await press("F5", ring("Alpha", 71));
+    ipc.undoHave();
+    assert.equal(stored("Alpha")[0].have, "yes");
+    ipc.unwear(ipc.character().worn.find((w) => w.name === "Alpha").place);
+  } finally { s.stop(); }
+});
+test("OVR-001: после продажи ни комплект, ни замены к рунам проданное не советуют, и ответ тот же, что с нуля", async () => {
+  const s = serve();
+  try {
+    await press("F4", ring("Alpha", 71));
+    await press("F4", ring("Beta", 72));
+    await press("F4", ring("Gamma", 73));
+    await until(() => ipc.character().settled);
+    const ask = async () => { ipc.sets(); ipc.runes(); return until(() => { const c = ipc.character(); ipc.sets(); ipc.runes(); return c.sets && c.runes.result && !c.runes.result.busy && !c.runes.result.partial && c; }); };
+    const all = await ask();
+    assert.ok(shownNames(all.sets).includes("Alpha"));
+    assert.ok(all.runes.result.next.some((x) => x.name === "Alpha"));
+    // Вкладки закрыты, заново никто не спрашивает.
+    ipc.have([row("Alpha").id], "sold");
+    const after = ipc.character();
+    assert.equal(after.sets, null);
+    assert.ok(!after.runes.result?.next.length);
+    const fresh = await ask();
+    assert.ok(!shownNames(fresh.sets).includes("Alpha") && shownNames(fresh.sets).length);
+    assert.ok(!fresh.runes.result.next.some((x) => x.name === "Alpha"));
+    // Смена выбора «из чего советовать» это тоже другие кандидаты.
+    ipc.save({ pool: "own" });
+    assert.equal(ipc.character().sets, null);
+    assert.ok(!ipc.character().runes.result?.next.length);
+    ipc.save({ pool: "all" });
+    ipc.undoHave();
+    assert.deepEqual(shownNames((await ask()).sets), shownNames(all.sets));
+  } finally { s.stop(); }
+});
+test("OVR-002: после F5 комплект и руны ждут только свои вещи, а итог тот же, что после полного расчёта", async () => {
+  const s = serve();
+  try {
+    ipc.have(["Alpha", "Beta"].map((n) => row(n).id), "yes");
+    ipc.save({ pool: "own" });
+    // Чужая история: смотрел, но не твоё. Комплекту она не нужна.
+    for (let i = 0; i < 60; i++) await press("F4", ring(`Delta${i}`, 75).replace("Item Class: Rings", "Item Class: Amulets").replace("Gold Ring", "Gold Amulet"));
+    await until(() => ipc.character().settled);
+    await press("F5", ring("Gamma", 73));
+    const now = await until(() => { ipc.sets(); const c = ipc.character(); return c.sets && c; });
+    assert.equal(now.settled, false, "история ещё не посчитана");
+    assert.ok(shownNames(now.sets).includes("Alpha"));
+    const set = await until(() => { ipc.runes(); const r = ipc.character().runes.result; return r && !r.busy && !r.partial && r; });
+    const full = await until(() => { const c = ipc.character(); return c.settled && c; });
+    ipc.sets();
+    assert.deepEqual((await until(() => ipc.character().sets)).list, now.sets.list);
+    ipc.runes();
+    assert.deepEqual((await until(() => { const r = ipc.character().runes.result; return r && !r.busy && !r.partial && r; })).next, set.next);
+    assert.ok(full);
+  } finally { s.stop(); ipc.save({ pool: "all" }); }
+});

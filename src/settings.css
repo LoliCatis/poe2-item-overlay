@@ -119,6 +119,7 @@ main{flex:1}
 .log>svg{width:32px;height:32px;color:var(--dim)}
 .log small{display:block;font-size:16px;color:var(--dim)}
 .log b{color:var(--c)}.log .open{border:0;background:none;text-align:left;padding:0;font-weight:500}.log .open:hover{color:var(--gold)}
+.log .twin{grid-column:2/-1;margin:0;font-size:16px;color:var(--dim)}
 .log time{color:var(--dim);white-space:nowrap}
 /* Дерево */
 .talents{padding-left:26px;margin:10px 0 0}.talents li{padding:10px 0;border-top:1px solid var(--line)}

@@ -209,8 +209,9 @@ function poolBar(c) {
 const NOTHING = (c) => `Здесь только то, что ты отметил. Нажми ${c.profile.haveKey} на своей вещи в игре или разбери список в «Истории».`;
 // Короткий список дел. Каждое ведёт туда, где о нём сказано подробно.
 function nextPlate(c) {
-  // Руны и талант считаем, когда история уже посчитана: вещь под курсором и находки важнее.
-  if (c.exact.on && c.settled) { window.api.runes(); if (c.room && (!c.way?.ready || c.way.old)) window.api.way(); }
+  if (c.exact.on) window.api.runes();
+  // План прокачки считаем, когда история уже посчитана.
+  if (c.exact.on && c.settled) { if (c.room && (!c.way?.ready || c.way.old)) window.api.way(); }
   const busy = c.exact.on ? !c.settled || !c.room || !c.runes.result || (c.way && !c.way.ready && !c.way.error) : c.exact.busy;
   const gains = (e, about = "") => e && el("span", "gains", null, ...[["урон", e.damage], ["живучесть", e.life]].filter((x) => Math.round((x[1] || 0) * 10)).map(([n, v]) => el("span", tone(v), null, `${n} ${about}`, el("b", "", fine(v)))));
   const list = c.next.map((x) => {
@@ -268,9 +269,9 @@ function drawSets(c) {
     el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", `${placeName(i.slot, i.place)}, вместо «${c.worn.find((w) => w.place === i.place)?.name || i.old}»`))); return el("li", "", null, b); })),
     hero(s.e), s.sure.level === "high" ? null : el("div", "block", null, sureLine(s.sure)), s.price?.length ? el("p", "price", `Цена: ${s.price.join(", ")}`) : null, el("div", "block", null, ...changeTables({ ...s, exact: s.e }), ...warnings({ ...s, exact: s.e })));
   const found = !c.exact.on ? say(c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.")
-    : !r ? say("Примеряю твои находки вместе, это несколько секунд…") : r.error ? say("Посчитать не вышло. Причина записана в log.txt рядом с программой.")
+    : !r ? say(c.choice.left ? `Сначала считаю сами вещи: осталось ${c.choice.left} из ${c.choice.all}.` : "Примеряю твои находки вместе, это несколько секунд…") : r.error ? say("Посчитать не вышло. Причина записана в log.txt рядом с программой.")
     : !r.list.length ? say(c.own && !c.own.length ? NOTHING(c) : "При этих условиях лучше того, что на тебе, ничего не нашлось. Сними часть условий или посмотри в игре новые вещи.") : r.list.map(one);
-  const note = r && !r.error ? [`${MANY(r.checked, "комплект посчитан", "комплекта посчитано", "комплектов посчитано")} целиком. Это лучшие находки на каждое место, а не все возможные сочетания.`,
+  const note = r && !r.error ? [`${c.profile.pool === "own" ? "Отмечено как твои" : "Просмотрено"}, кроме надетого: ${c.choice.all}. В подбор вошли лучшие из них: ${r.from}.`, `${MANY(r.checked, "комплект посчитан", "комплекта посчитано", "комплектов посчитано")} целиком. Это лучшие находки на каждое место, а не все возможные сочетания.`,
     r.list.length && r.none.length && `Ничего достойного не нашлось для целей: ${r.none.map(list).join(", ")}.`, r.skipped && `${MANY(r.skipped, "вещь не участвует", "вещи не участвуют", "вещей не участвуют")}: свойства поняты не полностью.`, r.early && `${MANY(r.early, "вещь не участвует", "вещи не участвуют", "вещей не участвуют")}: не хватает уровня.`, c.profile.hold.includes("resists") && "С условием «Не опускать сопротивления» пропадают и комплекты, где огонь, холод или молния падают хотя бы на 1%."].filter(Boolean) : [];
   const places = Object.keys(CELLS).filter((k) => k !== "jewel" && !/^[fc]\d$/.test(k)).map((k) => wornIn(c, k)).filter(Boolean).map((w) => ({ id: w.place, name: placeName(w.slot, w.place) }));
   const group = (title, ...kids) => el("fieldset", "", null, el("legend", "", title), ...kids);
@@ -312,13 +313,15 @@ function drawHistory(c) {
   const held = document.activeElement?.dataset?.have;
   const all = [...c.seen, ...c.lost.map((s) => ({ ...s, order: 9, advice: { label: c.have[s.have], why: "в советах не участвует", tone: "unknown" } }))];
   const has = (s) => !filter.have || (filter.have === "none" ? !s.have : filter.have === "own" ? ["yes", "stash", "later"].includes(s.have) : s.have === filter.have);
-  const list = all.filter((s) => (!filter.slot || s.slot === filter.slot) && (!filter.kind || (c.seen.includes(s) && kindOf(s) === filter.kind)) && has(s)).sort((a, b) => b.id - a.id);
+  const list = all.filter((s) => (!filter.slot || s.slot === filter.slot) && (!filter.kind || (c.seen.includes(s) && kindOf(s) === filter.kind)) && has(s)).sort((a, b) => (b.time || 0) - (a.time || 0) || b.id - a.id);
   const name = (s) => (c.seen.includes(s) ? button(s.name, () => open(s.slot, s.id), "open") : el("span", "", s.name));
   const mass = list.length > 1 ? el("div", "mass", null, el("span", "", `Отметить все показанные (${list.length}):`), ...Object.entries(c.have).map(([v, t]) => button(t, () => window.api.have(list.map((s) => s.id), v)))) : null;
+  // Похожая запись старше: сферой, которая меняет все числа, или это другая вещь с тем же именем, знает только игрок.
+  const twin = (s) => { const o = c.twins[s.id] && all.find((x) => x.id === c.twins[s.id]); return o ? el("p", "twin", "Есть запись с тем же именем и другими числами. Если это одна перекованная вещь, ", button("оставь только эту", () => window.api.mergeItems(s.id, o.id), "link")) : null; };
   const back = c.undo ? el("div", "mass", null, el("span", "", `Отмечено: ${c.undo}.`), button("Вернуть как было", () => window.api.undoHave())) : null;
   $("page-history").replaceChildren(...[el("div", "filters", null, pick("slot", "Слот", [["", "Все слоты"], ...Object.entries(PLACES)]), pick("kind", "Совет", Object.entries(KINDS)), pick("have", "Наличие", [["", "Любое"], ["none", "Не отмечено"], ["own", "Всё, что есть"], ...Object.entries(c.have)]), el("p", "", `Показано ${list.length} из ${all.length}`)), mass, back,
     el("div", "plate", null, ...(list.length ? list.map((s) => el("div", `log ${s.advice.tone}`, null, icon(s.slot), el("div", "", null, name(s), el("small", "", `${PLACES[s.slot]}${s.time ? `, ${when(s.time)}` : ""}`)),
-      el("div", "why", null, el("b", "", s.advice.label), el("small", "", upper(s.advice.why))), haveBox(c, s), button("Убрать", () => window.api.forget(s.id)))) : [el("div", "block", all.length ? "Под такие условия ничего не подходит." : `Здесь появятся вещи, которые ты оценишь клавишей ${c.profile.hotkey}.`)]))].filter(Boolean));
+      el("div", "why", null, el("b", "", s.advice.label), el("small", "", upper(s.advice.why))), haveBox(c, s), button("Убрать", () => window.api.forget(s.id)), twin(s))) : [el("div", "block", all.length ? "Под такие условия ничего не подходит." : `Здесь появятся вещи, которые ты оценишь клавишей ${c.profile.hotkey}.`)]))].filter(Boolean));
   if (held) $("page-history").querySelector(`[data-have="${held}"]`)?.focus();
 }
 
@@ -504,7 +507,7 @@ function drawRunes(c) {
         r.variants.length < 2 ? null : on ? el("p", "good", "Замены ниже посчитаны поверх этих рун") : el("div", "buttons", null, button("Считать замены поверх этих рун", () => act({ pick: v.key })))); })
       : [wait(q.count ? "Ни одна обычная руна заметно не поднимает урон или живучесть." : "Вставлять некуда. Ниже посчитано, какую вещь менять первой.")]),
       r.chain.length ? plate("Выбранные замены", el("p", "", "Каждая посчитана поверх рун и прошлых замен."), el("ul", "talents rewards", null, ...r.chain.map((x) => swap(x, button("Убрать", () => act({ drop: x.id }))))), el("h3", "", "Вместе с рунами, против того, что на тебе"), stageTable(r.sum, q.twoStages)) : null,
-      plate(r.chain.length ? "Что менять дальше" : "Что менять после рун", el("p", "", r.next.length ? "Прибавка поверх того, что уже выбрано, а не к нынешнему персонажу." : r.tried ? "Поверх выбранного ни одна из просмотренных вещей заметно не помогает." : "Подходящих просмотренных вещей нет."),
+      plate(r.chain.length ? "Что менять дальше" : "Что менять после рун", el("p", "", r.partial ? `Сначала считаю сами вещи: осталось ${c.choice.left} из ${c.choice.all}.` : r.next.length ? "Прибавка поверх того, что уже выбрано, а не к нынешнему персонажу." : r.tried ? "Поверх выбранного ни одна из просмотренных вещей заметно не помогает." : "Подходящих просмотренных вещей нет."),
         r.next.length ? el("ul", "talents rewards", null, ...r.next.map((x) => swap(x, button("Добавить в план", () => act({ add: { id: x.id, place: x.place } })), button("Открыть вещь", () => open_(x))))) : null)];
   page.replaceChildren(el("div", "plan", null, el("div", `stack${r?.busy ? " stale" : ""}`, null, ...main), el("div", "stack", null, holes, rules)));
   if (focused) $("runeTier").focus();

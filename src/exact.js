@@ -231,19 +231,19 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
     const w = setsWanted, from = base;
     if (!w.ask) {
       const step = w.search.next(w.answers);
-      if (step.done) { sets = { ...w.about, ...step.value, checked: [...setsKnown.values()].filter((x) => x.usual).length }; setsWanted = null; return changed(); }
+      if (step.done) { sets = { key: w.key, ...w.about, ...step.value, checked: [...setsKnown.values()].filter((x) => x.usual).length }; setsWanted = null; return changed(); }
       w.ask = step.value;
       return;
     }
-    const { list, final } = w.ask, known = (s) => setsKnown.get(s.key)?.[final ? "final" : "usual"];
+    const { list, final } = w.ask, keyOf = (s) => (s.mark ||= s.items.map((x) => `${x.place}=${w.mark(x.id)}`).sort().join("|")), known = (s) => setsKnown.get(keyOf(s))?.[final ? "final" : "usual"];
     const part = list.filter((s) => !known(s)).slice(0, CHUNK);
-    if (!part.length) { w.answers = list.map((s) => swapped({ ...setsKnown.get(s.key).usual, ...known(s) }, base)); w.ask = null; return; }
+    if (!part.length) { w.answers = list.map((s) => swapped({ ...setsKnown.get(keyOf(s)).usual, ...known(s) }, base)); w.ask = null; return; }
     const items = {};
     for (const x of part.flatMap((s) => s.items)) items[x.id] ||= w.source(x.id);
     const r = await c.ask({ cmd: "sets", final: !!final, items, sets: part.map((s) => s.items.map((x) => ({ slot: x.place, key: String(x.id) }))) }, 30000);
     if (base !== from || job) return;
-    if (r.error) { log({ engine: "комплекты не посчитаны", error: r.error }); if (setsWanted === w) { sets = { error: r.error }; setsWanted = null; changed(); } return; }
-    part.forEach((s, i) => setsKnown.set(s.key, { ...setsKnown.get(s.key), [final ? "final" : "usual"]: r.list[i] }));
+    if (r.error) { log({ engine: "комплекты не посчитаны", error: r.error }); if (setsWanted === w) { sets = { key: w.key, error: r.error }; setsWanted = null; changed(); } return; }
+    part.forEach((s, i) => setsKnown.set(keyOf(s), { ...setsKnown.get(keyOf(s)), [final ? "final" : "usual"]: r.list[i] }));
   }
   // Руны и замены поверх них: генератор из runes.js просит наборы, одинаковые второй раз не считаем.
   const PART = 8, PART_FINAL = 3; // последний расчёт впятеро дольше, а F4 не должен ждать порцию
@@ -405,7 +405,8 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
         if (!item) {
           const asked = quests.find((x) => !x.item) ? nextQuest : setsWanted ? nextSets : wayWanted ? nextWay : gemsWanted ? nextGems : treeWanted ? nextTalents : null;
           if (asked) { await asked(quests.find((x) => !x.item)); continue; }
-          item = left.findLast((s) => s.slot === screen) || left.at(-1);
+          // Потом вещи, из которых составляют комплект: остальная история на него не влияет.
+          item = left.findLast((s) => s.slot === screen) || (eye.need && left.findLast(eye.need)) || left.at(-1);
         }
         if (!left.length) { store(); if (old) { old = null; changed(); } }
         if (!item) { if (wanted) await nextUpgrade(); else if (quests.length) await nextQuest(quests[0]); else if (roomWanted) await nextRoom(); continue; }
@@ -499,11 +500,14 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
       if (!base || job || setsKey === k) return;
       setsKey = k; sets = null;
       const source = (id) => { const item = search.item(id), q = results.get(item)?.quality; return { ...toEnglish(item), ...(q ? { quality: q } : {}) }; };
-      setsWanted = { search: search.start(), source, ask: null, answers: undefined, about };
+      // Комплекты помним по содержимому вещей: под тем же номером может лежать уже перекованная.
+      setsWanted = { key: k, search: search.start(), source, mark: (id) => idOf(search.item(id)), ask: null, answers: undefined, about };
       run();
     },
     // Персонаж сменился, а движок ещё отвечает на прошлый вопрос: старым числам уже не верим.
     sets: () => (job ? null : sets),
+    // Посчитаны ли все эти вещи. Общего settled ждать незачем: в истории есть и те, что на ответ не влияют.
+    counted: (list) => !!base && !job && list.every((s) => results.has(s)),
     settled: () => !!base && !job && items.every((s) => results.has(s)),
     room: () => (job ? null : room),
     askTree() { if (!tree && !treeWanted) { treeWanted = true; run(); } },
@@ -522,4 +526,4 @@ function createExact({ spawn, log, changed, first = () => ({}), saved = null }) 
   };
 }
 
-module.exports = { createExact, weigh, weighBoth, gain, findEngine, client, readSwap, matches, toEnglish, PLACES };
+module.exports = { idOf, createExact, weigh, weighBoth, gain, findEngine, client, readSwap, matches, toEnglish, PLACES };

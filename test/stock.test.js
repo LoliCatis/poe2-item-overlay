@@ -2,7 +2,7 @@
 // Что у игрока есть на самом деле: отметки, предел истории и разные вещи с одним именем.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { remember, clean, rank } = require("../src/seen");
+const { remember, clean, rank, twins, merge } = require("../src/seen");
 const stock = require("../src/stock");
 const { candidates } = require("../src/optimizer");
 const { DEFAULT_PROFILE } = require("../src/build");
@@ -16,7 +16,9 @@ test("разные вещи с одним именем и основой не с
   assert.equal(remember(first, ring("Doom Loop", [LIFE, COLD, FIRE], 71)).length, 2, "другой уровень предмета");
   assert.equal(remember(first, ring("Doom Loop", [MANA, DEX, INT])).length, 2, "ни одного общего свойства");
   assert.equal(remember(first, ring("Doom Loop", [LIFE, COLD, MANA])).length, 1, "сменили одно свойство");
-  assert.equal(remember(first, ring("Doom Loop", ["+61 to maximum Life", "+28% to Cold Resistance", FIRE])).length, 1, "сменили только числа");
+  assert.equal(remember(first, ring("Doom Loop", [LIFE, COLD, FIRE, MANA])).length, 1, "добавили свойство");
+  assert.equal(remember(first, ring("Doom Loop", [LIFE, FIRE])).length, 1, "убрали свойство");
+  assert.equal(remember(first, ring("Doom Loop", [LIFE, COLD, "+30% to Fire Resistance"])).length, 1, "сменили одно число");
 });
 
 test("отметка переходит к перекованной вещи, а проданная, увиденная снова, опять без отметки", () => {
@@ -61,4 +63,31 @@ test("проданная вещь не участвует в советах и �
 test("слабые поодиночке вещи доходят до подбора комплекта", () => {
   const was = { fire: 60, cold: 40, lightning: 70 }, one = (id, slot, place, life) => ({ id, name: String(id), slot, sure: { level: "high" }, compare: { place, name: "старое", exact: { damage: 0, hit: 0, life, broken: [], was, now: was } } });
   assert.deepEqual(candidates([one(1, "amulet", "Amulet", -1), one(2, "ring", "Ring 1", -8)]).list.map((x) => x.id).sort(), [1, 2]);
+});
+
+test("OVR-004: у похожих вещей разные числа: это две вещи, а не одна", () => {
+  const seen = remember([], ring("Doom Loop", [LIFE, COLD, FIRE])), other = ring("Doom Loop", ["+61 to maximum Life", "+28% to Cold Resistance", "+30% to Fire Resistance"]);
+  const own = stock.put(seen, [seen[0].id], "stash"), both = remember(own, other);
+  assert.deepEqual(both.map((s) => s.have), ["stash", undefined]);
+  // Снова посмотрел на первую: вторая на месте, номер и отметка первой тоже.
+  const again = remember(both, ring("Doom Loop", [LIFE, COLD, FIRE]));
+  assert.deepEqual(again.map((s) => [s.id, s.have]), [[both[1].id, undefined], [both[0].id, "stash"]]);
+});
+test("числа сменились у всех свойств сразу: храним обе записи, а игрок может сказать, что это одна вещь", () => {
+  const own = stock.put(remember([], ring("Doom Loop", [LIFE, COLD, FIRE])), [], ""), first = stock.put(own, [own[0].id], "stash", "", 5);
+  const both = remember(first, ring("Doom Loop", ["+61 to maximum Life", "+28% to Cold Resistance", "+30% to Fire Resistance"])), [a, b] = both;
+  assert.deepEqual(twins(both), { [b.id]: a.id });
+  const one = merge(both, b.id, a.id);
+  assert.deepEqual(one.map((s) => [s.id, s.have, s.haveAt]), [[b.id, "stash", 5]]);
+  assert.equal(merge(stock.put(both, [b.id], "yes"), b.id, a.id)[0].have, "yes", "своя отметка новой записи важнее");
+  assert.deepEqual(twins(remember(first, ring("Gale Loop", [LIFE, COLD, FIRE]))), {});
+});
+test("край разброса отличает вещи, а руна нет", () => {
+  const adds = (n) => `Adds ${n} Fire damage to Attacks`;
+  const two = remember(remember([], ring("Doom Loop", [adds("3 to 10"), "+50 to maximum Life"])), ring("Doom Loop", [adds("4 to 9"), "+55 to maximum Life"]));
+  assert.equal(two.length, 2);
+  // Магическая и уникальная вещь с новой руной это та же вещь, отметка не теряется.
+  const magic = (rune) => parseItem(`Item Class: Body Armours\nRarity: Magic\nHealthy Gladiator Armour\n--------\nArmour: 300\n--------\nSockets: S S\n--------\nItem Level: 70\n--------\n${rune ? "+14% to Cold Resistance (rune)\n--------\n" : ""}+50 to maximum Life`);
+  const seen = remember([], magic(false)), own = stock.put(seen, [seen[0].id], "yes"), after = remember(own, magic(true));
+  assert.deepEqual(after.map((s) => [s.id, s.have]), [[own[0].id, "yes"]]);
 });
