@@ -33,6 +33,7 @@ const BUILDS = [
 const STRONG = /Damage(?! Reduction)|Critical|(Attack|Cast) Speed|additional Projectile|Chain an additional|Equipped Quiver|maximum Energy Shield$|Magnitude of (Poison|Bleeding|Ailments|Shock)|(Ignite|Withered) Magnitude|Curse Magnitudes|Effect of (Small|Notable) Passive/i;
 const WEAK = /Damage is taken|Damage taken|Damaging Ailments? (on|deal)|Parry Damage|Thorns damage|if you've dealt|while you have an active Charm|Ambushing|Minions have .* Resistance/i;
 const ELEMENTS = ["fire", "cold", "lightning", "chaos", "phys"]; // билд усиливает что-то одно
+const WAYS = ["attack", "spell"]; // тотемы и ловушки бывают и такие, и такие, но в одном билде что-то одно
 // Такое ценят и в одиночку, но сколько это стоит, без цен не скажешь.
 const PRIZED = /^#% to Maximum (Fire|Cold|Lightning|Chaos|all Elemental) Resistance|^#% increased (maximum Life|Movement Speed)$|^# to Spirit$|^#% of Damage is taken from Mana before Life$/i;
 const ENOUGH = 3;
@@ -42,7 +43,8 @@ const tagsOf = (ref) => { const all = WIDE.test(ref) ? [] : TAGS.filter(([, re])
 // Больше всего свойств, которые вместе нужны этому билду.
 function fitting(mods, build) {
   const own = mods.filter((m) => m.tags.every((t) => build.tags.has(t)));
-  return ELEMENTS.map((x) => own.filter((m) => m.tags.every((t) => t === x || !ELEMENTS.includes(t)))).sort((a, b) => b.length - a.length)[0];
+  const only = (list, of) => of.map((x) => list.filter((m) => m.tags.every((t) => t === x || !of.includes(t))));
+  return only(own, WAYS).flatMap((list) => only(list, ELEMENTS)).sort((a, b) => b.length - a.length)[0];
 }
 function jewelWorth(item) {
   const mods = item.mods.map((m) => { const ref = plainRef(m.ref); return { text: m.text, ref, tags: tagsOf(ref), minor: !STRONG.test(ref) || WEAK.test(ref) }; });

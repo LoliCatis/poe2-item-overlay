@@ -654,3 +654,12 @@ test("путевой камень: F4 отвечает без записи в и
   assert.deepEqual(electron.clipboard.wrote, ipc.mapSearch(3).line ? [ipc.mapSearch(3).line] : []);
   assert.equal(ipc.mapSearch(99).group, 2);
 });
+test("«Отчего умер»: отметка хранится у персонажа, повтор в ту же минуту её заменяет", () => {
+  ipc.died("cold"); ipc.died("fire");
+  let d = ipc.character().death;
+  assert.equal(d.told.cause, "fire"); assert.equal(Object.values(ipc.character().profile.deaths).flat().length, 1);
+  ipc.died("toString"); assert.equal(ipc.character().death.told.cause, "fire");
+  ipc.died(null);
+  d = ipc.character().death;
+  assert.equal(d.told, null); assert.ok(d.causes.length > 5);
+});

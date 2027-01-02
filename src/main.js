@@ -13,6 +13,7 @@ const { pickBest, hiddenLosses } = require("./pick");
 const { own: linesOf, bar } = require("./advice");
 const outfit = require("./outfit");
 const basket = require("./basket");
+const death = require("./death");
 const { REASONS, report } = require("./disagree");
 const { openCalc } = require("./calc");
 const { remember: recall, clean, rank, sameBody, surely, altered: changedIn, reforged, twins, merge, GO, LOSES } = require("./seen");
@@ -96,6 +97,7 @@ function cleanProfile(raw) {
   out.full = raw?.full === true;
   // Новый набор у каждого персонажа свой.
   out.drafts = Object.fromEntries(Object.entries(plainObject(raw?.drafts) ? raw.drafts : {}).filter(([, d]) => plainObject(d)).map(([who, d]) => [who, Object.fromEntries(Object.entries(d).filter(([p, id]) => Object.values(PLACES).flat().includes(p) && Number.isInteger(id)))]));
+  out.deaths = Object.fromEntries(Object.entries(plainObject(raw?.deaths) ? raw.deaths : {}).map(([who, list]) => [who, death.clean(list)]).filter(([, list]) => list.length));
   out.route = route.ROUTES[raw?.route] ? raw.route : "";
   // Вид карточки.
   for (const [key, [lo, hi]] of Object.entries({ scale: [80, 160], opacity: [60, 100] })) if (Number.isFinite(raw?.[key])) out[key] = Math.max(lo, Math.min(hi, Math.round(raw[key])));
@@ -663,6 +665,7 @@ function character() {
   const sum = out.full?.sum;
   out.farmer = guided() && !profile.manual ? { on: profile.goal === "farmer" || profile.target === "farmer", ...farmer.missing({ level: p.level, now: p, after: sum ? { ...sum.now.full, chaos: sum.now.chaos } : null, drop: later(), worn: worn(), skills: build.skills, spirit: exact.state().base?.Spirit ?? build.spirit, charms: exact.state().base?.CharmLimit ?? null, gem }) } : null;
   out.aims = Object.entries(fullplan.AIMS).map(([id, name]) => ({ id, name }));
+  out.death = deathShown(found, seen, named(on));
   out.settled = exact.settled();
   return out;
 }
@@ -1160,6 +1163,20 @@ function onMaps() {
   return { resists: { fire: p.fire - drop, cold: p.cold - drop, lightning: p.lightning - drop, chaos: p.chaos }, level: p.level, caps: p.caps,
     hits: n?.hits || null, measured: n ? { fire: n.fire, cold: n.cold, lightning: n.lightning, chaos: n.chaos } : null, mana: n?.mana || null, evade: n ? n.evade : null };
 }
+// «Отчего умер». Здесь сопротивления нынешнего этапа: умер он сейчас, а не после кампании.
+function deathShown(found, list, on) {
+  const deaths = profile.deaths[owner] || [], last = deaths.at(-1), p = current(), { hits, caps } = onMaps();
+  return { causes: Object.entries(death.CAUSES).map(([id, c]) => ({ id, name: c.name })), at: last?.at || null, told: last ? death.explain(last.cause, { me: { hits, caps, resists: p, life: p.life }, ranked: found, worn: on, seen: list, charms: exact.state().base?.CharmLimit ?? null, deaths }) : null };
+}
+ipcMain.handle("died", (_, cause) => {
+  const old = profile.deaths[owner] || [], now = Date.now();
+  if (cause !== null && !Object.hasOwn(death.CAUSES, cause)) return;
+  // Передумал в течение минуты: это та же смерть. null убирает последнюю запись.
+  const rest = cause === null || (old.length && now - old.at(-1).at < 60e3) ? old.slice(0, -1) : old;
+  profile.deaths = { ...profile.deaths, [owner]: cause === null ? rest : [...rest, { cause, at: now }].slice(-death.KEEP) };
+  store();
+  pushCharacter();
+});
 // Строка поиска для тайника: пишем в буфер только по кнопке.
 ipcMain.handle("mapSearch", (_, group, copy) => {
   const r = waystone.search(onMaps(), [0, 1, 2, 3].includes(group) ? group : mapGroup);

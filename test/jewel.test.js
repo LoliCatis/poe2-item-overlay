@@ -107,3 +107,11 @@ test("скорость приспешников нужна призывател�
   const w = jewelWorth({ mods: refs.map((ref) => ({ ref, text: ref })) });
   assert.deepEqual([w.level, w.builds], ["hope", ["призыватели"]]);
 });
+test("атаки и чары в один билд не складываются, даже у тотемов и ловушек", () => {
+  const { jewelWorth } = require("../src/jewelworth");
+  const jewel = (...refs) => ({ rarity: "rare", unknown: [], mods: refs.map((ref) => ({ ref, text: ref, value: 10 })) });
+  assert.equal(jewelWorth(jewel("#% increased Attack Damage", "#% increased Cast Speed", "#% increased Totem Damage")).level, "plain");
+  assert.equal(jewelWorth(jewel("#% increased Attack Damage", "#% increased Cast Speed", "#% increased Trap Damage")).level, "plain");
+  const totem = jewelWorth(jewel("#% increased Attack Damage", "#% increased Attack Speed", "#% increased Totem Damage"));
+  assert.equal(totem.level, "hope"); assert.ok(totem.builds.includes("билды на тотемах"));
+});

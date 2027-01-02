@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld("api", {
   undoHave: () => ipcRenderer.invoke("undoHave"),
   mergeItems: (id, from) => ipcRenderer.invoke("mergeItems", id, from),
   mapSearch: (group, copy) => ipcRenderer.invoke("mapSearch", group, copy),
+  died: (cause) => ipcRenderer.invoke("died", cause),
   disagree: (id, reason) => ipcRenderer.invoke("disagree", id, reason),
   forget: (id) => ipcRenderer.invoke("forget", id),
   folder: () => ipcRenderer.invoke("folder"),

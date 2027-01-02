@@ -91,7 +91,18 @@ function drawNumbers(c) {
   const nums = [["Сила", c.now.str], ["Ловкость", c.now.dex], ["Интеллект", c.now.int]];
   if (auto) nums.unshift(["Здоровье", b.life], ["Мана", b.mana], ["Дух", b.spirit], ["Уклонение", c.evade == null ? null : `${Math.round(c.evade)}%`]);
   $("nums").replaceChildren(...nums.filter((n) => n[1] != null).map(([k, v]) => el("span", "", `${k} `, el("b", "", typeof v === "number" ? number(v) : v))), c.exact.damage ? damageNote(c.exact) : "");
+  drawDeath(c);
   drawMaps();
+}
+// «Отчего умер»: игрок выбирает, чем убило, ответ тут же.
+function drawDeath(c) {
+  const d = c.death, t = d?.told;
+  if (!d) return;
+  const go = (x) => { const b = button(null, () => open(x.slot, x.id), "swap"); b.append(icon(x.slot), el("span", "", null, el("b", "", x.name), el("small", "", upper(x.text)), x.rank ? el("small", "", x.rank === 2 ? [x.stall ? "У торговца" : "На сайте", x.price && `за ${asked(x.price).replace("сфера", "сферу")}`].filter(Boolean).join(" ") : "Видел её раньше, есть ли она у тебя, не отмечено") : null)); return el("li", "", null, b); };
+  const said = !t ? [el("p", "", "Посмотри в игре итог смерти и выбери, чем убило.")] : t.waiting ? [el("p", "", "Считаю персонажа, ответ будет через несколько секунд.")]
+    : [t.often ? el("p", "warn", t.often) : null, ...t.weak.map((x) => el("p", "", x)), t.charm?.state === "have" ? el("p", "", `${t.charm.text}: `, button(`«${t.charm.name}»`, () => open("charm", t.charm.id), "link")) : t.charm ? el("p", "", t.charm.text) : null,
+      t.list.length ? el("b", "", "Что поменять") : el("p", "", t.find), t.list.length ? el("ul", "swaps", null, ...t.list.map(go)) : null, t.tip ? el("p", "", t.tip) : null, el("small", "", `Отмечено ${when(d.at)}. Сколько бил враг, не знаю, поэтому пережить его не обещаю.`), el("div", "buttons", null, button("Убрать отметку", () => window.api.died(null)))];
+  $("death").replaceChildren(...[el("h2", "", "Отчего умер"), el("div", "ways", null, ...d.causes.map((x) => { const b = button(x.name, () => window.api.died(x.id), `btn ${t?.cause === x.id ? "on" : ""}`); b.setAttribute("aria-pressed", String(t?.cause === x.id)); return b; })), ...said].filter(Boolean));
 }
 // Строка поиска для тайника: прячет путевые камни со свойствами, которые опасны этому персонажу.
 let mapGroup = null, mapSeen = "";
