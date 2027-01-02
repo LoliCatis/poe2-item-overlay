@@ -1,33 +1,26 @@
 "use strict";
 const card = document.getElementById("card");
-// Текст вещи приходит извне, поэтому только textContent.
-function el(tag, cls, text, ...kids) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  e.append(...kids);
-  return e;
-}
-function draw(r) {
-  card.replaceChildren();
-  if (r.error) return card.append(el("div", "error", r.error));
-  const head = el("header", r.grade, null, el("b", "", r.label));
-  if (r.score != null) head.append(el("span", "", r.score, el("small", "", " из 100")));
-  const about = el("div", "about", null, el("strong", "", r.name));
-  const line = [r.base, ...r.facts].filter(Boolean).join(", ");
-  if (line) about.append(el("div", "", line));
-  const list = el("ul");
-  for (const s of r.stats) {
-    const li = el("li", s.grade, null, el("div", "", s.text), el("em", "", s.label));
-    const fill = el("div");
-    fill.style.width = `${s.fill}%`;
-    li.append(el("div", s.fill ? "bar" : "", null, ...(s.fill ? [fill] : [])), el("i", "", s.why));
-    list.append(li);
+// Все начертания загружаем сразу, а не когда они впервые понадобятся карточке. Не загрузилось: покажем запасным шрифтом.
+const fonts = Promise.allSettled([...document.fonts].map((f) => f.load()));
+window.api.onResult(async (r) => {
+  const from = performance.now();
+  document.body.style.zoom = (r.scale || 100) / 100;
+  card.style.setProperty("--o", `${r.opacity || 96}%`);
+  card.className = "card";
+  drawCard(card, r);
+  const drawn = performance.now();
+  await fonts; // иначе высота посчитается по запасному шрифту
+  const loaded = performance.now();
+  // Буквы никогда не уменьшаем. Не помещается по высоте: сначала убираем пояснения к статам,
+  // потом ставим две колонки, если они не закроют полэкрана, потом убираем подробности и меняем статы на значки.
+  const tall = () => card.getBoundingClientRect().height > screen.availHeight;
+  const fits = (cls) => { card.className = `card ${cls}`; return !tall() && card.getBoundingClientRect().width <= screen.availWidth * 0.5; };
+  if (tall() && !["dense", "wide", "wide dense"].some(fits)) {
+    drawCard(card, { ...r, full: false });
+    if (!["", "dense"].some(fits)) { drawCard(card, { ...r, full: false, strip: true }); card.className = "card dense"; }
   }
-  card.append(head, about, list);
-  if (r.notes.length) card.append(el("div", "notes", null, ...r.notes.map((n) => el("div", "", n))));
-}
-window.api.onResult((r) => {
-  draw(r);
-  window.api.size(card.getBoundingClientRect().height);
+  card.classList.toggle("movable", !!r.moving);
+  const box = card.getBoundingClientRect();
+  // Для журнала: сколько мс ждали шрифты и сколько рисовали.
+  window.api.size(box.width, box.height, { fonts: Math.round(loaded - drawn), draw: Math.round(performance.now() - loaded + drawn - from) });
 });

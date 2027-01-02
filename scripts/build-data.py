@@ -1,4 +1,4 @@
-"""Собирает src/data/{tiers,lines,bases}.json.
+"""Собирает src/data/{tiers,lines,bases,names,passives}.json.
 
 Источники:
   mods.json  https://github.com/repoe-fork/poe2 (data/mods.json)
@@ -28,7 +28,9 @@ for slot in ("body_armour", "helmet", "gloves", "boots"):
         SLOTS[f"{slot}:{a}"] = [slot, f"{a}_armour", "armour"]
 
 CATEGORY = {"Bow": "bow", "Quiver": "quiver", "Ring": "ring", "Amulet": "amulet", "Belt": "belt",
-            "Body Armour": "body_armour", "Helmet": "helmet", "Gloves": "gloves", "Boots": "boots"}
+            "Body Armour": "body_armour", "Helmet": "helmet", "Gloves": "gloves", "Boots": "boots", "Jewel": "jewel"}
+# Самоцветы: своя область свойств и метки у каждой основы. Утерянные и вневременной пропускаем: их свойства на вещи написаны иначе.
+JEWELS = {"Ruby": ["strjewel"], "Emerald": ["dexjewel"], "Sapphire": ["intjewel"], "Diamond": ["strjewel", "dexjewel", "intjewel"]}
 
 
 def rows(lang, name):
@@ -57,6 +59,22 @@ for lang in ("en", "ru"):
         if slot and r.get("namespace") == "ITEM":
             bases[r["name"]] = slot
 
+# Английские имена основ и уникальных вещей: Path of Building понимает только их.
+names = {}
+for r in rows("ru", "items.ndjson"):
+    slot = CATEGORY.get((r.get("craftable") or {}).get("category"))
+    if "name" in r and ((slot and r.get("namespace") == "ITEM") or r.get("namespace") == "UNIQUE"):
+        names[r["name"]] = r["refName"]
+
+# Русские названия крупных талантов дерева, ключ: номер таланта.
+passives = {}
+for r in rows("ru", "stats.ndjson"):
+    for stat in r.get("stats", [r]):
+        if stat.get("ref") == "Allocates #":
+            for m in stat["matchers"]:
+                if "value" in m:
+                    passives[str(m["value"])] = m["string"].replace("Активирует ", "")
+
 NUM = r"\(?-?\d+(?:\.\d+)?(?:-+\d+(?:\.\d+)?)?\)?"
 
 
@@ -75,12 +93,13 @@ def refs_of(text):
 mods = json.load(open(mods_path, encoding="utf-8"))
 tiers, skipped = {}, set()
 for mod in mods.values():
-    if mod["domain"] != "item" or mod["generation_type"] not in ("prefix", "suffix") or not mod["text"]:
+    if mod["domain"] not in ("item", "misc") or mod["generation_type"] not in ("prefix", "suffix") or not mod["text"]:
         continue
     if mod["is_essence_only"]:
         continue
     slots = []
-    for slot, tags in SLOTS.items():
+    places = SLOTS if mod["domain"] == "item" else {f"jewel:{n}": t for n, t in JEWELS.items()}
+    for slot, tags in places.items():
         weight = next((w["weight"] for w in mod["spawn_weights"] if w["tag"] in tags or w["tag"] == "default"), 0)
         if weight > 0:
             slots.append(slot)
@@ -107,7 +126,7 @@ for table in tiers.values():
     for group in table.values():
         group["tiers"].sort(key=lambda t: (t[0], t[1]))
 
-for name, data in {"tiers": {"version": version, "slots": tiers}, "lines": lines, "bases": bases}.items():
+for name, data in {"tiers": {"version": version, "slots": tiers}, "lines": lines, "bases": bases, "names": names, "passives": passives}.items():
     (out / f"{name}.json").write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
 print({k: len(v) for k, v in tiers.items()})

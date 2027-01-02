@@ -1,0 +1,992 @@
+{
+ "version": 1,
+ "patch": "1.0.1.2.3",
+ "topBase": 65,
+ "archetypes": [
+  {
+   "id": "any",
+   "name": "любой билд",
+   "slots": [
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-08 SRC-09",
+   "wants": {
+    "#% increased Movement Speed": 3,
+    "# to maximum Life": 2,
+    "#% to Fire Resistance": 2,
+    "#% to Cold Resistance": 2,
+    "#% to Lightning Resistance": 2,
+    "#% to Chaos Resistance": 2,
+    "#% to all Elemental Resistances": 2,
+    "# to Spirit": 3,
+    "#% increased maximum Life": 2,
+    "# to all Attributes": 2
+   }
+  },
+  {
+   "id": "bow",
+   "name": "лучники",
+   "slots": [
+    "bow",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-10 SRC-11",
+   "wants": {
+    "#% increased Attack Speed": 2,
+    "#% increased Critical Hit Chance": 2,
+    "#% to Critical Damage Bonus": 2,
+    "#% increased Critical Damage Bonus": 2,
+    "#% increased Attack Damage": 2,
+    "#% increased Physical Damage": 3,
+    "Adds # to # Physical Damage": 2,
+    "Adds # to # Cold Damage": 2,
+    "Adds # to # Fire Damage": 2,
+    "Adds # to # Lightning Damage": 3,
+    "#% increased Elemental Damage with Attacks": 2,
+    "# to Level of all Projectile Skills": 3,
+    "Bow Attacks have #% Surpassing chance to fire an additional Projectile": 3,
+    "#% increased Damage with Bow Skills": 2,
+    "#% increased Critical Hit Chance for Attacks": 2,
+    "#% increased Critical Damage Bonus for Attack Damage": 2,
+    "#% Surpassing chance to Pierce a target": 1,
+    "Adds # to # Physical Damage to Attacks": 2,
+    "Adds # to # Cold damage to Attacks": 2,
+    "Adds # to # Lightning damage to Attacks": 2,
+    "Adds # to # Fire damage to Attacks": 2,
+    "#% increased Projectile Damage": 2,
+    "#% increased Damage with Bows": 2
+   }
+  },
+  {
+   "id": "crossbow",
+   "name": "арбалетчики",
+   "slots": [
+    "crossbow",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "jewel"
+   ],
+   "src": "SRC-10 SRC-11",
+   "wants": {
+    "#% increased Attack Speed": 2,
+    "#% increased Critical Hit Chance": 2,
+    "#% to Critical Damage Bonus": 2,
+    "#% increased Critical Damage Bonus": 2,
+    "#% increased Attack Damage": 2,
+    "#% increased Physical Damage": 3,
+    "Adds # to # Physical Damage": 2,
+    "Adds # to # Cold Damage": 2,
+    "Adds # to # Lightning Damage": 2,
+    "Adds # to # Fire Damage": 2,
+    "#% increased Elemental Damage with Attacks": 2,
+    "# to Level of all Projectile Skills": 3,
+    "Loads an additional bolt": 3,
+    "Grenade Skills Fire an additional Projectile": 3,
+    "#% increased Cooldown Recovery Rate for Grenade Skills": 2,
+    "Adds # to # Cold damage to Attacks": 2,
+    "Adds # to # Lightning damage to Attacks": 2,
+    "Adds # to # Physical Damage to Attacks": 2,
+    "#% increased Projectile Damage": 2,
+    "#% increased Damage with Crossbows": 2
+   }
+  },
+  {
+   "id": "melee",
+   "name": "ближний бой",
+   "slots": [
+    "sword1",
+    "sword2",
+    "axe1",
+    "axe2",
+    "mace1",
+    "mace2",
+    "spear",
+    "dagger",
+    "claw",
+    "quarterstaff",
+    "flail",
+    "talisman",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "jewel"
+   ],
+   "src": "SRC-10 SRC-11",
+   "wants": {
+    "#% increased Attack Speed": 2,
+    "#% increased Critical Hit Chance": 2,
+    "#% to Critical Damage Bonus": 2,
+    "#% increased Critical Damage Bonus": 2,
+    "#% increased Attack Damage": 2,
+    "#% increased Physical Damage": 3,
+    "Adds # to # Physical Damage": 3,
+    "# to Level of all Melee Skills": 3,
+    "Adds # to # Physical Damage to Attacks": 2,
+    "Leech #% of Physical Attack Damage as Life": 1,
+    "#% increased Melee Damage": 2,
+    "#% Surpassing chance for Slam Skills you use yourself to cause an Aftershock": 2,
+    "#% increased Global Physical Damage": 2
+   }
+  },
+  {
+   "id": "elemental",
+   "name": "атаки стихиями",
+   "slots": [
+    "sword1",
+    "sword2",
+    "axe1",
+    "axe2",
+    "mace1",
+    "mace2",
+    "spear",
+    "dagger",
+    "claw",
+    "quarterstaff",
+    "flail",
+    "bow",
+    "crossbow",
+    "talisman",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-10 SRC-11",
+   "wants": {
+    "#% increased Attack Speed": 2,
+    "#% increased Critical Hit Chance": 2,
+    "#% to Critical Damage Bonus": 2,
+    "#% increased Critical Damage Bonus": 2,
+    "#% increased Attack Damage": 2,
+    "Adds # to # Cold Damage": 3,
+    "Adds # to # Lightning Damage": 3,
+    "Adds # to # Fire Damage": 3,
+    "#% increased Elemental Damage with Attacks": 3,
+    "Adds # to # Cold damage to Attacks": 2,
+    "Adds # to # Lightning damage to Attacks": 2,
+    "Adds # to # Fire damage to Attacks": 2,
+    "#% increased Elemental Damage": 2
+   }
+  },
+  {
+   "id": "cold",
+   "name": "маги холода",
+   "slots": [
+    "wand",
+    "staff",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-10",
+   "wants": {
+    "# to Level of all Spell Skills": 3,
+    "#% more Spell Damage": 3,
+    "#% increased Spell Damage": 2,
+    "#% increased Cast Speed": 2,
+    "# to maximum Mana": 1,
+    "#% increased Mana Regeneration Rate": 1,
+    "# to Level of all Cold Spell Skills": 3,
+    "#% increased Cold Damage": 2,
+    "Gain #% of Damage as Extra Cold Damage": 2,
+    "#% increased Exposure Effect": 1,
+    "#% increased Elemental Damage": 2,
+    "Damage Penetrates #% Cold Resistance": 2,
+    "#% increased Freeze Buildup": 1
+   }
+  },
+  {
+   "id": "lightning",
+   "name": "маги молнии",
+   "slots": [
+    "wand",
+    "staff",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-10",
+   "wants": {
+    "# to Level of all Spell Skills": 3,
+    "#% more Spell Damage": 3,
+    "#% increased Spell Damage": 2,
+    "#% increased Cast Speed": 2,
+    "# to maximum Mana": 1,
+    "#% increased Mana Regeneration Rate": 1,
+    "# to Level of all Lightning Spell Skills": 3,
+    "#% increased Lightning Damage": 2,
+    "Gain #% of Damage as Extra Lightning Damage": 2,
+    "#% increased Exposure Effect": 1,
+    "#% increased Elemental Damage": 2,
+    "Damage Penetrates #% Lightning Resistance": 2,
+    "#% increased chance to Shock": 1
+   }
+  },
+  {
+   "id": "fire",
+   "name": "маги огня",
+   "slots": [
+    "wand",
+    "staff",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-10",
+   "wants": {
+    "# to Level of all Spell Skills": 3,
+    "#% more Spell Damage": 3,
+    "#% increased Spell Damage": 2,
+    "#% increased Cast Speed": 2,
+    "# to maximum Mana": 1,
+    "#% increased Mana Regeneration Rate": 1,
+    "# to Level of all Fire Spell Skills": 3,
+    "#% increased Fire Damage": 2,
+    "Gain #% of Damage as Extra Fire Damage": 2,
+    "#% increased Exposure Effect": 1,
+    "#% increased Elemental Damage": 2,
+    "Damage Penetrates #% Fire Resistance": 2,
+    "#% increased Flammability Magnitude": 1
+   }
+  },
+  {
+   "id": "chaos",
+   "name": "маги хаоса",
+   "slots": [
+    "wand",
+    "staff",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-10 SRC-11",
+   "wants": {
+    "# to Level of all Spell Skills": 3,
+    "#% more Spell Damage": 3,
+    "#% increased Spell Damage": 2,
+    "#% increased Cast Speed": 2,
+    "# to maximum Mana": 1,
+    "#% increased Mana Regeneration Rate": 1,
+    "# to Level of all Chaos Spell Skills": 3,
+    "#% increased Chaos Damage": 2,
+    "#% increased Decay inflicted": 2,
+    "#% increased Withered Magnitude": 2,
+    "#% increased Curse Magnitudes": 1
+   }
+  },
+  {
+   "id": "physspell",
+   "name": "физические заклинания",
+   "slots": [
+    "wand",
+    "staff",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-10",
+   "wants": {
+    "# to Level of all Spell Skills": 3,
+    "#% more Spell Damage": 3,
+    "#% increased Spell Damage": 2,
+    "#% increased Cast Speed": 2,
+    "# to maximum Mana": 1,
+    "#% increased Mana Regeneration Rate": 1,
+    "# to Level of all Physical Spell Skills": 3
+   }
+  },
+  {
+   "id": "critspell",
+   "name": "критические заклинания",
+   "slots": [
+    "wand",
+    "staff",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-10",
+   "wants": {
+    "# to Level of all Spell Skills": 3,
+    "#% more Spell Damage": 3,
+    "#% increased Spell Damage": 2,
+    "#% increased Cast Speed": 2,
+    "# to maximum Mana": 1,
+    "#% increased Mana Regeneration Rate": 1,
+    "#% increased Critical Hit Chance for Spells": 3,
+    "#% increased Critical Spell Damage Bonus": 2,
+    "#% increased Critical Hit Chance": 2,
+    "#% increased Critical Damage Bonus": 2
+   }
+  },
+  {
+   "id": "poison",
+   "name": "яд и кровотечение",
+   "slots": [
+    "sword1",
+    "sword2",
+    "axe1",
+    "axe2",
+    "mace1",
+    "mace2",
+    "spear",
+    "dagger",
+    "claw",
+    "quarterstaff",
+    "flail",
+    "bow",
+    "crossbow",
+    "talisman",
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-10 SRC-11",
+   "wants": {
+    "#% increased Attack Speed": 2,
+    "#% increased Critical Hit Chance": 2,
+    "#% to Critical Damage Bonus": 2,
+    "#% increased Critical Damage Bonus": 2,
+    "#% increased Attack Damage": 2,
+    "#% increased Physical Damage": 3,
+    "Adds # to # Physical Damage": 2,
+    "#% increased Magnitude of Damaging Ailments you inflict": 3,
+    "#% increased Chaos Damage": 2,
+    "#% increased Magnitude of Poison you inflict": 2,
+    "#% increased Magnitude of Bleeding you inflict": 2,
+    "Adds # to # Physical Damage to Attacks": 2
+   }
+  },
+  {
+   "id": "minion",
+   "name": "призыватели",
+   "slots": [
+    "sceptre",
+    "helmet",
+    "amulet",
+    "body_armour",
+    "jewel"
+   ],
+   "src": "SRC-10 SRC-11",
+   "wants": {
+    "# to Level of all Minion Skills": 3,
+    "#% increased Spirit": 3,
+    "# to Spirit": 3,
+    "Allies in your Presence deal #% increased Damage": 3,
+    "Minions have #% increased maximum Life": 2,
+    "Allies in your Presence have #% increased Attack Speed": 2,
+    "Allies in your Presence have #% increased Cast Speed": 2,
+    "Allies in your Presence have #% increased Critical Hit Chance": 2,
+    "Allies in your Presence have #% increased Critical Damage Bonus": 2,
+    "Minions deal #% increased Damage": 2,
+    "Minions have #% increased Attack and Cast Speed": 2,
+    "Minions have #% increased Critical Hit Chance": 1
+   }
+  },
+  {
+   "id": "trap",
+   "name": "ловушки",
+   "slots": [
+    "amulet",
+    "jewel"
+   ],
+   "src": "SRC-10 SRC-11",
+   "wants": {
+    "# to Level of all Trap Skills": 3,
+    "#% increased Trap Damage": 2,
+    "#% increased Cooldown Recovery Rate for throwing Traps": 2,
+    "#% increased Critical Hit Chance": 1
+   }
+  },
+  {
+   "id": "es",
+   "name": "билды на энергощите",
+   "slots": [
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "SRC-09",
+   "wants": {
+    "# to maximum Energy Shield": 3,
+    "#% increased Energy Shield": 3,
+    "#% increased Evasion and Energy Shield": 3,
+    "#% increased Armour and Energy Shield": 3,
+    "#% increased Armour, Evasion and Energy Shield": 3,
+    "#% increased maximum Energy Shield": 3,
+    "#% increased Energy Shield Recharge Rate": 2,
+    "#% faster start of Energy Shield Recharge": 2,
+    "# to Intelligence": 1
+   }
+  },
+  {
+   "id": "evasion",
+   "name": "билды на уклонении",
+   "slots": [
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "amulet",
+    "ring"
+   ],
+   "src": "HYP-01",
+   "wants": {
+    "#% increased Evasion Rating": 2,
+    "#% increased Armour and Evasion": 2,
+    "#% increased Evasion and Energy Shield": 2,
+    "#% increased Armour, Evasion and Energy Shield": 2,
+    "# to Evasion Rating": 2,
+    "Gain Deflection Rating equal to #% of Evasion Rating": 2
+   }
+  },
+  {
+   "id": "armour",
+   "name": "билды на броне",
+   "slots": [
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "belt",
+    "amulet"
+   ],
+   "src": "HYP-01",
+   "wants": {
+    "#% increased Armour": 2,
+    "#% increased Armour and Evasion": 2,
+    "#% increased Armour and Energy Shield": 2,
+    "#% increased Armour, Evasion and Energy Shield": 2,
+    "# to Armour": 2,
+    "#% of Armour also applies to Elemental Damage": 2,
+    "#% additional Physical Damage Reduction": 2
+   }
+  },
+  {
+   "id": "mana",
+   "name": "билды на мане",
+   "slots": [
+    "body_armour",
+    "helmet",
+    "gloves",
+    "boots",
+    "shield",
+    "focus",
+    "ring",
+    "amulet",
+    "belt",
+    "quiver",
+    "jewel"
+   ],
+   "src": "HYP-02",
+   "wants": {
+    "# to maximum Mana": 2,
+    "#% increased maximum Mana": 3,
+    "#% increased Mana Regeneration Rate": 2,
+    "#% of Damage taken Recouped as Mana": 2,
+    "#% of Damage is taken from Mana before Life": 3
+   }
+  },
+  {
+   "id": "attributes",
+   "name": "сбор характеристик",
+   "slots": [
+    "ring",
+    "amulet"
+   ],
+   "src": "SRC-10",
+   "wants": {
+    "# to all Attributes": 3,
+    "# to Strength": 2,
+    "# to Dexterity": 2,
+    "# to Intelligence": 2
+   }
+  },
+  {
+   "id": "rarity",
+   "name": "фарм добычи",
+   "slots": [
+    "helmet",
+    "gloves",
+    "boots",
+    "ring",
+    "amulet"
+   ],
+   "src": "SRC-09",
+   "wants": {
+    "#% increased Rarity of Items found in Map": 3
+   }
+  }
+ ],
+ "combos": [
+  {
+   "id": "SYN-01",
+   "slots": [
+    "boots"
+   ],
+   "need": [
+    [
+     "#% increased Movement Speed"
+    ],
+    [
+     "# to maximum Life",
+     "# to maximum Energy Shield",
+     "#% increased Energy Shield",
+     "#% increased Evasion and Energy Shield",
+     "#% increased Armour and Energy Shield",
+     "#% increased Armour, Evasion and Energy Shield"
+    ],
+    [
+     "#% to Fire Resistance",
+     "#% to Cold Resistance",
+     "#% to Lightning Resistance",
+     "#% to all Elemental Resistances",
+     "#% to Chaos Resistance"
+    ]
+   ],
+   "why": "скорость бега вместе с защитой и сопротивлением",
+   "src": "SRC-08"
+  },
+  {
+   "id": "SYN-02",
+   "slots": [
+    "ring"
+   ],
+   "need": [
+    [
+     "Adds # to # Physical Damage to Attacks",
+     "Adds # to # Cold damage to Attacks",
+     "Adds # to # Lightning damage to Attacks",
+     "Adds # to # Fire damage to Attacks"
+    ],
+    [
+     "#% to Fire Resistance",
+     "#% to Cold Resistance",
+     "#% to Lightning Resistance",
+     "#% to all Elemental Resistances",
+     "#% to Chaos Resistance"
+    ]
+   ],
+   "why": "урон к атакам и сопротивление на одном кольце",
+   "src": "SRC-09"
+  },
+  {
+   "id": "SYN-03",
+   "slots": [
+    "ring",
+    "belt",
+    "amulet"
+   ],
+   "need": [
+    [
+     "# to maximum Life"
+    ],
+    [
+     "#% to Fire Resistance",
+     "#% to Cold Resistance",
+     "#% to Lightning Resistance",
+     "#% to all Elemental Resistances",
+     "#% to Chaos Resistance"
+    ]
+   ],
+   "why": "здоровье и сильное сопротивление вместе",
+   "src": "SRC-08"
+  },
+  {
+   "id": "SYN-04",
+   "slots": [
+    "amulet"
+   ],
+   "need": [
+    [
+     "# to Level of all Spell Skills",
+     "# to Level of all Melee Skills",
+     "# to Level of all Projectile Skills",
+     "# to Level of all Minion Skills",
+     "# to Level of all Trap Skills"
+    ],
+    [
+     "# to Spirit",
+     "# to maximum Life",
+     "# to maximum Energy Shield",
+     "#% increased Critical Hit Chance",
+     "#% increased Critical Damage Bonus",
+     "#% increased Cast Speed"
+    ]
+   ],
+   "why": "уровень умений вместе со вторым сильным свойством",
+   "src": "SRC-08 SRC-09"
+  },
+  {
+   "id": "SYN-05",
+   "slots": [
+    "wand",
+    "staff",
+    "focus"
+   ],
+   "need": [
+    [
+     "# to Level of all Spell Skills",
+     "# to Level of all Cold Spell Skills",
+     "# to Level of all Fire Spell Skills",
+     "# to Level of all Lightning Spell Skills",
+     "# to Level of all Chaos Spell Skills",
+     "# to Level of all Physical Spell Skills"
+    ],
+    [
+     "#% more Spell Damage",
+     "#% increased Cast Speed",
+     "#% increased Critical Hit Chance for Spells",
+     "Gain #% of Damage as Extra Cold Damage",
+     "Gain #% of Damage as Extra Fire Damage",
+     "Gain #% of Damage as Extra Lightning Damage"
+    ]
+   ],
+   "why": "уровень заклинаний вместе с уроном или скоростью",
+   "src": "SRC-08"
+  },
+  {
+   "id": "SYN-06",
+   "slots": [
+    "sword1",
+    "sword2",
+    "axe1",
+    "axe2",
+    "mace1",
+    "mace2",
+    "spear",
+    "dagger",
+    "claw",
+    "quarterstaff",
+    "flail",
+    "bow",
+    "crossbow",
+    "talisman"
+   ],
+   "need": [
+    [
+     "#% increased Physical Damage"
+    ],
+    [
+     "Adds # to # Physical Damage",
+     "#% increased Attack Speed",
+     "#% increased Critical Hit Chance",
+     "#% to Critical Damage Bonus",
+     "# to Level of all Melee Skills",
+     "# to Level of all Projectile Skills"
+    ]
+   ],
+   "why": "физический урон вместе со скоростью, критом или уровнем умений",
+   "src": "SRC-08"
+  },
+  {
+   "id": "SYN-07",
+   "slots": [
+    "bow",
+    "crossbow",
+    "quiver"
+   ],
+   "need": [
+    [
+     "Bow Attacks have #% Surpassing chance to fire an additional Projectile",
+     "Loads an additional bolt",
+     "# to Level of all Projectile Skills"
+    ],
+    [
+     "#% increased Attack Speed",
+     "Adds # to # Lightning Damage",
+     "Adds # to # Cold Damage",
+     "#% increased Elemental Damage with Attacks",
+     "#% increased Damage with Bow Skills",
+     "#% increased Critical Hit Chance for Attacks"
+    ]
+   ],
+   "why": "лишние снаряды или уровень умений вместе с уроном",
+   "src": "SRC-08"
+  },
+  {
+   "id": "SYN-08",
+   "slots": [
+    "helmet",
+    "body_armour",
+    "gloves",
+    "boots"
+   ],
+   "need": [
+    [
+     "#% increased Energy Shield",
+     "#% increased Evasion and Energy Shield",
+     "#% increased Armour and Energy Shield",
+     "#% increased Armour, Evasion and Energy Shield"
+    ],
+    [
+     "# to maximum Energy Shield",
+     "#% to Fire Resistance",
+     "#% to Cold Resistance",
+     "#% to Lightning Resistance",
+     "#% to all Elemental Resistances",
+     "#% to Chaos Resistance"
+    ]
+   ],
+   "why": "много энергощита и ещё одно сильное свойство",
+   "src": "SRC-09"
+  },
+  {
+   "id": "SYN-09",
+   "slots": [
+    "sceptre"
+   ],
+   "need": [
+    [
+     "#% increased Spirit"
+    ],
+    [
+     "Allies in your Presence deal #% increased Damage",
+     "# to Level of all Minion Skills",
+     "Minions have #% increased maximum Life",
+     "Allies in your Presence have #% increased Attack Speed"
+    ]
+   ],
+   "why": "дух или уровень приспешников вместе с их уроном",
+   "src": "HYP-03"
+  },
+  {
+   "id": "SYN-10",
+   "slots": [
+    "helmet",
+    "gloves",
+    "boots",
+    "ring",
+    "amulet"
+   ],
+   "need": [
+    [
+     "#% increased Rarity of Items found in Map"
+    ],
+    [
+     "# to maximum Life",
+     "# to maximum Energy Shield",
+     "#% to Fire Resistance",
+     "#% to Cold Resistance",
+     "#% to Lightning Resistance",
+     "#% to all Elemental Resistances",
+     "#% to Chaos Resistance",
+     "#% increased Movement Speed"
+    ]
+   ],
+   "why": "редкость находок вместе с защитой",
+   "src": "SRC-09"
+  }
+ ],
+ "alone": [
+  {
+   "id": "VAL-A1",
+   "slots": [
+    "boots"
+   ],
+   "ref": "#% increased Movement Speed",
+   "from": 35,
+   "why": "35% скорости бега бывает только на лучших сапогах",
+   "src": "SRC-08"
+  },
+  {
+   "id": "VAL-A2",
+   "slots": [
+    "amulet"
+   ],
+   "ref": "# to Spirit",
+   "from": 47,
+   "why": "дух почти предельный, такие амулеты ищут",
+   "src": "SRC-08"
+  },
+  {
+   "id": "VAL-A3a",
+   "slots": [
+    "amulet"
+   ],
+   "ref": "# to Level of all Spell Skills",
+   "from": 3,
+   "why": "+3 к уровню умений на амулете",
+   "src": "SRC-08 SRC-09"
+  },
+  {
+   "id": "VAL-A3b",
+   "slots": [
+    "amulet"
+   ],
+   "ref": "# to Level of all Melee Skills",
+   "from": 3,
+   "why": "+3 к уровню умений на амулете",
+   "src": "SRC-08 SRC-09"
+  },
+  {
+   "id": "VAL-A3c",
+   "slots": [
+    "amulet"
+   ],
+   "ref": "# to Level of all Projectile Skills",
+   "from": 3,
+   "why": "+3 к уровню умений на амулете",
+   "src": "SRC-08 SRC-09"
+  },
+  {
+   "id": "VAL-A3d",
+   "slots": [
+    "amulet"
+   ],
+   "ref": "# to Level of all Minion Skills",
+   "from": 3,
+   "why": "+3 к уровню умений на амулете",
+   "src": "SRC-08 SRC-09"
+  },
+  {
+   "id": "VAL-A3e",
+   "slots": [
+    "amulet"
+   ],
+   "ref": "# to Level of all Trap Skills",
+   "from": 3,
+   "why": "+3 к уровню умений на амулете",
+   "src": "SRC-08 SRC-09"
+  },
+  {
+   "id": "VAL-A4",
+   "slots": [
+    "helmet"
+   ],
+   "prop": "es",
+   "from": 500,
+   "why": "от 500 энергощита на шлеме",
+   "src": "SRC-09"
+  },
+  {
+   "id": "VAL-A5",
+   "slots": [
+    "sword1",
+    "sword2",
+    "axe1",
+    "axe2",
+    "mace1",
+    "mace2",
+    "spear",
+    "dagger",
+    "claw",
+    "quarterstaff",
+    "flail",
+    "bow",
+    "crossbow",
+    "talisman"
+   ],
+   "ref": "#% increased Physical Damage",
+   "from": 155,
+   "why": "физического урона в сумме от 155%, как у двух верхних ступеней",
+   "src": "SRC-08 SRC-09"
+  }
+ ]
+}

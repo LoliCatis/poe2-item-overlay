@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Валюта, предзнаменования, усилители и свойства путевых камней: src/data/loot.json.
+Берём из https://github.com/repoe-fork/poe2 (data и data/Russian: base_items/*.json, augments.json, mods.json).
+Запуск: build-loot.py <data>"""
+import json, re, sys
+from pathlib import Path
+
+data, out = Path(sys.argv[1]), Path(__file__).parent.parent / "src" / "data" / "loot.json"
+load = lambda p: json.loads((data / p).read_text())
+plain = lambda s: " ".join(re.sub(r"\[(?:[^|\]]*\|)?([^\]]*)\]", r"\1", s or "").split())
+# Числа у каждого камня свои, поэтому строки сравниваем без них. То же самое делает norm в src/loot.js.
+def norm(s):
+    s = re.sub(r"\(-?[\d.,]+-+[\d.,]+\)", "#", plain(s))
+    return re.sub(r"[+−-]#", "#", re.sub(r"\d+(?:[.,]\d+)?", "#", s)).lower()
+
+things = {}
+for file, kind in (("StackableCurrency", "currency"), ("Omen", "omen"), ("SoulCore", "rune")):
+    russian = load(f"Russian/base_items/{file}.json")
+    for key, item in load(f"base_items/{file}.json").items():
+        ru = russian.get(key)
+        if not ru or item.get("release_state") != "released" or "[DNT" in item["name"]: continue
+        text = plain(ru["properties"]["description"])
+        if kind == "currency" and not text: continue
+        things.setdefault(item["name"], [ru["name"], kind, text, key])
+augments = load("Russian/augments.json")
+for row in things.values():
+    key = row.pop()
+    if row[1] == "rune": row.append({place: [plain(t) for t in e.get("stat_text") or []] for place, e in augments.get(key, {}).get("categories", {}).items() if e.get("stat_text")})
+
+maps, russian = {}, load("Russian/mods.json")
+for key, mod in load("mods.json").items():
+    if mod["domain"] != "area" or mod["generation_type"] not in ("prefix", "suffix") or not any(w["weight"] > 0 for w in mod["spawn_weights"]): continue
+    name = re.sub(r"^Map|\d+$", "", key)
+    for text in (mod["text"], russian[key]["text"]):
+        for line in text.split("\n"):
+            maps[norm(line)] = "Reward" if re.search(r"Waystones found|Rarity of Items|Pack size|Magic and Rare Monsters|chance of Monster Modifiers|путевых камней|редкости находимых|размера групп|волшебных и редких|шанса появления свойств", plain(line)) \
+                else "Effectiveness" if re.search(r"more Effectiveness|эффективности монстров", plain(line)) else name
+rows = lambda d: "{\n" + ",\n".join(f"{json.dumps(k, ensure_ascii=False)}:{json.dumps(v, ensure_ascii=False)}" for k, v in sorted(d.items())) + "\n}"
+out.write_text('{"things":' + rows(things) + ',\n"maps":' + rows(maps) + "}\n")
+print(len(things), len(maps))

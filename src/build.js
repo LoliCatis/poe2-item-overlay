@@ -1,5 +1,5 @@
 "use strict";
-// Важность статов от 0 до 10 для Lightning Arrow Deadeye на прокачке.
+// Какие бывают билды и насколько каждый стат полезен. Ниже важность от 0 до 10 для Lightning Arrow Deadeye на прокачке.
 // Порядок взят из гайда Fubgun «[1.0] Lightning Arrow Deadeye leveling»,
 // сами числа подобраны вручную. Чего здесь нет, то билду не нужно (0).
 
@@ -112,12 +112,92 @@ function resistWeights({ fire, cold, lightning, chaos }) {
   };
 }
 
-const weightsFor = (slot, profile) => ({ ...resistWeights(profile), ...WEIGHTS[slot] });
+// Где сейчас персонаж. penalty: сколько сопротивлений стихиям снимает игра, −50% в шестой главе и −60% после неё.
+// К гайду это не относится: этап у персонажа один, какой бы билд ни был выбран.
+const STAGES = { leveling: { name: "В кампании", penalty: -50 }, farmer: { name: "После кампании", penalty: -60 } };
+// Гайды: ориентир, по которому можно смотреть вещи. Числа персонажа они не меняют.
+// weights: важности статов. Если их нет, берём пользу для самого персонажа и говорим об этом.
+const GUIDES = {
+  leveling: { title: "Lightning Arrow Deadeye leveling", author: "Fubgun", skill: "Lightning Arrow", guide: GUIDE, weights: WEIGHTS },
+  farmer: { title: "Lightning Arrow Farmer", author: "Fubgun", skill: "Lightning Arrow", guide: "https://mobalytics.gg/poe-2/builds/lightning-arrow-farmer-fubgun", weights: null,
+    // Из гайда, вариант Early: столько духа на амулете просит полный набор его умений.
+    needs: { amuletSpirit: 30 },
+    // Цели полного набора, вариант Early. Одни на поиск и на «Комплект». Сопротивления считаем после кампании.
+    set: { title: "Farmer Early", res: 75, chaos: 30, run: 30, spirit: 30, charms: 2, attrs: { str: 35, dex: 90, int: 20 },
+      // Мелочи, которые на сайте ищут по названию: в урон и живучесть движка они не входят.
+      small: [{ name: "Флакон маны", type: "Ultimate Mana Flask", ref: "explicit.stat_173226756", min: 50 }, { name: "Оберег от хаоса", type: "Amethyst Charm" }, { name: "Оберег от заморозки", type: "Thawing Charm" }, { name: "Оберег от замедления", type: "Silver Charm" }] } },
+};
+const ready = (target) => !!GUIDES[target]?.weights;
+
+// Польза без гайда. Урон и живучесть от каждого свойства меряет движок на самом персонаже (worth, см. room.js),
+// а здесь только то, чего в этих двух числах не видно.
+const LIFE = { "# to maximum Life": 7 };
+const PLAIN = { ...ATTRS, "# to Dexterity": 3, "# to Strength": 3, "# to Intelligence": 3, ...SUSTAIN, "#% increased Rarity of Items found in Map": 2, "# to Stun Threshold": 1, "Leeches #% of Physical Damage as Mana": 3, "Leeches #% of Physical Damage as Life": 3 };
+const ALWAYS = {
+  bow: { ...PLAIN, "Bow Attacks fire # additional Arrows": 5, "Bow Attacks have #% Surpassing chance to fire an additional Projectile": 5 },
+  quiver: { ...PLAIN, "Bow Attacks have #% Surpassing chance to fire an additional Projectile": 5, "#% increased Projectile Speed": 2, "#% Surpassing chance to Pierce a target": 2 },
+  gloves: { ...PLAIN, ...LIFE }, ring: { ...PLAIN, ...LIFE }, helmet: { ...PLAIN, ...LIFE },
+  amulet: { ...PLAIN, ...LIFE, "# to Spirit": 5 }, body_armour: { ...PLAIN, ...LIFE, "# to Spirit": 5 },
+  belt: { ...PLAIN, ...LIFE, "#% increased Flask Life Recovery rate": 3, "#% increased Flask Mana Recovery rate": 3, "#% increased Flask Charges gained": 3, "Flasks gain # charges per Second": 3 },
+  boots: { ...PLAIN, ...LIFE, "#% increased Movement Speed": 10 },
+};
+// Самое полезное на этом месте свойство получает 10, остальные по отношению к нему. STRONG: прибавка в процентах,
+// с которой свойство вообще может быть самым важным: иначе на бедном месте важной стала бы мелочь.
+// MUCH: с этой прибавки свойство важно само по себе. Иначе рядом с физическим уроном лука (+60%) и скорость атаки с её +15% выглядела бы мелочью.
+const STRONG = 4, MUCH = 15, NOTHING = 0.3;
+const worthGain = (e, focus = "even") => (e.damage || 0) * FOCUS[focus].damage + (e.life || 0) * FOCUS[focus].life;
+function worthWeights(list = {}, focus = "even") {
+  const gains = Object.entries(list).map(([ref, e]) => [ref, worthGain(e, focus)]);
+  const top = Math.min(MUCH, Math.max(STRONG, ...gains.map((g) => g[1])));
+  return Object.fromEntries(gains.map(([ref, g]) => [ref, g < NOTHING ? 0 : Math.max(1, Math.min(10, Math.round((g / top) * 100) / 10))]));
+}
+const larger = (...lists) => lists.reduce((all, list) => { for (const [k, v] of Object.entries(list)) all[k] = Math.max(all[k] ?? 0, v); return all; }, {});
+// Чего в ответе нет, пользу того без гайда никто не мерил, и это не то же, что «не нужно».
+function weightsFor(slot, profile) {
+  if (ready(profile.target)) return { ...resistWeights(profile), ...GUIDES[profile.target].weights[slot] };
+  return larger(ALWAYS[slot] || {}, worthWeights(profile.worth?.[slot], profile.focus), resistWeights(profile));
+}
+// Сколько процентов даёт именно это значение свойства. null: без гайда не меряли или судим по гайду.
+function realGain(slot, ref, value, profile) {
+  const e = !ready(profile.target) && profile.worth?.[slot]?.[ref];
+  return e && e.at > 0 ? (worthGain(e, profile.focus) * value) / e.at : null;
+}
+const measured = (profile, weights, ref) => ready(profile.target) || ref in weights;
+
+// Что важнее при размене. Числа: во сколько раз процент урона дороже процента живучести.
+const FOCUS = { even: { name: "Поровну", damage: 1, life: 1 }, damage: { name: "Урон", damage: 2, life: 1 }, life: { name: "Живучесть", damage: 1, life: 2 } };
+
+// Что урон и живучесть не показывают. Потерю этого называем отдельно, а игрок может запретить терять любое из них.
+// field: что смотреть в расчёте движка, refs: свойства вещи. Скорость атаки уже есть в уроне, поэтому к нему её не прибавляем.
+const COMFORT = [
+  { id: "speed", name: "Скорость атаки", field: "rate", refs: ["#% increased Attack Speed"] },
+  { id: "run", name: "Скорость бега", field: "run", refs: ["#% increased Movement Speed"] },
+  { id: "arrows", name: "Число снарядов", field: "arrows", refs: ["Bow Attacks fire # additional Arrows", "Bow Attacks have #% Surpassing chance to fire an additional Projectile"] },
+  { id: "pierce", name: "Пробивание целей", unit: "%", refs: ["#% Surpassing chance to Pierce a target"] },
+  { id: "flight", name: "Скорость снарядов", unit: "%", refs: ["#% increased Projectile Speed"] },
+  { id: "lifekill", name: "Здоровье за убийство", refs: ["Gain # Life per enemy killed"] },
+  { id: "manakill", name: "Мана за убийство", refs: ["Gain # Mana per enemy killed"] },
+  { id: "charms", name: "Места под обереги", field: "charms", refs: ["Has # Charm Slot"] },
+  { id: "gems", name: "Бонус к уровню камней", refs: ["Spell", "Attack", "Projectile", "Elemental", "Fire", "Cold", "Lightning", "Chaos", "Physical", "Melee", "Minion", "Mark", "Curse"].map((kind) => `# to Level of all ${kind} Skills`) },
+  { id: "rarity", name: "Редкость находок", unit: "%", refs: ["#% increased Rarity of Items found in Map", "#% increased Rarity of Items found"] },
+];
 
 const DEFAULT_PROFILE = {
+  scale: 100, opacity: 96, // вид карточки, в процентах
+  min: 2, // прибавку меньше этой считаем незаметной
+  risk: 10, // при такой потере живучести не советуем ничего
+  keep: [], // что из COMFORT игрок не хочет терять
+  pins: [], hold: [], // условия подбора комплекта: места, которые не трогать, и что не терять
+  focus: "even", aim: "even", // aim: «Стеклянную пушку» включает только игрок
+  skill: "", // пусто: самое развитое умение персонажа
+  stage: "leveling",
+  target: "me", // по чему смотреть вещи: me, гайд из GUIDES или свой билд из own
+  goal: "", // гайд, к которому персонаж готовится: его требования напоминают, что не продавать
+  own: [], kept: {}, // свои билды и настройки советов тех билдов, которые сейчас не выбраны
   level: 66, str: 83, dex: 122, int: 58,
   fire: 59, cold: 24, lightning: 41, chaos: 10,
-  hotkey: "F4",
+  numbersAt: Date.parse("2027-01-01"), // когда эти цифры сверены с игрой
+  hotkey: "F4", wearKey: "F5", viewKey: "F7", haveKey: "F6", pool: "own", full: false, spot: "tooltip", plain: false, pin: null,
 };
 
-module.exports = { GUIDE, WEIGHTS, weightsFor, DEFAULT_PROFILE };
+module.exports = { FOCUS, COMFORT, WEIGHTS, STAGES, GUIDES, ready, weightsFor, worthWeights, realGain, measured, DEFAULT_PROFILE };
