@@ -311,7 +311,7 @@ test("карточка в пути: окно персонажа ждёт, пок
   await until(() => sent.character.length > was);
   assert.match(fs.readFileSync(path.join(home, "log.txt"), "utf8").trim().split("\n").findLast((l) => /"card"/.test(l)), /"fonts":0,"draw":3/);
 });
-test("F5 на вещи из импорта замечает новое гнездо и новую руну, F4 предупреждает до F5", async () => {
+test("F5 на вещи из импорта замечает новое гнездо и новую руну, F4 запоминает их сам", async () => {
   const was = ipc.character().build.file, file = path.join(root, "Builds", "Runes.xml");
   fs.writeFileSync(file, fs.readFileSync(path.join(root, "Builds", "Sample.xml"), "utf8").replace("<Import ", '<Import lastCharacterHash="runes" ').replace("{rune}", ""));
   ipc.save({ pobFile: file });
@@ -325,11 +325,11 @@ test("F5 на вещи из импорта замечает новое гнез�
   assert.equal(on().name, "Грозовой панцирь", "русское имя узнаём и по F5");
   const rune = "+14% к сопротивлению холоду (rune)";
   await press("F4", shell("S S", rune));
-  assert.match(card().advice.label, /Это твоя вещь/);
-  assert.deepEqual(holes(), [1, true], "в занятое гнездо не советуем и до F5");
+  assert.deepEqual([card().mine, card().have], [true, "Новые руны учтены"], "F4 сам обновил надетое");
+  assert.deepEqual([holes(), ipc.character().marked], [[1, false], ["Body Armour"]]);
   assert.equal(ipc.character().seen.some((s) => s.name === "Грозовой панцирь"), false, "сама себе не замена");
   await press("F5", shell("S S", rune));
-  assert.deepEqual([card().worn, holes(), ipc.character().marked], ["new", [1, false], ["Body Armour"]]);
+  assert.deepEqual([card().worn, holes(), ipc.character().marked], ["already", [1, false], ["Body Armour"]]);
   assert.equal(cold(), 31, "холод руны в записи есть");
   // Дальше вещь отмечена вручную: те же два случая.
   await press("F5", shell("S S S", rune));
@@ -584,4 +584,28 @@ test("поиск открываем, только когда польза сво
   await ipc.save({ budget: -5, money: "рубли" });
   const p = ipc.character().profile;
   assert.equal(p.budget, 0); assert.equal(p.money, "exalted");
+});
+test("похожую вещь F4 за надетую не принимает, а случайный F5 отменяется вторым нажатием", async () => {
+  const bow = (name, cold, extra = [], ilvl = 70) => ["Item Class: Bows", "Rarity: Rare", name, "Warmonger Bow", "--------", "Requires: Level 10", "--------", "Sockets: S S", "--------", `Item Level: ${ilvl}`, "--------", ...extra, `Adds 10 to ${cold} Cold Damage`, "+50 to maximum Life", "+20 to Dexterity", "13% increased Critical Hit Chance"].join("\n");
+  const mine = () => JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8")).of["игрок:"]?.["Weapon 1"] || Object.values(JSON.parse(fs.readFileSync(path.join(home, "worn.json"), "utf8")).of).map((m) => m["Weapon 1"]).find(Boolean), rune = "Adds 1 to 60 Lightning Damage (rune)";
+  // Отвечает на всё, что движок спросил раньше, пока не дойдёт до загрузки персонажа.
+  const loaded = async (b) => { for (;;) { const q = await until(() => asked.shift()); if (q.cmd === "load") return reply(q, { base: b, skill: "Bow Shot", skills: ["Bow Shot"], unknown: [] }); if (q.cmd === "swap") swap(q, 900, 1000); else reply(q, { error: "не в этом тесте" }); } };
+  await press("F5", bow("Strong Horn", 90));
+  await loaded(base);
+  const time = mine().time;
+  await press("F4", bow("Strong Horn", 90, [rune], 71));
+  assert.equal(mine().item.mods.filter((m) => m.rune).length, 0, "другой уровень предмета: это не она");
+  await press("F4", bow("Strong Horn", 90, [rune]));
+  assert.deepEqual([card().have, mine().item.mods.filter((m) => m.rune).length, mine().time], ["Новые руны учтены", 1, time]);
+  await loaded(base);
+  await press("F5", bow("Weak Song", 12));
+  assert.deepEqual([card().worn, card().slip], ["new", null], "чисел ещё нет");
+  await loaded(numbers(500, 1000));
+  await until(() => card().slip);
+  assert.deepEqual(card().slip, { name: "Strong Horn", fell: [{ name: "урон", from: 1000, to: 500 }] });
+  await press("F4", bow("Weak Song", 12));
+  assert.equal(card().slip.name, "Strong Horn", "предупреждение видно и по F4");
+  await press("F5", bow("Weak Song", 12));
+  assert.deepEqual([card().worn, card().instead, mine().item.name, mine().item.mods.filter((m) => m.rune).length], ["back", "Strong Horn", "Strong Horn", 1]);
+  ipc.unwear("Weapon 1");
 });

@@ -55,6 +55,12 @@ function mark(marks, item, build, profile, want = null, time = Date.now()) {
   const { back, ...prev } = marks[place] || {};
   return { place, old, marks: { ...marks, [place]: { item, time, over: print(at(build, place)), back: { mark: prev.item ? prev : null, old } } } };
 }
+// Та же надетая вещь, только изменилась: меняем запись, а что было до неё и когда надели, остаётся.
+// time: время файла билда. Вещь из него надета давно, свежей покупкой её не считаем.
+function renew(marks, place, item, build, time = 0) {
+  const had = active(marks, build).find(([p]) => p === place)?.[1], old = at(build, place) || null;
+  return { ...marks, [place]: had ? { ...had, item } : { item, time, over: print(old), back: { mark: null, old } } };
+}
 function unmark(marks, place) {
   const { [place]: gone, ...rest } = marks;
   if (!gone) return null;
@@ -94,4 +100,4 @@ function levelled(marks, build, r, item, now) {
   return { peak, past: r.old ? [...past, { item: r.old, peak }].slice(-4) : [] };
 }
 
-module.exports = { levelled, peakOf, higher, PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active };
+module.exports = { renew, levelled, peakOf, higher, PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active };

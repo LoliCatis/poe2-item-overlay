@@ -262,4 +262,19 @@ function rankFlasks(list, known, profile) {
 const unruned = kept((mods) => mods.filter((m) => !m.rune)), bare = (x) => ({ ...x, mods: unruned(x.mods) });
 const sameBody = (a, b) => a.slot === b.slot && (unruned(a.mods).length < a.mods.length || unruned(b.mods).length < b.mods.length) && sameItem(bare(a), bare(b));
 
-module.exports = { reforged, twins, merge, GO, LOSES, sameBody, remember, clean, rank };
+// Точно та же вещь: редкая, имя, основа и уровень предмета те же, три свойства совпали до числа, а разошлось не больше одного.
+// Обе записи должны быть из игры: имя из файла английское, уровня предмета в нём может не быть.
+function surely(a, b) {
+  if (a.rarity !== "rare" || b.rarity !== "rare" || a.slot === "jewel" || a.slot !== b.slot || !a.props?.ilvl || a.props.ilvl !== b.props?.ilvl || a.name !== b.name || a.base !== b.base) return false;
+  const x = own(a), y = own(b), both = [...x.keys()].filter((ref) => y.has(ref)), exact = both.filter((ref) => x.get(ref) === y.get(ref)).length;
+  return exact >= 3 && both.length - exact + x.size - both.length <= 1;
+}
+// Что в той же вещи стало другим: "runes", "mods", "holes" (гнёзда, качество) или ничего. Непрочитанные гнёзда переменой не считаем.
+function altered(old, now) {
+  const list = (x, rune) => JSON.stringify(x.mods.filter((m) => !!m.rune === rune).map((m) => [m.ref, m.values?.length ? m.values : m.value]).sort());
+  if (list(old, true) !== list(now, true)) return "runes";
+  const props = (x) => JSON.stringify(Object.entries(x.props).sort());
+  return list(old, false) !== list(now, false) ? "mods" : (!now.socketsUnread && old.sockets !== now.sockets) || props(old) !== props(now) ? "holes" : "";
+}
+
+module.exports = { surely, altered, reforged, twins, merge, GO, LOSES, sameBody, remember, clean, rank };
