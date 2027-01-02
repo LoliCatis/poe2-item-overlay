@@ -29,7 +29,7 @@ function price(now, was) {
   const out = [], less = (key, by = 3) => was[key] > 0 && ratio(now[key] || 0, was[key]) <= -by, n = (v) => String(Math.round(v * 10) / 10).replace(".", ",");
   if (less("Speed", 1)) out.push(`скорость атаки −${Math.round(-ratio(now.Speed, was.Speed))}%`);
   if (less("AreaOfEffectRadiusMetres")) out.push(`область меньше: ${n(now.AreaOfEffectRadiusMetres || 0)} м вместо ${n(was.AreaOfEffectRadiusMetres)}`);
-  for (const [key, word] of [["ProjectileCount", "снарядов"], ["ChainMax", "отскоков"], ["PierceCount", "пробиваний"], ["ForkCountMax", "разветвлений"]]) {
+  for (const [key, word] of [["ProjectileCount", "снарядов"], ["ChainMax", "отскоков"], ["PierceCount", "пронзаний"], ["ForkCountMax", "разветвлений"]]) {
     if ((was[key] || 0) > (now[key] || 0)) out.push(`${word} ${n(now[key] || 0)} вместо ${n(was[key])}`);
   }
   if (less("ProjectileSpeedMod")) out.push(`снаряды летят медленнее на ${Math.round(-ratio(now.ProjectileSpeedMod, was.ProjectileSpeedMod))}%`);

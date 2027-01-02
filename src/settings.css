@@ -315,7 +315,7 @@ details[open]:not(.deed)>summary::before{transform:rotate(45deg)}
 .detail{padding:16px 18px}.detail .top{display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:center}.detail .top svg{width:40px;height:40px;color:var(--dim)}.detail h2{font-size:24px}.detail p{color:var(--dim)}.detail p.say{margin-top:8px;color:var(--text)}
 .detail .buttons{margin:12px 0 0}.extra{margin-top:16px}.detail details{margin-top:10px}.detail details p{margin-top:6px}
 .req{width:100%;border-collapse:collapse;margin-top:12px}.req caption{text-align:left;font-weight:600;padding-bottom:2px}
-.req th{font-weight:400;text-align:left;padding:4px 0}.req td{text-align:right;padding:4px 0 4px 10px;white-space:nowrap;width:1%}.req tr+tr{border-top:1px solid #2a2e35}.req .cap td,.req .cap th{color:var(--dim);font-size:15px;padding-top:0}
+.req th small{display:block;color:var(--dim);line-height:1.2}.req th{font-weight:400;text-align:left;padding:4px 0}.req td{text-align:right;padding:4px 0 4px 10px;white-space:nowrap;width:1%}.req tr+tr{border-top:1px solid #2a2e35}.req .cap td,.req .cap th{color:var(--dim);font-size:15px;padding-top:0}
 .req .now{color:var(--dim)}.req .ok{color:#96d274}.req .off{color:#efc35c}.req.keep caption{color:#efc35c}.req.want caption{color:var(--dim)}
 .pin{width:30px;height:28px;padding:5px;border:0;background:none;color:#6d7480}.pin svg{width:18px;height:18px}.pin:hover{color:var(--text)}.pin[aria-pressed=true]{color:var(--brass)}
 .wants{list-style:none;padding:0;margin-top:6px}.wants li{padding:5px 0}.wants li+li{border-top:1px solid #292d34}
