@@ -210,7 +210,7 @@ footer{margin-top:20px;color:#a9a294}
 @media(max-width:960px){.builds{grid-template-columns:minmax(0,1fr)}}
 #page-runes .stages{width:100%;border-collapse:collapse;margin-top:12px}.stages th{text-align:left;font-weight:400;padding:5px 8px 5px 26px;position:relative}.stages th,.stages td{vertical-align:top}.stages th svg{position:absolute;left:0;top:8px;width:18px;height:18px;color:var(--gold)}
 .stages td{text-align:right;padding:5px 0 5px 14px;white-space:nowrap}.stages td.when{color:var(--dim)}.stages tr+tr{border-top:1px solid var(--line)}.stages small{display:block;color:var(--dim);font-size:16px}.stages .low{color:#efc35c}.stages b.up{color:#96d274}.stages b.down{color:#e8836f}
-#page-runes .chosen{outline:1px solid var(--gold)}#page-runes p.good{color:#9fc98a}#page-runes p.warn{color:#efc35c}#page-runes .stale{opacity:.6}#page-runes h3{margin-top:16px}#page-runes label{display:block;margin-top:12px}
+.places.stale{opacity:.6}#page-runes .chosen{outline:1px solid var(--gold)}#page-runes p.good{color:#9fc98a}#page-runes p.warn{color:#efc35c}#page-runes .stale{opacity:.6}#page-runes h3{margin-top:16px}#page-runes label{display:block;margin-top:12px}
 
 /* Наличие и свежесть данных */
 #trust{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:10px}

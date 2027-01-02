@@ -107,7 +107,7 @@ function drawPick(c) {
     b.setAttribute("aria-pressed", String(s === at));
     const seek = el("span", "seek", names || (s.waiting ? "считаю…" : "")); seek.title = names;
     b.append(el("span", "n", s.n), icon(s.slot), el("strong", "", placeName(s.slot, s.place)), seek,
-      ...(done ? [el("span", "seek done", "наш пример слабее твоей")] : cols.map((k) => { const x = cellOfSlot(s, k.id), e = el("span", `num ${x ? x.tone || "even" : "even"} ${x?.blind ? "blind" : ""}`, x?.text ?? "—"); return e; })),
+      ...(done ? [el("span", "seek done", "наш пример слабее твоей")] : cols.map((k) => { const x = cellOfSlot(s, k.id), e = el("span", `num ${x ? x.tone || "even" : "even"} ${x?.blind ? "blind" : ""}`, x?.text || "—"); return e; })),
       ...(levels && !done ? [el("span", `level ${s.level || ""}`, LEVELS[s.level] || "")] : []));
     return b;
   };
@@ -115,8 +115,8 @@ function drawPick(c) {
   const blind = c.aims.find((a) => a.id === c.profile.aim)?.blind;
   const places = el("section", "places", null, el("div", "place head", null, el("span", "n"), el("span"), el("span", "", "Место"), el("span", "", "Что искать"), ...cols.map((k) => el("span", "num", k.name)), ...(levels ? [el("span", "num", "Важность")] : [])), ...list.map(row),
     cols.some((k) => list.some((s) => s.cells?.[k.id]?.blind)) ? el("p", "blind", "* Path of Building этого не считает, сравнены сами строки вещей.") : null,
-    c.rank?.text ? el("p", "blind", `${c.rank.text}.`) : null, blind?.length ? el("p", "blind", `В расчёт не входит: ${blind.join(", ")}.`) : null);
-  places.style.setProperty("--cols", cols.length); places.style.setProperty("--span", cols.length + (levels ? 1 : 0)); places.classList.toggle("bare", !levels);
+    c.rank?.busy ? el("p", "blind", "Считаю под эту цель…") : c.rank?.text ? el("p", "blind", `${c.rank.text}.`) : null, blind?.length ? el("p", "blind", `В расчёт не входит: ${blind.join(", ")}.`) : null);
+  places.style.setProperty("--cols", cols.length); places.style.setProperty("--span", cols.length + (levels ? 1 : 0)); places.classList.toggle("bare", !levels); places.classList.toggle("stale", !!c.rank?.busy);
   $("page-pick").replaceChildren(...[el("h2", "ask", "Что хочешь улучшить?"), ...aimBar(c), shopBar(c), el("div", "picker", null, places, at ? pickDetail(c, at) : null),
     c.small?.length ? el("div", "buttons extra", null, ...c.small.map((x) => button(x.name, async () => { const r = await window.api.shop(x.type, 0); $("state").textContent = r.error || "Поиск открыт в браузере"; }))) : null].filter(Boolean));
   if (typing) typing.focus({ preventScroll: true });
