@@ -42,3 +42,16 @@ test("движок считает набор целиком и вещь в нё�
   assert.deepEqual(ask.map((x) => x.items), [[], [{ place: "Helmet", id: 4 }, { place: "Belt", id: 7 }], [{ place: "Helmet", id: 4 }, { place: "Belt", id: -1 }]]);
   assert.deepEqual(q.next([{ n: 0 }, { n: 1 }, { n: 2 }]).value, { sum: "1-0", picks: [{ place: "Belt", e: "2-1", whole: "2-0" }] });
 });
+test("купленное кольцо не занимаем, пока есть старое", () => {
+  assert.deepEqual(o.add({}, seen[0], ["Ring 1"]), { "Ring 2": 1 });
+  assert.deepEqual(o.add({}, seen[0], ["Ring 2"]), { "Ring 1": 1 });
+  assert.deepEqual(o.add({ "Ring 2": 1 }, seen[1], ["Ring 1"]), { "Ring 2": 2 });
+  assert.deepEqual(o.add({}, seen[0], ["Ring 1", "Ring 2"]), { "Ring 1": 1 });
+  assert.deepEqual(o.tryOn({}, seen[0].item, ["Ring 1"]), ["Ring 2"]);
+});
+test("дыра, ставшая глубже, закрывает «бери» и в наборе", () => {
+  const full = (x) => ({ ...x, full: { fire: x.fire, cold: x.cold, lightning: x.lightning } }), was = full({ fire: 60, cold: 75, lightning: 75, chaos: 30 }), now = full({ fire: 79, cold: 75, lightning: 48, chaos: 30 });
+  const v = o.verdict([{ place: "Gloves", e: { damage: 14, life: 0, hit: 14, broken: [], was, now } }], { focus: "even", min: 2 });
+  assert.equal(v.yes, false);
+  assert.match(v.why, /откроет дыру/);
+});

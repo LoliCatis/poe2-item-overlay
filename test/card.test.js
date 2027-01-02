@@ -80,6 +80,8 @@ test("размен с дырой, потеря духа и сухая мана �
     [["Спорная замена", 48, 0, { mana: { seconds: 16 } }], "Мана кончится за 16 с стрельбы"],
     [["Надень", 0, 28, { spirit: 100 }], "Потеряешь 33 духа"],
   ]) { const r = say(...args); assert.equal(r.label, "Не бери"); assert.equal(r.why, why); }
+  const boots = { damage: 0, life: 22, speed: -24, was: side(), now: side() }, slow = box.decide({ slot: "boots", sure: { level: "high" }, advice: { label: "Надень", why: "причина" }, bar: bar(boots) }, { exact: boots });
+  assert.deepEqual([slow.label, slow.why], ["Не бери", "Бег медленнее на 24%"]);
   // Запас сверх предела и малая просадка не мешают.
   assert.equal(say("Спорная замена", 30, -5, full(73, 45, 76)).label, "Бери");
   assert.equal(say("Спорная замена", 30, -5, full(68)).label, "Бери");
