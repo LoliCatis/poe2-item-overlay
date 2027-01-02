@@ -17,19 +17,22 @@ test("вес это польза одного очка, бесполезное �
   assert.deepEqual(Object.keys(w), ["pseudo.pseudo_total_cold_resistance", "pseudo.pseudo_total_life"]);
   assert.ok(w["pseudo.pseudo_total_cold_resistance"] > w["pseudo.pseudo_total_life"]);
   // Найденное должно быть лучше надетого, а шире значит ближе к нему.
-  assert.ok(r.min > r.worn); assert.ok(find(ring("+28% to Cold Resistance"), { wide: true }).min < r.min);
+  assert.ok(r.min > r.worn); assert.ok(find(ring("+28% to Cold Resistance"), { step: 1 }).min < r.min);
+  const last = find(ring("+28% to Cold Resistance"), { step: 2 });
+  assert.equal(last.min, last.worn + 1); assert.equal(last.query.status.option, "any");
 });
 test("дух и стихия, которая без вещи упадёт ниже предела, обязательны", () => {
   const r = find(ring("+20% to Fire Resistance", "+33 to Spirit"));
   const must = Object.fromEntries(r.query.stats[1].filters.map((f) => [f.id, f.value.min]));
   assert.deepEqual(must, { "explicit.stat_3981240776": 33, "pseudo.pseudo_total_fire_resistance": 15 }); // 80 − 20 + 15 = 75
   // Запаса хватает: требовать нечего. После кампании игра снимет ещё 10, и запаса уже нет.
+  assert.equal(find(ring("+20% to Fire Resistance", "+33 to Spirit"), { step: 1 }).query.stats[1].filters.length, 1); // мягче: остаётся только дух
   assert.equal(find(ring("+5% to Fire Resistance")).query.stats.length, 1);
   assert.equal(find(ring("+5% to Fire Resistance"), { drop: 10 }).query.stats[1].filters[0].value.min, 5);
 });
-test("требования по персонажу без того, что давала сама вещь", () => {
+test("требуем только уровень: характеристик на кольце нет, и условие о них может отсечь все вещи", () => {
   const r = find(ring("+20 to Dexterity"));
-  assert.deepEqual(r.query.filters.req_filters.filters, { lvl: { max: 66 }, str: { max: 101 }, dex: { max: 102 }, int: { max: 58 } });
+  assert.deepEqual(r.query.filters.req_filters.filters, { lvl: { max: 66 } });
   assert.deepEqual(r.lends, ["ловкости 20"]);
 });
 test("бюджет: без предела фильтра нет, дивайны по курсу, без курса в самих дивайнах", () => {
