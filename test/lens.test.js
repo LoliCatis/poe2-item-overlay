@@ -13,7 +13,7 @@ function lab(answer, more = {}) {
   it.lens = createLens({
     open: () => ({ setBounds: (b) => { it.bounds = b; }, webContents: { send: (_, d) => (d.note ? notes : sent).push(d.note || d) }, showInactive: () => { it.visible = true; }, hide: () => { it.visible = false; } }),
     spawn: worker, toDip: (r) => (r ? { ...r, width: r.width / 2, height: r.height / 2 } : { x: 0, y: 0, width: 1280, height: 720 }), active: () => it.on, pressed: (vk) => vk === it.key, log: (x) => logs.push(x.lens),
-    market: { priceOf: () => ({ div: 1 }), rates: () => ({ exalted: 100 }), state: () => ({ off: false }), ...more.market }, show: more.show || 1e4, calm: more.calm ?? 0 });
+    market: { priceOf: () => ({ div: 1 }), rates: () => ({ exalted: 100 }), state: () => ({ off: false }), ...more.market }, show: more.show || 1e4, calm: more.calm ?? 0, panel: more.panel });
   return it;
 }
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +36,7 @@ test("на каждое нажатие ответ на экране и стро�
   for (const [answer, id, more] of [[{ missing: "ru-RU" }, "missing"], [{ error: "x" }, "failed"], [{ dark: true }, "dark"], [{ away: true }, "away"], ["exit", "failed"], [{ passes: [[], []], rect }, "empty"], [{}, "prices", { market: { rates: () => null } }], [{}, "off", { market: { state: () => ({ off: true }) } }]]) {
     const t = lab(answer, more); await t.lens.press();
     assert.equal(t.notes.at(-1), SAY[id](KEYS)); assert.equal(t.visible, true); assert.equal(t.logs.length, 1); assert.equal(t.logs[0].said, id); assert.equal(t.sent.length, 0);
-    if (more) assert.equal(t.asked.length, 0);
+    assert.equal(t.asked.length, 1);
     t.lens.stop();
   }
 });
@@ -50,4 +50,10 @@ test("сначала «Читаю», слова не уходят от щелч�
 test("окно только вокруг цен и в точках экрана с масштабом", () => {
   const r = layout([{ x: 1000, y: 200, w: 200, h: 20 }], rect, { x: 10, y: 20, width: 1280, height: 720 });
   assert.deepEqual(r.box, { x: 130, y: 88, width: 860, height: 74 }); assert.equal(r.rows[0].x, 380);
+});
+test("панель персонажа: цены не нужны, дерево снимаем один раз и досматриваем тот же кадр", async () => {
+  const off = { market: { state: () => ({ off: true }) } }, a = lab({ panel: "hero", passes: [], rect }, { ...off, panel: async (r) => ({ said: "герой", text: `вижу ${r.panel}` }) });
+  await a.lens.press(); assert.equal(a.notes.at(-1), "вижу hero"); assert.equal(a.logs.at(-1).said, "герой"); a.lens.stop();
+  const b = lab({ panel: "tree", tree: { added: [] }, rect }, { ...off, panel: async (r, tree) => ({ said: "дерево", text: JSON.stringify((await tree({ nodes: [1] })).tree) }) });
+  await b.lens.press(); assert.deepEqual(b.asked.map((q) => q.cmd), ["read", "tree"]); assert.deepEqual(b.asked[1].nodes, [1]); assert.equal(b.notes.at(-1), '{"added":[]}'); b.lens.stop();
 });

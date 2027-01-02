@@ -9,12 +9,12 @@ const plain = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 // Отпечаток дерева из файла. Новый импорт с другим деревом знает всё сам: прежним отметкам больше не верим,
 // иначе талант, от которого игрок отказался, считался бы вечно, а взятый считался бы дважды.
 const treeKey = (talents) => { let h = 5381; for (const id of [...(talents?.nodes || [])].sort((a, b) => a - b)) h = ((h * 33) ^ id) >>> 0; return `${talents?.tree || ""}:${(talents?.nodes || []).length}:${h}`; };
-// Отметки из файла: { узел: { at, of, pick } }.
+// Отметки из файла: { узел: { at, of, pick, eye, guess } }. eye: увидели на снимке дерева, guess: какую характеристику выбрали, ещё не знаем.
 function cleanTalents(raw) {
   const out = {};
   for (const [id, m] of Object.entries(plain(raw) ? raw : {}).slice(-300)) {
     if (!/^\d{1,6}$/.test(id) || !plain(m) || typeof m.of !== "string" || !Number.isFinite(m.at)) continue;
-    out[id] = { at: m.at, of: m.of, ...(ATTRIBUTES[m.pick] ? { pick: m.pick } : {}) };
+    out[id] = { at: m.at, of: m.of, ...(ATTRIBUTES[m.pick] ? { pick: m.pick } : {}), ...(m.eye === true ? { eye: true } : {}), ...(m.guess === true ? { guess: true } : {}) };
   }
   return out;
 }

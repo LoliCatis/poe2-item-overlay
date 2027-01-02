@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>Пример панелей персонажа для самопроверки, числа выдуманы</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+body{background:repeating-linear-gradient(93deg,#0f0e0c 0 7px,#1a1814 7px 15px);overflow:hidden;font:400 14px/16px "Fira Sans";color:#d3c5a1}
+b,i,u{position:absolute;transform:translateY(-50%);white-space:nowrap;font-weight:400;font-style:normal;text-decoration:none}
+i{transform:translate(-50%,-50%)}
+u{width:290px;height:36px;background:#0a0a0a;border:1px solid #4a4336}
+section{display:none}section:target{display:block}
+.v{color:#f4f0e6;font-weight:500}.v s{color:#8d8676;text-decoration:none}.h{font-size:19px;color:#16120a;background:#d9b65c;padding:5px 90px}.d{color:#857c69}.up{color:#8a8ae8}
+</style>
+</head>
+<body>
+<section id="hero">
+<i class="h" style="left:334px;top:68px">Герой</i>
+<b style="left:78px;top:136px">Уровень <span class="v">54</span> Снайпер</b><b class="d" style="left:78px;top:160px">Путник</b>
+<b style="left:415px;top:136px">Сила</b><b class="v" style="left:542px;top:136px">88</b><b style="left:415px;top:160px">Ловкость</b><b class="v" style="left:542px;top:160px">140</b><b style="left:415px;top:185px">Интеллект</b><b class="v" style="left:542px;top:185px">61</b>
+<i style="left:107px;top:274px">Здоровье</i><i class="v" style="left:107px;top:298px">1204</i><i style="left:259px;top:274px">Энерг. щит</i><i class="v" style="left:259px;top:298px">0</i><i style="left:409px;top:274px">Мана</i><i class="v" style="left:409px;top:298px">512</i><i style="left:559px;top:274px">Дух</i><i class="v" style="left:559px;top:298px">100</i>
+<i style="left:177px;top:383px">Броня</i><i class="v" style="left:177px;top:406px">33%</i><i style="left:334px;top:383px">Уклонение</i><i class="v" style="left:334px;top:406px">42%</i><i style="left:492px;top:383px">Блок</i><i class="v" style="left:492px;top:406px">0%</i>
+<i class="d" style="left:334px;top:442px">Сопротивления</i>
+<u style="left:66px;top:487px"></u><u style="left:350px;top:487px"></u><u style="left:66px;top:546px"></u><u style="left:350px;top:546px"></u>
+<b style="left:114px;top:487px">Огонь</b><b class="v" style="left:236px;top:487px">75% <s>(91%)</s></b><b style="left:398px;top:487px">Холод</b><b class="v" style="left:514px;top:487px">48% <s>(48%)</s></b>
+<b style="left:114px;top:546px">Молния</b><b class="v" style="left:236px;top:546px">36% <s>(36%)</s></b><b style="left:398px;top:546px">Хаос</b><b class="v" style="left:514px;top:546px">17% <s>(17%)</s></b>
+<b style="left:45px;top:636px">Максимум здоровья</b><b class="v" style="left:584px;top:636px">1204</b>
+</section>
+<section id="skills">
+<i class="h" style="left:334px;top:68px">Умения</i><i style="left:334px;top:112px">Вместимость камней поддержки:</i><i class="v" style="left:334px;top:133px">Сила (6/20), Ловк. (11/24), Инт. (4/11)</i>
+<b style="left:168px;top:209px">Стрела молнии</b><b class="d" style="left:338px;top:211px">Уровень: <span class="v">15</span></b><b style="left:468px;top:206px">УВС: 5 146</b>
+<b style="left:168px;top:358px">Очередь</b><b class="d" style="left:338px;top:360px">Уровень: <span class="up">14</span></b><b style="left:468px;top:355px">УВС: 3 100</b>
+<b style="left:168px;top:507px">Громоотвод</b><b class="d" style="left:338px;top:509px">Уровень: <span class="v">9</span></b><b style="left:468px;top:504px">УВС: 4 404</b>
+</section>
+<section id="tree"><i class="h" style="left:960px;top:33px">Пассивные умения</i></section>
+</body>
+</html>
