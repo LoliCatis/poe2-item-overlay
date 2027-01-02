@@ -66,3 +66,11 @@ test("старая запись: разорванное свойство скл�
   const en = parsePobItem("Rarity: UNIQUE\nThe Knight-errant\nMail Sabatons\nItem Level: 12\nImplicits: 0\n10% increased Movement Speed\n61% increased Armour and Evasion\nAlternating every 5 seconds:\n100% increased Armour\n100% increased Evasion Rating");
   assert.equal(rank([fixed], DEFAULT_PROFILE, [{ ...en, place: "Boots" }]).length, 0);
 });
+test("вещь с торговли не портит совет по своей, а сама сравнивается со всеми", () => {
+  const list = all(ring("Mine", 90, 30), ring("Site", 119, 35));
+  const before = advice(rank(list.slice(0, 1), DEFAULT_PROFILE, b.worn)).Mine;
+  const sold = advice(rank([list[0], { ...list[1], have: "shop" }], DEFAULT_PROFILE, b.worn));
+  assert.equal(sold.Mine, before);
+  assert.notEqual(advice(rank(list, DEFAULT_PROFILE, b.worn)).Mine, before); // без отметки «На торговле» совет меняется
+  assert.ok(sold.Site);
+});

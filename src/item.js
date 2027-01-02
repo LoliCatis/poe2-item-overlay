@@ -158,6 +158,7 @@ function parseItem(text) {
       const line = section[i];
       if (/^(Twice Corrupted|Corrupted|Sanctified|Осквернено|Дважды осквернено|Освящено|Неизменяемый|Отражено|Mirrored)$/.test(line)) { item.corrupted = true; continue; }
       if (/^(Unidentified|Неопознано)/.test(line)) { item.unidentified = true; continue; }
+      if (/^[^:]{1,20}: ~(b\/o|price)\s/i.test(line)) continue; // цена, которую продавец написал на вещи: «Note: ~b/o 5 exalted»
       const req = line.match(/^(?:Requires|Требуется): (.+)$/);
       if (req) {
         const r = req[1];

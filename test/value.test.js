@@ -71,3 +71,28 @@ test("сильные свойства, спрос на которые не из�
   const w = see("Sceptres", "Rattling Sceptre", ["Allies in your Presence have 15% increased Attack Speed", "Allies in your Presence have 15% increased Cast Speed"]);
   assert.notEqual(w.level, "low");
 });
+test("вещь, сильная для своего уровня, годится на прокачку, хотя до лучших ступеней ей далеко", () => {
+  const lines = [["Prefix", "20% increased Movement Speed"], ["Suffix", "+25% to Cold Resistance"], ["Suffix", "+24% to Fire Resistance"]];
+  const w = see("Boots", "Rawhide Boots", lines, { ilvl: 40 });
+  assert.equal(w.level, "early"); assert.ok(w.keep); assert.deepEqual(w.rules, ["VAL-L1"]);
+  // Те же числа на вещи для конца игры и на совсем ранней ничего не значат.
+  assert.notEqual(see("Boots", "Rawhide Boots", lines, { ilvl: 82 }).level, "early");
+  assert.notEqual(see("Boots", "Rawhide Boots", [["Prefix", "10% increased Movement Speed"], ["Suffix", "+8% to Cold Resistance"], ["Suffix", "+8% to Fire Resistance"]], { ilvl: 8 }).level, "early");
+  assert.notEqual(see("Boots", "Rawhide Boots", lines.slice(1), { ilvl: 40 }).level, "early");
+});
+test("на свободное место называем то, что может выпасть и нужно тому же билду", () => {
+  const bow = see("Bows", "Crude Bow", [["Prefix", "160% increased Physical Damage"]]);
+  assert.match(bow.craft, /просится: \+\d+ к уровню всех камней умений снарядов или добавляет в среднем до/);
+  // Суффиксы заняты: советуем только префиксы. Мест нет или стороны неизвестны: молчим.
+  const ring = see("Rings", "Iron Ring", [["Prefix", "Adds 20 to 30 Cold damage to Attacks"], ["Suffix", "+45% to Cold Resistance"], ["Suffix", "+45% to Fire Resistance"], ["Suffix", "+45% to Lightning Resistance"]]);
+  assert.doesNotMatch(ring.craft, /сопротивлению/);
+  assert.doesNotMatch(see("Bows", "Crude Bow", ["160% increased Physical Damage"]).craft, /просится/);
+});
+test("самоцвет: единственная ступень не делает свойство редким (VAL-S2)", () => {
+  const DATA = require("../src/data/market.json");
+  const base = Object.entries(DATA.bases).find(([, x]) => DATA.tables[x[1]].slot === "jewel"), wants = new Set(require("../src/data/demand.json").archetypes.flatMap((a) => Object.keys(a.wants)));
+  const dull = Object.entries(DATA.tables[base[1][1]].mods).filter(([ref, m]) => m.tiers.length === 1 && !wants.has(ref) && !ref.includes(" + ")).slice(0, 3);
+  assert.equal(dull.length, 3);
+  const w = worth({ slot: "jewel", rarity: "rare", base: base[0], name: "X", props: { ilvl: 60 }, unknown: [], mods: dull.map(([ref, m]) => ({ ref, value: m.tiers[0][1][0], text: ref })) });
+  assert.equal(w.level, "plain");
+});

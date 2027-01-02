@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { gunzipSync } = require("zlib");
-const { searchFor, linkOf } = require("../src/trade");
+const { searchFor, linkOf, inExalted } = require("../src/trade");
 const { parseItem } = require("../src/item");
 
 const COLD = "#% to Cold Resistance", FIRE = "#% to Fire Resistance", LIFE = "# to maximum Life", ALL = "#% to all Elemental Resistances";
@@ -78,4 +78,29 @@ test("цена продавца: торг, дробь, незнакомая ва
   assert.equal(inExalted({ amount: 2, currency: "mirror" }, rates), null);
   assert.equal(itemsIn("Item Class: Rings\nRarity: Rare\nA\nItem Class: Belts\nRarity: Rare\nB").length, 2);
   assert.equal(itemsIn("просто текст").length, 0);
+});
+test("силу не считаем дважды: сайт сам прибавляет к здоровью по 2 за единицу силы", () => {
+  const STR = "# to Strength", both = { [LIFE]: { damage: 0, life: 10, at: 100 }, [STR]: { damage: 0, life: 6, at: 20 } };
+  const look = (w, ...l) => searchFor({ slot: "ring", worth: w }, ring(...l), { now, focus: "even" }), w = weight(look(both, "+10 to Strength"));
+  // Очко здоровья 0,1, очко силы 0,3, из них 0,2 сайт уже учёл в здоровье.
+  assert.ok(Math.abs(w["pseudo.pseudo_total_strength"] / w["pseudo.pseudo_total_life"] - 1) < 0.01);
+  assert.equal(weight(look({ ...both, [STR]: { damage: 0, life: 4, at: 20 } }, "+10 to Strength"))["pseudo.pseudo_total_strength"], undefined);
+  // Сумма надетой считается так же, как её посчитает сайт.
+  const r = look(both, "+10 to Strength", "+50 to maximum Life"), k = weight(r);
+  assert.equal(r.worn, Math.round(70 * k["pseudo.pseudo_total_life"] + 10 * k["pseudo.pseudo_total_strength"]));
+});
+test("скорость бега, нужная другим вещам ловкость и то, что просили не терять", () => {
+  const boots = { ...parseItem("Item Class: Boots\nRarity: Rare\nOld\nLizardscale Boots\n--------\nItem Level: 60\n--------\n25% increased Movement Speed\n+24 to Dexterity"), place: "Boots" };
+  const must = (more, item = boots, slot = "boots") => Object.fromEntries((searchFor({ slot, worth }, item, { now: { ...now, needs: { dex: 103 } }, focus: "even", ...more }).query.stats[1]?.filters || []).map((f) => [f.id, f.value.min]));
+  assert.deepEqual(must({ step: 3 }), { "pseudo.pseudo_increased_movement_speed": 25, "pseudo.pseudo_total_dexterity": 5 }); // 122 − 24 + 5 = 103
+  const quick = ring("10% increased Attack Speed"), at = "explicit.stat_681332047";
+  assert.equal(must({}, quick, "ring")[at], undefined);
+  assert.equal(must({ keep: ["speed"] }, quick, "ring")[at], 10);
+  assert.equal(must({ keep: ["speed"], step: 1 }, quick, "ring")[at], undefined);
+});
+test("цена в редкой валюте переводится по обмену, незнакомую не угадываем", () => {
+  const rates = { exalted: 300, chaos: 10 }, price = (n) => (n === "Regal Orb" ? { div: 0.01 } : null);
+  assert.equal(inExalted({ amount: 2, currency: "regal" }, rates, price), 6);
+  assert.equal(inExalted({ amount: 2, currency: "vaal" }, rates, price), null);
+  assert.equal(inExalted({ amount: 2, currency: "regal" }, rates), null);
 });

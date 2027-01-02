@@ -3,6 +3,7 @@
 // Отвечаем на один вопрос: не выбрасываешь ли ты то, за чем охотятся чужие билды. Сомневаемся, значит просим проверить.
 // Ступени свойств из файлов игры (data/market.json). Кому что нужно, в data/demand.json, у каждого правила есть номер и источник.
 const DATA = require("./data/market.json"), DEMAND = require("./data/demand.json");
+const { russian } = require("./item");
 
 const LEVELS = {
   dear: { label: "Потенциально дорогая", tone: "top", keep: true },
@@ -10,6 +11,7 @@ const LEVELS = {
   base: { label: "Ценная основа", tone: "good", keep: true },
   hope: { label: "Перспективная", tone: "good", keep: true },
   check: { label: "Проверь цену сам", tone: "unknown", keep: true },
+  early: { label: "Хороша для прокачки", tone: "good", keep: true },
   plain: { label: "Обычная вещь", tone: "mid", keep: false },
   low: { label: "Низкий потенциал", tone: "trash", keep: false },
 };
@@ -17,6 +19,8 @@ const STRONG = 0.7, FAIR = 0.45; // доля от лучшей ступени: �
 // Ровная вещь: ни одной выдающейся строки, но нужного сразу много. EVEN: сколько верхних ступеней это даёт в сумме, EVEN_OF: из скольких свойств.
 // Числа наши: настоящих продаж, чтобы их сверить, нет (VAL-R6).
 const EVEN = 2.4, EVEN_OF = 3, WEAK = 0.3;
+// Вещь для прокачки: на своём уровне почти предел, хотя до лучших ступеней игры ей далеко. Ниже EARLY_FROM ступеней слишком мало, чтобы судить.
+const EARLY_FROM = 20, EARLY_TO = 64, EARLY_OF = 3;
 const ALL_RES = "#% to all Elemental Resistances", RES = /^#% to (Fire|Cold|Lightning) Resistance$/;
 const TOP_LEVEL = 82, TOP_CASTER = 81; // с этого уровня предмета доступны все ступени
 const CASTER = ["wand", "staff", "focus"], WEAPON = ["sword1", "sword2", "axe1", "axe2", "mace1", "mace2", "spear", "dagger", "claw", "quarterstaff", "flail", "bow", "crossbow", "talisman"];
@@ -43,7 +47,7 @@ function linesOf(table) {
   return out;
 }
 // Насколько свойство близко к лучшему возможному на этой основе: 1 верхняя ступень, 0 нижняя. null: такого свойства у основы не знаем.
-function rankOf(table, mod, refs) {
+function rankOf(table, mod, refs, ilvl = 100) {
   const found = linesOf(table).get(mod.ref);
   if (!found) return null;
   // Чистое свойство главнее. Двойное берём, когда на вещи есть обе его строки, а чистого с таким числом быть не могло.
@@ -53,7 +57,9 @@ function rankOf(table, mod, refs) {
   // Плохие по смыслу свойства («требования +35%») в счёт не идут, знак здесь не важен.
   let over = 0;
   for (const t of tiers) if (Math.min(Math.abs(t[1 + pick.i][0]), Math.abs(t[1 + pick.i][1])) > v) over++;
-  return { rank: over + 1, of: n, q: n === 1 ? 1 : 1 - over / (n - 1 || 1), type: pick.mod.type, key: pick.key, hybrid: !pick.alone };
+  // То же место, но среди ступеней, доступных вещи этого уровня.
+  const open = tiers.filter((t) => t[0] <= ilvl), above = open.filter((t) => Math.min(Math.abs(t[1 + pick.i][0]), Math.abs(t[1 + pick.i][1])) > v).length;
+  return { young: open.length >= 3 ? 1 - above / (open.length - 1) : 0, rank: over + 1, of: n, q: n === 1 ? 1 : 1 - over / (n - 1 || 1), type: pick.mod.type, key: pick.key, hybrid: !pick.alone };
 }
 // Двойное свойство узнаём по второй строке: её число должно укладываться в ту же пару ступеней.
 const bothFit = (pair, mod, refs) => pair.all.every((r, i) => { const v = Math.abs(refs.get(r)), last = pair.mod.tiers.at(-1)[1 + i], first = pair.mod.tiers[0][1 + i]; return v <= Math.max(...last.map(Math.abs)) && v >= Math.min(...first.map(Math.abs)); });
@@ -81,7 +87,7 @@ function worth(item) {
   if (!base) return out("check", { why: "не узнал основу этой вещи", rules: ["VAL-00"] });
   const { table } = base, slot = table.slot, lvl = item.props.ilvl || 0, rules = [];
   const mods = ownMods(item, base), refs = new Map(mods.map((m) => [m.ref, m.value]));
-  const seen = whole(mods.map((m) => ({ ...m, ...(rankOf(table, m, refs) || { q: null }) })), table, slot);
+  const seen = whole(mods.map((m) => ({ ...m, ...(rankOf(table, m, refs, lvl) || { q: null }) })), table, slot);
   const q = (ref) => Math.max(0, ...seen.filter((m) => m.ref === ref && m.q != null).map((m) => m.q));
   const strange = [...item.unknown, ...seen.filter((m) => m.q == null).map((m) => m.text)];
 
@@ -122,7 +128,8 @@ function worth(item) {
   const bits = [];
   if (open && item.rarity === "rare") bits.push(`свободных мест: ${sides ? "" : "не меньше "}${open}`);
   if (full && !item.corrupted) bits.push(`уровень предмета ${lvl}: доступны лучшие ступени`);
-  const craft = bits.length ? cap(bits.join(", ")) : "";
+  const aim = best?.own ? best.id : evens[0]?.id, lacks = open && sides && aim ? missing(table, DEMAND.archetypes.find((a) => a.id === aim), refs, { prefix: limit - sides.prefix, suffix: limit - sides.suffix }, lvl) : [];
+  const craft = bits.length ? `${cap(bits.join(", "))}${lacks.length ? `. Больше всего сюда просится: ${lacks.join(" или ")}. Выпадет ли это, дело случая` : ""}` : "";
   const holes = (item.sockets || 0) > (HOLES[slot] || 1) && slot !== "jewel", quality = (item.props.quality || 0) > 20;
   const extra = [holes && `гнёзд больше обычного: ${item.sockets}`, quality && `качество выше обычного: ${item.props.quality}%`].filter(Boolean);
 
@@ -144,12 +151,18 @@ function worth(item) {
   if (strange.length) return say("check", item.unknown.length ? "одно из свойств мне незнакомо, по остальным судить рано" : "есть свойство, которого на такой основе обычно не бывает", [item.unknown.length ? "VAL-00" : "VAL-S1"]);
   if (evens.length && !(top >= 2 && best)) return say("hope", together(evens[0], seen, item, slot), ["VAL-R6"]);
   // Свойства для союзников и прочее, о чём наши правила молчат: сильное назвать ненужным нельзя, можно только не знать.
-  const quiet = seen.filter((m) => m.q >= STRONG && !wanted(m));
+  // У свойств самоцвета ступень одна, поэтому «лучшей» выглядит любая: по ней о редкости судить нельзя.
+  const quiet = seen.filter((m) => m.q >= STRONG && !wanted(m) && !(slot === "jewel" && m.of === 1));
   if (top < 2 && (quiet.length >= 3 || (slot === "sceptre" && quiet.length >= 2))) return say("check", "есть сильные свойства, спрос на которые я не изучил", ["VAL-S2"]);
   if (slot === "jewel") return top >= 2 ? say("hope", "несколько свойств для одного билда", ["VAL-J1"]) : say("plain", "особых сочетаний не вижу. Спрос на самоцветы изучен слабо", ["VAL-J2"]);
   if (top >= 2 && best) return say("hope", open ? "два сильных свойства, и есть место ещё" : "два сильных свойства для одного билда", ["VAL-R2"]);
   if (best?.key && open) return say("hope", "одно очень нужное свойство, и есть место ещё", ["VAL-R3"]);
   if (extra.length) return say("base", extra.join(", "), ["VAL-B3"]);
+  // Для прокачки хватает того, что вещь сильна на своём уровне. Покупают её чаще в начале лиги, поэтому это слабее всех прежних выводов.
+  if (item.rarity === "rare" && lvl >= EARLY_FROM && lvl <= EARLY_TO) {
+    const young = DEMAND.archetypes.filter((a) => !a.slots || a.slots.includes(slot)).map((a) => ({ name: a.name, mine: seen.filter((m) => a.wants[m.ref] >= 2 && m.young >= STRONG) })).sort((x, y) => y.mine.length - x.mine.length)[0];
+    if (young?.mine.length >= EARLY_OF) return out("early", { ...rest, good: young.mine.map((m) => ({ text: m.text, ref: m.ref, mark: "почти предел для этого уровня", rank: m.rank })), builds: [young.name], why: `почти предел для вещи ${lvl} уровня: нужных свойств ${young.mine.length}. Такие берут на прокачку, чаще в начале лиги`, rules: ["VAL-L1"] });
+  }
   const some = seen.filter((m) => m.q >= FAIR && wanted(m) >= 2).reduce((n, m) => n + (m.lines || 1), 0);
   if (good.length || some >= 2) return say("plain", good.length ? "сильное свойство одно, остальное слабое" : "свойства нужные, но средние", ["VAL-R4"]);
   return say("low", item.rarity === "normal" ? "обычная основа без особенностей" : "нужных другим сильных свойств нет", ["VAL-R5"]);
@@ -164,6 +177,12 @@ function whole(seen, table, slot) {
   // Сумма только добавляет: сильная двойная строка от слабой соседки хуже не становится.
   const one = { ...top, value, lines: two.length, ...(all.q > top.q ? { ...all, text } : {}) };
   return [one, ...seen.filter((m) => !two.includes(m))];
+}
+// Чего вещи не хватает до мечты того же билда: самое нужное из того, что может выпасть на свободное место при её уровне.
+function missing(table, who, refs, free, lvl) {
+  return Object.entries(table.mods).filter(([ref, mod]) => who.wants[ref] >= 2 && !refs.has(ref) && free[mod.type === "p" ? "prefix" : "suffix"] > 0)
+    .map(([ref, mod]) => ({ ref, w: who.wants[ref], tier: mod.tiers.filter((t) => t[0] <= lvl).at(-1) })).filter((x) => x.tier).sort((a, b) => b.w - a.w).slice(0, 2)
+    .map(({ ref, tier }) => { const v = Math.max(...tier[1]), n = (ref.match(/#/g) || []).length, t = russian(ref, Array(n).fill(v)).replace(/от \S+ до \S+/, `в среднем до ${v}`); return n ? t.replace(/^[А-Я]/, (c) => c.toLowerCase()) : t; });
 }
 // Что складывается у ровной вещи: сопротивления вместе, урон оружия целиком, иначе сколько нужных свойств.
 function together(e, seen, item, slot) {

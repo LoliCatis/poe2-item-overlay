@@ -545,6 +545,15 @@ test("вещь с сайта торговли: читаем буфер один 
   assert.equal(row("From Site").have, "yes");
   ipc.forget(r.id);
 });
+test("страница поиска целиком: сколько прочитано, лучшие по сумме, продавец", async () => {
+  const one = (i) => `Site${i}\nGold Ring\nRing\nItem Level: 60\n+${10 + i} to maximum Life\nSum: ${i}\n~b/o ${i + 1} exalted\nseller${i}#1000 listed an hour ago\n`;
+  clip = `Showing 33 results\n${Array.from({ length: 33 }, (_, i) => one(i)).join("")}`;
+  const r = await ipc.shopItem();
+  assert.deepEqual([r.read, r.left, r.ids.length], [33, 3, 30]);
+  assert.equal(row("Site0"), undefined); assert.ok(row("Site32"));
+  assert.equal(ipc.character().shop.find((x) => x.id === row("Site32").id).ask.seller, "seller32#1000");
+  for (const id of r.ids) ipc.forget(id);
+});
 test("поиск открываем, только когда польза свойств посчитана, и только на сайт торговли", async () => {
   assert.match((await ipc.shop("Ring 1")).error, /ещё не посчитана/);
   assert.match((await ipc.shop("https://example.com")).error, /ещё не посчитана/);

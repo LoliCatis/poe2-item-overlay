@@ -8,6 +8,7 @@ const { PLACES, PAIR, mergeWorn, mark, unmark, swap, cleanMarks, active, peakOf,
 const stock = require("./stock");
 const { nextSteps, aboutFind } = require("./next");
 const trade = require("./trade");
+const { isPage, pageItems } = require("./page");
 const { own: linesOf } = require("./advice");
 const { openCalc } = require("./calc");
 const { remember: recall, clean, rank, sameBody, reforged, twins, merge, GO, LOSES } = require("./seen");
@@ -261,7 +262,7 @@ function current() {
     // Движок уже посчитал персонажа со всеми отметками. Пока он считает, прикидываем сами.
     const e = exact.state().base;
     if (e?.FireResistTotal != null) {
-      return { ...out, life: e.Life, mana: e.Mana, level: build.level ?? out.level, str: e.Str, dex: e.Dex, int: e.Int, fire: e.FireResistTotal, cold: e.ColdResistTotal, lightning: e.LightningResistTotal, chaos: e.ChaosResistTotal, caps: { fire: e.FireResistMax ?? 75, cold: e.ColdResistMax ?? 75, lightning: e.LightningResistMax ?? 75 } };
+      return { ...out, life: e.Life, mana: e.Mana, level: build.level ?? out.level, str: e.Str, dex: e.Dex, int: e.Int, fire: e.FireResistTotal, cold: e.ColdResistTotal, lightning: e.LightningResistTotal, chaos: e.ChaosResistTotal, caps: { fire: e.FireResistMax ?? 75, cold: e.ColdResistMax ?? 75, lightning: e.LightningResistMax ?? 75 }, needs: { str: e.ReqStr, dex: e.ReqDex, int: e.ReqInt } };
     }
     Object.assign(out, { life: build.life, mana: build.mana });
     for (const key of Object.keys(LIMITS)) if (build[key] !== null) out[key] = build[key];
@@ -454,7 +455,7 @@ function trustOf(prizes) {
 }
 // Поиск замены на сайте торговли для места. Собираем только адрес, открывает его игрок.
 const later = () => (profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0);
-const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { now: p, focus: profile.focus, drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
+const tradeFor = (r, p, step = 0) => trade.searchFor(r, worn().find((w) => w.place === r.place), { now: p, focus: profile.focus, keep: profile.keep, drop: later(), budget: profile.budget, money: profile.money, rates: market.rates(), step });
 const stamp = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
 function character() {
   askMore();
@@ -471,7 +472,7 @@ function character() {
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
   const out = {
-    shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: profile.budget ? trade.inExalted({ amount: profile.budget, currency: profile.money === "div" ? "divine" : "exalted" }, rates) : null,
+    shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: profile.budget ? trade.inExalted({ amount: profile.budget, currency: profile.money === "div" ? "divine" : "exalted" }, rates) : null,
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
@@ -1034,28 +1035,33 @@ ipcMain.handle("moveCard", (_, step, sample) => { if (step === "start") startMov
 ipcMain.handle("shop", async (_, place, step) => {
   const r = (exact.room() || []).find((x) => x.place === place), found = r && tradeFor(r, current(), trade.STEPS[step] ? step : 0);
   if (!found) return { error: "Для этого места поиск собрать не из чего: польза свойств ещё не посчитана" };
-  await shell.openExternal(trade.linkOf(found.query, market.state().league));
+  try { await shell.openExternal(trade.linkOf(found.query, market.state().league)); } catch (e) { journal({ error: String(e.stack || e) }); return { error: "Браузер не открылся. Проверь, какой браузер выбран в Windows по умолчанию" }; }
   return { ok: true };
 });
-// Вещь, которую игрок скопировал кнопкой на сайте. Одно нажатие, одно чтение буфера.
-const SHOP_MOST = 20; // за одно копирование: больше руками не собирают
+// Вещь, которую игрок скопировал кнопкой на сайте, или вся страница поиска (Ctrl+A, Ctrl+C). Одно нажатие, одно чтение буфера.
+const SHOP_MOST = 30, SHOP_TEXT = 1e6; // больше не берём: в истории место ограничено, и вещи с сайта вытеснили бы твои
 ipcMain.handle("shopItem", async () => {
-  const text = (await clipboard.readText()) || "", list = trade.itemsIn(text.slice(0, 200000)).slice(0, SHOP_MOST), got = [];
-  if (!list.length) return { error: "В буфере нет вещи. Нажми на сайте «Копировать» возле вещи и вернись сюда" };
+  const text = (await clipboard.readText()) || "", whole = text.slice(0, SHOP_TEXT), all = isPage(whole) ? pageItems(whole) : trade.itemsIn(whole).map((t) => ({ text: t, sum: null, seller: "" })), got = [], on = worn();
+  if (!all.length) return { error: "В буфере нет вещи. На странице поиска нажми Ctrl+A и Ctrl+C или кнопку «Копировать» возле вещи и вернись сюда" };
+  // Сумма на странице это та же польза, что в поиске: если взять можно не всё, берём лучшие.
+  const list = [...all].sort((a, b) => (b.sum ?? -1) - (a.sum ?? -1)).slice(0, SHOP_MOST);
+  let mine = 0;
   let next = seen;
-  for (const one of list) {
+  for (const { text: one, seller } of list) {
     let item = null;
     try { item = parseItem(one); } catch (e) { journal({ error: String(e.stack || e) }); }
     if (!item?.slot || judge(item, current(), named(worn())).error) continue;
+    if (on.some((w) => sameItem(w, item) || sameBody(w, item))) { mine++; continue; } // на тебе уже надета такая же
     next = remember(next, item);
     const s = next.at(-1), ask = trade.askOf(one), kept = stock.owned(s) ? next : stock.put(next, [s.id], "shop");
-    next = kept.map((x) => (x.id === s.id && !stock.owned(x) ? { ...x, ask: ask && { ...ask, at: Date.now() } } : x));
+    next = kept.map((x) => (x.id === s.id && !stock.owned(x) ? { ...x, ask: ask && { ...ask, at: Date.now(), ...(seller ? { seller } : {}) } } : x));
     got.push(s.id);
   }
+  if (!got.length && mine) return { error: "Это копия вещи, которая уже надета на тебе" };
   if (!got.length) return { error: "Такую вещь я не оцениваю: она не для твоего персонажа или её текст не узнал" };
   setSeen(next);
   updateExact();
-  return { ids: got, skipped: list.length - got.length };
+  return { ids: got, read: all.length, left: all.length - list.length, mine, skipped: list.length - got.length - mine };
 });
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());

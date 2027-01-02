@@ -215,13 +215,18 @@ function rank(seen, profile, worn, full = false, exactOf = () => null, othersOf 
   return [...slots.values()].flatMap((list) => {
     if (isFlask(list[0].item.slot)) return rankFlasks(list, known, profile);
     list.sort((a, b) => b.value - a.value || a.id - b.id);
-    const best = list.find((x) => x.r.score != null && !x.r.need);
-    // Точно посчитанные сравниваем только между собой: баллы и проценты урона не складываются.
-    const sure = list.filter((x) => x.r.compare?.exact);
-    const good = sure.filter((x) => !x.r.need && x.r.compare.kind === "better" && !x.r.compare.contest && !risky(x.r.compare, profile)), firm = good.filter((x) => x.r.sure.level !== "low");
-    const bestSure = (firm.length ? firm : good).sort((a, b) => gain(b.r.compare.exact, profile.focus) - gain(a.r.compare.exact, profile.focus))[0];
+    // Вещь с торговли ещё не куплена: своей она совет не портит. Между собой такие вещи сравниваем со всеми.
+    const mine = list.filter((x) => x.have !== "shop"), pick = (from) => {
+      const best = from.find((x) => x.r.score != null && !x.r.need);
+      // Точно посчитанные сравниваем только между собой: баллы и проценты урона не складываются.
+      const sure = from.filter((x) => x.r.compare?.exact);
+      const good = sure.filter((x) => !x.r.need && x.r.compare.kind === "better" && !x.r.compare.contest && !risky(x.r.compare, profile)), firm = good.filter((x) => x.r.sure.level !== "low");
+      const bestSure = (firm.length ? firm : good).sort((a, b) => gain(b.r.compare.exact, profile.focus) - gain(a.r.compare.exact, profile.focus))[0];
+      return { from, best, bestSure };
+    }, ofAll = pick(list), ofMine = mine.length === list.length ? ofAll : pick(mine);
     return list.map((x) => {
-      let [advice, why] = x.item.slot === "jewel" ? adviseJewel(x, list, profile) : x.r.compare?.exact ? adviseExact(x, bestSure, profile) : advise(x, bestSure || best, full, worn);
+      const { from, best, bestSure } = x.have === "shop" ? ofAll : ofMine;
+      let [advice, why] = x.item.slot === "jewel" ? adviseJewel(x, from, profile) : x.r.compare?.exact ? adviseExact(x, bestSure, profile) : advise(x, bestSure || best, full, worn);
       const last = seal([advice, why], { view: x.r.compare, old: known.game(x.r.compare?.place), sure: x.r.sure, profile });
       [advice, why] = last.advice;
       const fit = fitOf(x.item), runes = fit && fit.place === x.r.compare?.place ? fit : null;

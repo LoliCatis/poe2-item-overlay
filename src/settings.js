@@ -215,7 +215,8 @@ async function shopItem() {
   if (r.error) { $("state").textContent = r.error; return; }
   fresh = r.ids;
   go("market");
-  if (r.skipped) $("state").textContent = `Не для твоего персонажа: ${r.skipped}`;
+  const note = [r.read > 1 && `Прочитал вещей: ${r.read}`, r.left && `примеряю ${r.read - r.left} лучших по сумме, остальные ${r.left} пропустил`, r.skipped && `не для твоего персонажа: ${r.skipped}`, r.mine && `уже надето на тебе: ${r.mine}`].filter(Boolean).join(", ");
+  if (note) $("state").textContent = upper(note);
 }
 const list_ = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} и ${a.at(-1)}` : a[0]);
 function shopBlock(r) {
@@ -235,7 +236,7 @@ function shopBar(c, help) {
   money.value = c.profile.money;
   money.setAttribute("aria-label", "Валюта");
   money.addEventListener("change", () => { tries.clear(); save({ money: money.value }); });
-  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Оценить вещь с сайта", shopItem), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Понравилась вещь: скопируй её на сайте и нажми «Оценить вещь с сайта», я примерю её на тебя."));
+  return el("div", "purse", null, el("label", "", "Не дороже", purse), money, button("Оценить вещь с сайта", shopItem), el("p", "", help || "«Найти» открывает поиск на сайте торговли под твоего персонажа и этот бюджет. Там нажми Ctrl+A и Ctrl+C, вернись и нажми «Оценить вещь с сайта»: я примерю на тебя всю страницу."));
 }
 
 // Вещи с сайта рядом: сколько каждая даёт тебе и во что это обходится.
@@ -253,12 +254,12 @@ function drawMarket(c) {
   rows.sort((a, b) => !!a.over - !!b.over || by(a, b));
   const sort = el("div", "choice", null, ...[["gain", "Больше пользы"], ["rate", "Выгоднее за цену"], ["cost", "Дешевле"]].map(([id, t]) => { const b = button(t, () => { order = id; draw(last); }); b.setAttribute("aria-pressed", String(order === id)); return b; }));
   const line = (r) => el("div", `log goods ${r.x.advice.tone}${fresh.includes(r.id) ? " fresh" : ""}`, null, icon(r.x.slot),
-    el("div", "", null, button(r.x.name, () => open(r.x.slot, r.id), "open"), el("small", "", `${placeName(r.x.slot, r.x.compare?.place)}, скопирована ${when(r.ask?.at || r.x.time)}`)),
+    el("div", "", null, button(r.x.name, () => open(r.x.slot, r.id), "open"), el("small", "", `${placeName(r.x.slot, r.x.compare?.place)}, скопирована ${when(r.ask?.at || r.x.time)}${r.ask?.seller ? `, продавец ${r.ask.seller}` : ""}`)),
     el("div", "", null, el("b", "", r.x.advice.label), el("small", "", r.e ? say(r.e) : upper(r.x.advice.why))),
     el("div", "cost", null, el("strong", "", r.ask ? asked(r.ask) : "цены нет"), el("small", "", r.over ? "дороже твоего предела" : r.rate ? `${short(r.rate)} экз. за 1% пользы` : !r.ask ? "продавец её не указал" : r.ask.firm ? "" : "можно торговаться")),
     el("div", "buttons", null, button("Купил", () => window.api.have([r.id], "yes")), button("Убрать", () => window.api.forget(r.id))));
   const typing = document.activeElement === purse;
-  $("page-market").replaceChildren(el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Скопируй вещь на сайте и нажми «Оценить вещь с сайта». Можно сразу несколько, если собрать их тексты вместе."), rows.length > 1 ? sort : null),
+  $("page-market").replaceChildren(el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Пролистай страницу поиска вниз, нажми на ней Ctrl+A и Ctrl+C, потом здесь «Оценить вещь с сайта». Можно и одну вещь. Выбрал: найди её на сайте по продавцу и нажми там Travel to Hideout."), rows.length > 1 ? sort : null),
     el("div", "plate", null, ...(rows.length ? rows.map(line) : [el("div", "block", null, "Пока пусто. ", button("Открой поиск", () => go("plan"), "link"), ", скопируй на сайте понравившуюся вещь и нажми «Оценить вещь с сайта».")])));
   if (typing) purse.focus();
 }
