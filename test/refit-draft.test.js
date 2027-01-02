@@ -8,5 +8,8 @@ test("вещь нового набора заменяет надетую в це
   const got = [{ ...gloves("Новые", 10), place: "Gloves" }], g = fullGoals(set, worn, now, { got });
   assert.equal(g.need.fire, 25);
   assert.equal(g.left, 0);
+  // Ловкость для нового лука ищем на остальных вещах, а требования снятого уже не важны.
+  const bow = (n) => ({ slot: "bow", place: "Weapon 1", mods: [], requires: { dex: n } }), me = { ...now, str: 101, dex: 141, int: 58 };
+  assert.equal(fullGoals(set, [bow(200)], me, { got: [bow(163)] }).attrs.dex, 22);
   assert.equal(fullGoals(set, worn, now, { got: [{ ...gloves("Новые", 40), place: "Gloves" }] }).need.fire, 0);
 });

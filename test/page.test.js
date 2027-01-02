@@ -52,3 +52,9 @@ test("ссылки в скобках и пустой или чужой текс�
   assert.equal(pageItems(PAGE.replace("Ruby Ring", "[Ruby Ring](https://example.com)"))[0].text.includes("example"), false);
   assert.deepEqual(pageItems(""), []); assert.deepEqual(pageItems("Item Level: 5"), []);
 });
+test("требования узнаём и без двоеточия, и столбиком", () => {
+  const one = (req) => parseItem(pageItems(PAGE.replace("Requires: Level 52", req))[0].text);
+  for (const req of ["Requires Level 52, 121 Dex", "Requirements:\nLevel: 52\nDex: 121", "Requires:\nLevel 52\n121 Dex"]) {
+    const r = one(req); assert.equal(r.requires.level, 52, req); assert.equal(r.requires.dex, 121, req); assert.equal(r.mods.length, 3, req);
+  }
+});
