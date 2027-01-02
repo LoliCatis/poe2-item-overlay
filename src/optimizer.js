@@ -31,10 +31,11 @@ const MODES = [
 ];
 
 // Кого пробуем: лучшие на своём месте по урону, живучести, обоим сразу, по недостающим сопротивлениям и по самой слабой стихии.
-function candidates(ranked, pins = []) {
+// costs: цены вещей, которые ещё надо купить. Тогда к сильнейшим добавляем и самые выгодные: на них хватит, когда дорогую уже взяли.
+function candidates(ranked, pins = [], costs = null) {
   // Не хватает характеристик: решает движок, их может дать другая вещь. А уровень вещами не поднять.
   const all = ranked.filter((r) => r.slot !== "jewel" && !r.early && r.compare?.exact?.was?.fire != null && r.sure?.level !== "low")
-    .flatMap((r) => [r.compare, r.compare.other].filter((v) => v?.exact && !pins.includes(v.place)).map((v) => ({ id: r.id, name: r.name, slot: r.slot, place: v.place, old: v.name, comfort: v.comfort || [], special: v.special || [], again: v.again || 0, owed: v.owed || [], sure: v.sure || r.sure, asks: r.asks || [], e: unaided([r], v.exact), dear: losses(v, v.exact).some((n) => !["редкость находок", "бонус к уровню камней"].includes(n)) })));
+    .flatMap((r) => [r.compare, r.compare.other].filter((v) => v?.exact && !pins.includes(v.place)).map((v) => ({ id: r.id, name: r.name, slot: r.slot, place: v.place, old: v.name, comfort: v.comfort || [], special: v.special || [], again: v.again || 0, owed: v.owed || [], sure: v.sure || r.sure, asks: r.asks || [], ...(costs ? { cost: costs.get(r.id) || 0 } : {}), e: unaided([r], v.exact), dear: losses(v, v.exact).some((n) => !["редкость находок", "бонус к уровню камней"].includes(n)) })));
   const rules = [(e) => e.damage + e.life, (e) => e.damage, (e) => e.life, closed, (e) => lowest(e.now) - lowest(e.was)], out = [];
   const lacks = Object.keys(ATTRS).filter((k) => all.some((x) => x.e.broken.some((b) => b.endsWith(ATTRS[k]))));
   for (const place of new Set(all.map((x) => x.place))) {
@@ -42,6 +43,7 @@ function candidates(ranked, pins = []) {
     const pick = (from, rule, n) => [...from].sort((a, b) => rule(b.e) - rule(a.e) || a.id - b.id).slice(0, n).forEach((x) => chosen.add(x));
     // Вещи с нехваткой идут отдельно, чтобы не занять место тех, что можно надеть сразу.
     for (const rule of rules) { pick(here.filter((x) => !x.e.broken.length), rule, PER_RULE); pick(here.filter((x) => x.e.broken.length), rule, 1); }
+    if (costs) { const ready = here.filter((x) => !x.e.broken.length); for (const rule of rules.slice(0, 4)) ready.filter((x) => rule(x.e) > 0).sort((a, b) => rule(b.e) / Math.max(1, b.cost) - rule(a.e) / Math.max(1, a.cost) || a.id - b.id).slice(0, PER_RULE).forEach((x) => chosen.add(x)); }
     for (const k of lacks) { const more = (e) => (e.now[k] || 0) - (e.was[k] || 0); pick(here.filter((x) => more(x.e) > 0 && !x.e.broken.length), more, 1); }
     out.push(...chosen);
   }
@@ -90,7 +92,9 @@ function foresee(items, e) {
 const keyOf = (items) => items.map((x) => `${x.place}=${x.id}`).sort().join("|");
 
 // Генератор: отдаёт список комплектов на расчёт и получает ответы в том же порядке.
-function* search(list, { keep = [], hold = [], risk = 10 } = {}) {
+function* search(list, { keep = [], hold = [], risk = 10, budget = null } = {}) {
+  // Цена комплекта только растёт: что уже дороже бюджета, дальше не развиваем.
+  const price = (items) => sum(items, (x) => x.cost || 0), fits = (items) => budget == null || price(items) <= budget;
   const known = new Map();
   function* count(sets) {
     const fresh = sets.filter((s) => !known.has(s.key));
@@ -109,15 +113,17 @@ function* search(list, { keep = [], hold = [], risk = 10 } = {}) {
     const rate = (s) => mode.score(s.e) - sum(s.items, (x) => SWAP_COST + (x.dear ? LOSS_COST : 0));
     let front = [start];
     while (front.length && known.size < BUDGET) {
-      const next = new Map(front[0] === start ? pairs.map((items) => [keyOf(items), { key: keyOf(items), items }]) : []);
+      const next = new Map(front[0] === start ? pairs.filter(fits).map((items) => [keyOf(items), { key: keyOf(items), items }]) : []);
       for (const s of front) {
         grown.add(s.key);
         if (s.items.length >= MOST) continue;
-        for (const x of list) if (!s.items.some((i) => i.place === x.place || i.id === x.id)) { const items = [...s.items, x], key = keyOf(items); next.set(key, { key, items }); }
+        for (const x of list) if (!s.items.some((i) => i.place === x.place || i.id === x.id)) { const items = [...s.items, x], key = keyOf(items); if (fits(items)) next.set(key, { key, items }); }
       }
       yield* count([...next.values()]);
       for (const key of next.keys()) if (!mine.has(key)) { const s = known.get(key), bad = breach(s.items, s.e, rules); mine.set(key, { ...s, bad, rate: rate(s) }); }
-      front = [...mine.values()].sort((a, b) => b.rate - b.bad - (a.rate - a.bad) || a.key.localeCompare(b.key)).slice(0, BEAM).filter((s) => !grown.has(s.key));
+      const by = (f) => [...mine.values()].sort((a, b) => f(b) - f(a) || a.key.localeCompare(b.key)).slice(0, BEAM), net = (s) => s.rate - s.bad;
+      // С бюджетом ведём и самые выгодные за свою цену, иначе первая же дорогая вещь закрыла бы путь к двум дешёвым.
+      front = [...new Set([...by(net), ...(budget == null ? [] : by((s) => net(s) / Math.max(1, price(s.items))))])].filter((s) => !grown.has(s.key));
     }
     const fine = (s) => !breach(s.items, s.e, rules) && s.rate >= LEAST && !contest(together(s.items), s.e, { keep: rules.keep }, true);
     tops.push({ failed: new Map(), mode, rate, fine, left: [...mine.values()].filter(fine).sort((a, b) => b.rate - a.rate), best: null });
@@ -153,7 +159,7 @@ function* search(list, { keep = [], hold = [], risk = 10 } = {}) {
     const e = final.get(s.key), all = together(s.items);
     return {
       ...(s === weak ? { faint: true } : {}), modes: s === weak ? [s.mode.name] : tops.filter((t) => t.best?.key === s.key).map((t) => t.mode.name), sure: trust(s.items), special: all.special,
-      items: s.items.map(({ id, name, slot, place, old }) => ({ id, name, slot, place, old })), e, extra: comfort(all, e), price: [...prices(all, e, Math.max(e.damage, e.life)), ...(all.owed.length ? [...all.owed, "снятый не продавай"] : [])], ...holes(e),
+      items: s.items.map(({ id, name, slot, place, old, cost }) => ({ id, name, slot, place, old, ...(cost == null ? {} : { cost }) })), ...(budget == null ? {} : { cost: price(s.items) }), e, extra: comfort(all, e), price: [...prices(all, e, Math.max(e.damage, e.life)), ...(all.owed.length ? [...all.owed, "снятый не продавай"] : [])], ...holes(e),
       resists: [...ELEMENTS, "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to),
     };
   });

@@ -340,6 +340,32 @@ function askSets() {
   // Записи могут пропасть, пока идёт подбор, поэтому вещи берём сейчас.
   exact.askSets(setsKey(c), { start: () => search(c.list, { keep, hold, risk }), item: (id) => c.items.get(id) }, { skipped: c.skipped, early: c.early, from: c.list.length && new Set(c.list.map((x) => x.id)).size });
 }
+// Что купить вместе на весь бюджет: вещи со всех прочитанных страниц и то, что у игрока уже есть.
+// Цену знаем не у всех: без неё в расчёт бюджета вещь не берём.
+function goodsChoice(p = current()) {
+  const rates = market.rates(), budget = priceLimit(rates), costs = new Map();
+  if (!budget) return null;
+  for (const s of seen) { const cost = stock.owned(s) ? 0 : s.have === "shop" ? trade.inExalted(s.ask, rates, market.priceOf) : null; if (cost != null && cost <= budget) costs.set(s.id, cost); }
+  const from = seen.filter((s) => costs.has(s.id)), slots = new Set(from.filter((s) => s.have === "shop").map((s) => s.item.slot));
+  if (slots.size < 2 && !slots.has("ring")) return null;
+  const ranked = judged(from, p);
+  if (ranked.some((x) => x.waiting)) return { waiting: true, slots: slots.size };
+  const c = candidates(ranked, profile.pins, costs), items = new Map(c.list.map((x) => [x.id, seen.find((s) => s.id === x.id).item]));
+  return { ...c, items, budget, slots: slots.size, stamp: JSON.stringify(["buy", budget, c.list.map((x) => [x.id, x.place, x.cost, idOf(items.get(x.id))])]) };
+}
+function askBuys() {
+  const c = goodsChoice();
+  if (!c?.list?.length) return;
+  const { keep, hold, risk } = profile;
+  exact.askSets(setsKey(c), { start: () => search(c.list, { keep, hold, risk, budget: c.budget }), item: (id) => c.items.get(id) }, {});
+}
+function buysShown(p) {
+  const c = goodsChoice(p);
+  if (!c) return null;
+  if (c.waiting) return { waiting: true };
+  const r = c.list.length ? setsShown(c) : { list: [] };
+  return !r ? { waiting: true } : r.error ? { error: true } : { budget: c.budget, list: r.list.filter((s) => !s.faint).map((s) => ({ ...s, items: s.items.map((i) => { const own = seen.find((x) => x.id === i.id); return { ...i, ask: own?.ask || null, mine: !!own && stock.owned(own) }; }) })) };
+}
 // Комплект для других вещей или условий не показываем вовсе: в нём может быть уже проданное.
 function setsShown(c = choice()) {
   const r = exact.sets();
@@ -473,7 +499,7 @@ function character() {
   const prizes = build && !profile.manual ? rewards({ talents: build.talents, imported: build.imported, level: build.level, now: p, drop: profile.stage === "leveling" ? STAGES.leveling.penalty - STAGES.farmer.penalty : 0, told: told[owner], no: record().no, used: exact.state().used }) : null;
   const rates = market.rates();
   const out = {
-    shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pagePick(p, on, rates),
+    shop: seen.filter((s) => s.have === "shop").map((s) => ({ id: s.id, ask: s.ask || null, cost: trade.inExalted(s.ask, rates, market.priceOf), gain: ((e) => (e ? gain(e, profile.focus) : null))(found.find((x) => x.id === s.id)?.compare?.exact) })), limit: priceLimit(rates), pick: pagePick(p, on, rates), buys: buysShown(p),
     guide: guide(), charm: charmHint(worn(), p), runes: runesShown(c), choice: { all: need.length, left: c ? 0 : need.filter((i) => !exact.get(i)).length, from: c ? new Set(c.list.map((x) => x.id)).size : null }, comforts: COMFORT.map(({ id, name }) => ({ id, name })), room: exact.room() && room, sets: bySets, holds: Object.entries(HOLD).map(([id, name]) => ({ id, name })),
     profile, now: p, stages: Object.keys(STAGES).map((id) => ({ id, name: STAGES[id].name })), targets: targets(found), othersBusy: others.state().busy, focuses: Object.keys(FOCUS).map((id) => ({ id, name: FOCUS[id].name })), hotkeys: HOTKEYS, spots: Object.entries(SPOTS).map(([id, name]) => ({ id, name })), folder: path.join(folder, "..", "Builds"),
     rewards: prizes, sync: syncView(p, prizes),
@@ -1041,10 +1067,10 @@ ipcMain.handle("shop", async (_, place, step) => {
 });
 // Вся страница поиска, которую игрок скопировал в браузере (Ctrl+A, Ctrl+C). Одно нажатие, одно чтение буфера.
 const SHOP_TEXT = 1e6;
-let page = []; // что пришло с последней страницы. После перезапуска не помним и судим по всем вещам с сайта
 const priceLimit = (rates) => (profile.budget ? trade.inExalted({ amount: profile.budget, currency: profile.money === "div" ? "divine" : "exalted" }, rates) : null);
 function pagePick(p, on, rates) {
-  const goods = seen.filter((s) => s.have === "shop"), now = goods.filter((s) => page.includes(s.id)), list = (now.length ? now : goods).map((s) => ({ s, cost: trade.inExalted(s.ask, rates, market.priceOf) }));
+  // sheet: когда прочитана страница. Сравниваем вещи последней, а прежние остаются в списке.
+  const goods = seen.filter((s) => s.have === "shop"), sheet = Math.max(0, ...goods.map((s) => s.sheet || 0)), list = goods.filter((s) => (s.sheet || 0) === sheet).map((s) => ({ s, cost: trade.inExalted(s.ask, rates, market.priceOf) }));
   const r = pickBest(list, { limit: priceLimit(rates), judge: (items) => judged(items, p), focus: profile.focus });
   if (!r?.best) return r;
   const s = seen.find((x) => x.id === r.best.id), w = on.find((x) => x.place === r.best.compare.place), old = w && (seen.find((x) => sameItem(x.item, w))?.item || w);
@@ -1055,6 +1081,7 @@ ipcMain.handle("shopItem", async () => {
   if (!all.length) return { error: "В буфере нет вещей с сайта. Открой страницу поиска в браузере, нажми Ctrl+A, потом Ctrl+C и вернись сюда" };
   // Сумма на странице это та же польза, что в поиске: если взять можно не всё, берём лучшие.
   const list = [...all].sort((a, b) => (b.sum ?? -1) - (a.sum ?? -1)).slice(0, stock.SHOP);
+  const sheet = Date.now();
   let mine = 0;
   let next = seen;
   for (const { text: one, seller } of list) {
@@ -1064,18 +1091,18 @@ ipcMain.handle("shopItem", async () => {
     if (on.some((w) => sameItem(w, item) || sameBody(w, item))) { mine++; continue; } // на тебе уже надета такая же
     next = remember(next, item, "shop");
     const s = next.at(-1), ask = trade.askOf(one);
-    next = next.map((x) => (x.id === s.id && !stock.owned(x) ? { ...x, ask: ask && { ...ask, at: Date.now(), ...(seller ? { seller } : {}) } } : x));
+    next = next.map((x) => (x.id === s.id && !stock.owned(x) ? { ...x, sheet, ask: ask && { ...ask, at: Date.now(), ...(seller ? { seller } : {}) } } : x));
     got.push(s.id);
   }
   if (!got.length && mine) return { error: "Это копия вещи, которая уже надета на тебе" };
   if (!got.length) return { error: "Такую вещь я не оцениваю: она не для твоего персонажа или её текст не узнал" };
-  page = got;
   setSeen(next);
   updateExact();
   return { ids: got, read: all.length, left: all.length - list.length, mine, skipped: list.length - got.length - mine };
 });
 ipcMain.handle("upgrade", (_, id) => upgradeFor(id));
 ipcMain.handle("sets", () => askSets());
+ipcMain.handle("buys", () => askBuys());
 ipcMain.handle("runes", () => askRunes());
 // Какой набор рун выбран и какие замены идут поверх него. Ничего не надевает и не вставляет.
 ipcMain.handle("runePlan", (_, { pick, add, drop } = {}) => {

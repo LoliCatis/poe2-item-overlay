@@ -6,6 +6,7 @@ const { COMFORT } = require("./build");
 const { russian } = require("./item");
 
 const NEAR = ["Спорная замена", "Недостаточно данных"];
+const PAYS = 1; // меньше процента пользы: надеть такую можно, а платить за неё незачем
 // goods: [{ s: запись, cost: цена в экзальтах или null }], judge: оценка списка записей как единственных просмотренных.
 function pickBest(goods, { limit = null, judge, focus = "even" }) {
   if (!goods.length) return null;
@@ -13,7 +14,7 @@ function pickBest(goods, { limit = null, judge, focus = "even" }) {
   const fits = limit ? goods.filter((g) => g.cost != null && g.cost <= limit) : goods, rest = goods.filter((g) => !fits.includes(g));
   const look = (list) => {
     const all = judge(list.map((g) => g.s)), done = all.filter((x) => x.compare?.exact).map((x) => ({ ...x, gain: gain(x.compare.exact, focus), cost: list.find((g) => g.s.id === x.id).cost })).sort((a, b) => b.gain - a.gain);
-    const good = done.find((x) => x.advice.go), near = good ? null : done.find((x) => x.gain > 0 && NEAR.includes(x.advice.label));
+    const good = done.find((x) => x.advice.go && x.gain >= PAYS), near = good ? null : done.find((x) => x.gain >= PAYS && NEAR.includes(x.advice.label));
     return { waiting: all.filter((x) => x.waiting).length, done: done.length, best: good || near || null, sure: !!good };
   };
   const a = look(fits), out = { all: goods.length, fits: fits.length, ...a, dear: rest.filter((g) => g.cost != null).length, unpriced: rest.filter((g) => g.cost == null).length, beyond: null };
@@ -22,7 +23,7 @@ function pickBest(goods, { limit = null, judge, focus = "even" }) {
 }
 
 // Свойства надетой вещи, которые не попадают в числа персонажа. Остальное о потере скажут сами числа.
-const SEEN = /Resistance|maximum (Life|Mana)\b|Attributes|Strength|Dexterity|Intelligence|Spirit|Evasion|Armour|Energy Shield|Attack Speed|Movement Speed|Accuracy|Critical|Charm Slot|Damage(?!.* as (Life|Mana))/i;
+const SEEN = /Attribute Requirements|Resistance|maximum (Life|Mana)\b|Attributes|Strength|Dexterity|Intelligence|Spirit|Evasion|Armour|Energy Shield|Attack Speed|Movement Speed|Accuracy|Critical|Charm Slot|Damage(?!.* as (Life|Mana))/i;
 const COVERED = new Set(COMFORT.flatMap((c) => c.refs));
 function hiddenLosses(old, item) {
   const sum = (x, ref) => x.mods.filter((m) => m.ref === ref && !m.rune).reduce((n, m) => n + Math.abs(m.value), 0), refs = [...new Set((old?.mods || []).filter((m) => !m.rune).map((m) => m.ref))];

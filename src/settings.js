@@ -272,6 +272,22 @@ function pageBest(c) {
     c.next.some((x) => x.kind === "runes") ? el("p", "", "Сначала вставь ", button("руны", () => go("runes"), "link"), ": они дешёвые, и с ними ответ может стать другим.") : null,
     el("div", "buttons", null, button("Подробнее", () => open(best.slot, best.id))));
 }
+// Несколько мест сразу: что купить вместе, чтобы хватило денег. Движок примеряет набор целиком, проценты не складываем.
+function buysPlate(c) {
+  const r = c.buys;
+  if (!r) return null;
+  const box = (...kids) => el("section", "plate buys", null, el("h2", "", "Что купить вместе"), ...kids), sum = (n) => `${short(n)} экз.`;
+  if (c.exact.on) window.api.buys();
+  if (r.error) return box(el("p", "", "Посчитать не вышло. Причина записана в log.txt рядом с программой."));
+  if (r.waiting) return box(el("p", "", "Подбираю набор на весь бюджет, это несколько секунд…"));
+  if (!r.list.length) return box(el("p", "", "Вместе эти вещи не дают заметно больше, чем твои. Покупать набор незачем."));
+  return box(el("p", "", "Вещи со всех прочитанных страниц, у которых известна цена. Посчитано, как они работают вместе на тебе."), ...r.list.slice(0, 3).map((s) => el("div", "block", null,
+    el("h3", "", `${s.modes[0]}: ${sum(s.cost)} из ${sum(r.budget)}`), el("p", "sum", upper(say(s.e))),
+    el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", `${placeName(i.slot, i.place)}, вместо «${i.old || "пустого места"}». ${i.mine ? "Уже есть у тебя" : `${i.ask ? asked(i.ask) : ""}${i.ask?.seller ? `, продавец ${i.ask.seller}` : ""}`}`))); return el("li", "", null, b); })),
+    s.price?.length ? el("p", "price", `Чем платишь: ${s.price.join(", ")}`) : null,
+    ...(s.resists.length ? [el("p", "", `Сопротивления: ${s.resists.map((x) => `${DROPS[x.key]} ${Math.round(x.from)} → ${Math.round(x.to)}%`).join(", ")}.`)] : []))),
+    el("p", "", "Покупай весь набор: по одной эти вещи могут сделать хуже. Сначала проверь, что все ещё продаются."));
+}
 function drawMarket(c) {
   const rows = c.shop.map((s) => ({ ...s, x: c.seen.find((v) => v.id === s.id) })).filter((r) => r.x).map((r) => {
     const e = r.x.compare?.exact, { gain } = r;
@@ -287,7 +303,7 @@ function drawMarket(c) {
     el("div", "cost", null, el("strong", "", r.ask ? asked(r.ask) : "цены нет"), el("small", "", r.over ? "дороже твоего предела" : r.rate ? `${short(r.rate)} экз. за 1% пользы` : !r.ask ? "продавец её не указал" : r.ask.firm ? "" : "можно торговаться")),
     el("div", "buttons", null, button("Купил", () => window.api.have([r.id], "yes")), button("Убрать", () => window.api.forget(r.id))));
   const typing = document.activeElement === purse;
-  $("page-market").replaceChildren(...(c.pick ? [pageBest(c)] : []), el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Пролистай страницу поиска вниз, нажми на ней Ctrl+A и Ctrl+C, потом здесь «Найти лучшую на странице». Сам я сайт открыть не могу: правила игры запрещают программам читать его."), rows.length > 1 ? sort : null),
+  $("page-market").replaceChildren(...(c.pick ? [pageBest(c)] : []), ...[buysPlate(c)].filter(Boolean), el("section", "plate", null, el("h2", "", "Вещи с сайта торговли"), el("p", "", "Польза посчитана на твоём персонаже. Цену назвал продавец: вещь могли уже продать, а сама цена бывает завышена."), shopBar(c, "Пролистай страницу поиска вниз, нажми на ней Ctrl+A и Ctrl+C, потом здесь «Найти лучшую на странице». Сам я сайт открыть не могу: правила игры запрещают программам читать его."), rows.length > 1 ? sort : null),
     el("div", "plate", null, ...(rows.length ? rows.map(line) : [el("div", "block", null, "Пока пусто. ", button("Открой поиск", () => go("plan"), "link"), ", на странице сайта нажми Ctrl+A и Ctrl+C и вернись сюда.")])));
   if (typing) purse.focus();
 }

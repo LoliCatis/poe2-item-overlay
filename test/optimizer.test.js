@@ -174,3 +174,15 @@ test("TC-12: пара, где каждая вещь одна хуже, а вме
   assert.ok(run(400, 9).every((x) => !x.faint));
   assert.deepEqual(run(130, 9).map((x) => !!x.faint), [false, true]);
 });
+test("бюджет: набор не дороже предела и не хуже полного перебора, дорогая вещь не закрывает две дешёвые", () => {
+  const plain = (damage, life) => ({ damage, life });
+  const list = [thing("bow", plain(20, 0)), thing("bow", plain(14, 0)), thing("belt", plain(0, 12)), thing("amulet", plain(0, 11)), thing("boots", plain(3, 5)), thing("boots", plain(0, 9))], costs = new Map(list.map((x, i) => [x.id, [100, 40, 30, 30, 1, 60][i]]));
+  const run = (budget) => { const by = new Map(list.map((x) => [x.id, x])), g = search(candidates(ranked(...list), [], costs).list, { budget }); let step = g.next(); while (!step.done) step = g.next(step.value.list.map((s) => { assert.ok(s.items.reduce((n, i) => n + i.cost, 0) <= budget); return measure(s.items.map((i) => by.get(i.id))); })); return best(step.value, "Баланс"); };
+  const all = (k) => (k === list.length ? [[]] : all(k + 1).flatMap((r) => (r.some((y) => y.slot === list[k].slot) ? [r] : [r, [list[k], ...r]])));
+  const score = (items) => { const e = measure(items); return e.damage + e.life - 1.5 * items.length; }, cost = (items) => items.reduce((n, x) => n + costs.get(x.id), 0);
+  for (const budget of [1, 31, 61, 101, 130, 161, 300]) {
+    const top = all(0).filter((s) => cost(s) <= budget).sort((a, b) => score(b) - score(a))[0], got = run(budget);
+    assert.deepEqual(ids(got), top.map((x) => x.id).sort((a, b) => a - b), `бюджет ${budget}`);
+    assert.equal(got.cost, cost(top));
+  }
+});

@@ -34,3 +34,8 @@ test("потери, которых нет в числах: похищение м
   assert.deepEqual(hiddenLosses(old, { mods: [{ ref: LEECH, value: 6 }] }), []);
   assert.match(hiddenLosses(old, { mods: [{ ref: LEECH, value: 2 }] })[0], /на новой 2/);
 });
+test("удобная, но бесполезная в числах вещь не повод платить", () => {
+  const easy = (list) => list.map((s) => ({ id: s.id, name: "N", slot: "boots", compare: { place: "Boots", exact: { damage: s.g, life: 0 } }, advice: { label: "Надень с оговоркой", go: true } }));
+  assert.equal(pickBest([good(1, -0.4, 200)], { judge: easy }).best, null);
+  assert.equal(pickBest([good(1, 1.4, 200)], { judge: easy }).best.id, 1);
+});
