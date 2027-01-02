@@ -625,5 +625,8 @@ test("похожую вещь F4 за надетую не принимает, а
   assert.equal(card().have, "");
   await answers(press("F5", bow("Sad Song", 11)));
   assert.deepEqual([card().worn, mine().item.name], ["new", "Sad Song"]);
+  // Купленное из нового набора надевается сразу, и второе F5 его не снимает.
+  await answers(press("F6", bow("Kit Song", 10)));
+  for (const worn of ["new", "already"]) { await answers(press("F5", bow("Kit Song", 10))); assert.deepEqual([card().worn, mine().item.name], [worn, "Kit Song"]); await answers(until(() => ipc.character().exact.on)); }
   ipc.draft(); ipc.unwear("Weapon 1");
 });

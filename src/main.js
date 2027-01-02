@@ -1188,8 +1188,8 @@ async function wearItem(item) {
   const gone = done && !done.both && before.find((w) => w.place === done.place);
   slip = done && !done.both && !forged && gone && gone.name !== item.name && item.slot !== "jewel" && !isFlask(item.slot) ? { place: done.place, at: Date.now(), name: gone.name, kit, was: numbers ? { damage: numbers.CombinedDPS, endure: numbers.TotalEHP } : null } : null;
   // Ответ карточки F4 уже посчитан: говорим сразу, не дожидаясь перезагрузки персонажа.
-  // Подтвердили вторым нажатием: больше не переспрашиваем.
-  if (sureOf) slip = null;
+  // Подтвердили вторым нажатием или надели купленное из нового набора: лишнее F5 прежнюю вещь не возвращает.
+  if (sureOf || Object.values(kit || {}).some((id) => sameItem(itemById(id), item))) slip = null;
   const fell = slip && sure?.exact?.was && sure.exact.now && sure.place === done.place ? sharp(sure.exact.was, sure.exact.now) : null;
   if (fell) { slip.was = null; slip.warned = fell.length > 0; }
   show({ ...judge(item, current(), named(worn())), placed: slip?.at, slip: fell?.length ? { name: slip.name, fell } : null, wearKey: profile.wearKey, worn: done || (news && news.what !== "holes") ? "new" : "already", holes: holes ?? undefined, both: done?.both?.name, instead: news ? item.name : gone?.name,
