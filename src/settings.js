@@ -313,6 +313,9 @@ const NOTHING = (c) => `Здесь только то, что ты отметил
 // Один план: сначала общий итог, потом шаги. Подробности шага по нажатию, раскрытые помним: окно перерисовывается.
 const unfolded = new Set();
 const ONTO = { "Body Armour": "нагрудник", Helmet: "шлем", Gloves: "перчатки", Boots: "сапоги", "Weapon 1": "лук" };
+// Порядок переодевания: чего не хватит на время и чего не хватает, чтобы надеть.
+const onTime = (off) => off?.length && `На время не хватит ${off.join(" и ")}, следующие вещи это вернут`;
+const notYet = (lack) => `Пока не надеть${lack?.length ? `: не хватает ${lack.join(" и ")}` : ""}`;
 // Строка говорит, что сделать. Почему, цена и оговорки по нажатию.
 function planStep(c, x) {
   const where = placeName(x.slot, x.place).toLowerCase(), price = x.cost != null ? `Руны стоят около ${String(Math.round(x.cost * 10) / 10).replace(".", ",")} сферы возвышения` : "";
@@ -320,7 +323,7 @@ function planStep(c, x) {
   const t = x.kind === "wear" ? { title: `Надень «${x.name}»${runes ? `, руны: ${runes}` : ""}`, more: [x.old ? `Вместо «${x.old}»` : `Место свободно: ${where}`, x.lost && upper(x.lost), x.have === "shop" ? `Её ещё надо купить${x.ask ? ` за ${asked(x.ask)}` : ""}` : !["yes", "stash", "later"].includes(x.have) && "Есть ли она у тебя, не отмечено", price], act: ["Открыть вещь", () => open(x.slot, x.id)] }
     : x.kind === "runes" ? { title: `В ${ONTO[x.place] || where}: ${runes}`, more: [x.name && `Это «${x.name}»`, ...over, price, "Вынуть руну нельзя, только заменить другой"], act: ["Открыть «Руны»", () => go("runes")] }
     : { title: `Поддержка «${x.name}» вместо «${x.old}»`, more: ["Проверь, что камень у тебя есть"], act: ["Открыть «Умения»", () => go("gems")] };
-  return { key: `${x.kind}${x.place || ""}`, e: x.e, ...t };
+  return { key: `${x.kind}${x.place || ""}`, e: x.e, ...t, more: [onTime(x.off), ...t.more] };
 }
 const gainsOf = (e, whole) => e && el("span", "gains", null, ...[["урон", e.damage], ["живучесть", e.life], ...(e.later && (whole || Math.abs(e.life) < 1) ? [["после кампании живучесть", e.later.life]] : [])].filter((x) => Math.round((x[1] || 0) * 10)).map(([n, v]) => el("span", tone(v), null, `${n} `, el("b", "", fine(v)))));
 function fold({ key, title, e, more, act }) {
@@ -368,6 +371,7 @@ function nextPlate(c) {
     c.runes.twoStages && c.runes.soon ? el("p", "", "Кампания пройдена? ", button("Считать как после неё", () => save({ stage: "farmer" }), "link")) : null,
     r?.error ? el("p", "", "План посчитать не вышло, подробности в журнале.") : busy ? el("p", "", "Примеряю вещи вместе с рунами, обычно до минуты…") : !c.exact.on ? el("p", "", "Нужен расчёт Path of Building.") : steps.length ? null : el("p", "", "Сейчас менять нечего: из того, что есть, лучше не станет."),
     total, steps.length ? el("ol", "deeds", null, ...steps.map(fold)) : null,
+    ...(r?.stuck || []).slice(0, 2).map((x) => el("p", "warn", null, `${notYet(x.lack)}. `, button(`«${x.name}»`, () => open(x.slot, x.id), "link"))),
     ...part("С новым уровнем", talents), ...part("Флаконы и обереги", flasks), ...part("Искать", rest));
 }
 function drawPlan(c) {
@@ -424,9 +428,10 @@ function draftPlate(c) {
     return el("label", mine ? "fresh" : "", null, el("span", "", placeName(slot, place)), box);
   });
   const lack = d.lacks?.map((x) => (x.need ? `${x.name} ${x.have} из ${x.need}%` : x.name)).join(", ");
+  const dress = d.stuck?.length || d.order?.length > 1 ? folded("draft-order", d.stuck.length ? "Не всё получится надеть" : "В каком порядке надевать", el("ol", "dress", null, ...[...d.order, ...d.stuck].map((x, n) => { const i = d.list.find((y) => y.place === x.place), note = x.lack ? notYet(x.lack) : onTime(x.off); return el("li", "", null, el("b", "", `${x.lack ? "" : `${n + 1}. `}${i?.name || ""}`), el("small", note ? "warn" : "", note || placeName(i?.slot, x.place))); }))) : null;
   return el("section", "plate next draft", null, el("h2", "", "Новый набор"), d.list.length ? null : hint,
     !d.list.length ? null : d.failed ? el("p", "warn", "Этот набор посчитать не вышло.") : !d.sum ? el("p", "", c.exact.on || c.exact.busy ? "Считаю набор…" : "Нужен расчёт Path of Building.") : el("div", "", null,
-      el("p", lack ? "warn" : "", lack ? `Не хватает${d.sum.later ? " после кампании" : ""}: ${lack}` : "Сопротивления и характеристики закрыты"), hero(d.sum), d.level > c.now.level ? el("p", "", `Целиком надевается с ${d.level} уровня.`) : null, stageTable(d.sum, !!d.sum.later)),
+      el("p", lack ? "warn" : "", lack ? `Не хватает${d.sum.later ? " после кампании" : ""}: ${lack}` : "Сопротивления и характеристики закрыты"), dress, hero(d.sum), d.level > c.now.level ? el("p", "", `Целиком надевается с ${d.level} уровня.`) : null, stageTable(d.sum, !!d.sum.later)),
     el("div", "places", null, ...rows), d.list.length ? el("div", "buttons", null, button("Очистить набор", () => window.api.draft())) : null);
 }
 function drawSets(c) {
@@ -435,7 +440,7 @@ function drawSets(c) {
   const say = (text) => [el("section", "plate", null, el("h2", "", "Лучший комплект"), el("p", "", text))];
   const one = (s) => el("section", "plate set", null, el("h2", "", s.faint ? "Небольшой выигрыш вместе" : s.modes[0]), s.faint ? el("p", "", "По одной эти вещи сделали бы хуже, вместе чуть лучше. Спешить с ними незачем.") : null, s.modes.length > 1 ? el("p", "", `Он же лучший по целям: ${s.modes.slice(1).map(list).join(", ")}.`) : null,
     Math.min(s.e.damage, s.e.life) <= -c.profile.min ? el("p", "warn", `Это размен: ${s.e.damage < 0 ? "урона станет меньше, зато труднее умереть" : "умереть станет легче, зато больше урона"}.`) : null,
-    el("ul", "swaps", null, ...s.items.map((i) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.name), el("small", "", `${placeName(i.slot, i.place)}, вместо «${c.worn.find((w) => w.place === i.place)?.name || i.old}»`))); return el("li", "", null, b); })),
+    el("ol", "swaps", null, ...s.items.map((i, n) => { const b = button(null, () => open(i.slot, i.id), "swap"); b.append(icon(i.slot), el("span", "", null, el("b", "", i.lack ? i.name : `${n + 1}. ${i.name}`), el("small", "", `${placeName(i.slot, i.place)}, вместо «${c.worn.find((w) => w.place === i.place)?.name || i.old}»${i.off?.length ? `. ${onTime(i.off)}` : i.lack ? `. ${notYet(i.lack)}` : ""}`))); return el("li", "", null, b); })),
     hero(s.e), s.sure.level === "high" ? null : el("div", "block", null, sureLine(s.sure)), s.price?.length ? el("p", "price", `Цена: ${s.price.join(", ")}`) : null, el("div", "block", null, ...changeTables({ ...s, exact: s.e }), ...warnings({ ...s, exact: s.e })));
   const found = !c.exact.on ? say(c.exact.busy ? "Запускаю расчёт…" : "Это считает Path of Building. Нужен импортированный персонаж, и Path of Building должен лежать рядом с программой.")
     : !r ? say(c.choice.left ? `Сначала считаю сами вещи: осталось ${c.choice.left} из ${c.choice.all}.` : "Примеряю твои находки вместе, это несколько секунд…") : r.error ? say("Посчитать не вышло. Причина записана в log.txt рядом с программой.")
@@ -449,7 +454,7 @@ function drawSets(c) {
     group("Не хочу терять", ...ticks(c.comforts, c.profile.keep, (keep) => save({ keep }))),
     group("Эти вещи не менять", ...ticks(places, c.profile.pins, (pins) => save({ pins }))));
   $("page-sets").replaceChildren(el("div", "plan", null, el("div", "stack", null, draftPlate(c), poolBar(c), ...found), el("div", "stack", null, rules,
-    el("section", "plate", null, el("h2", "", "Как читать"), el("p", "", "Меняй всё из комплекта сразу: по одной эти вещи могут сделать хуже. Надел, нажми на каждой " + c.profile.wearKey + "."), ...note.map((n) => el("p", "", n))))));
+    el("section", "plate", null, el("h2", "", "Как читать"), el("p", "", "Надевай по порядку и весь комплект сразу: по одной эти вещи могут сделать хуже. Надел, нажми на каждой " + c.profile.wearKey + "."), ...note.map((n) => el("p", "", n))))));
   if (had) $("page-sets").querySelector(`[data-tick="${had}"]`)?.focus({ preventScroll: true });
 }
 

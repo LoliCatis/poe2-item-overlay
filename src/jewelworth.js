@@ -37,7 +37,8 @@ const ELEMENTS = ["fire", "cold", "lightning", "chaos", "phys"]; // билд у�
 const PRIZED = /^#% to Maximum (Fire|Cold|Lightning|Chaos|all Elemental) Resistance|^#% increased (maximum Life|Movement Speed)$|^# to Spirit$|^#% of Damage is taken from Mana before Life$/i;
 const ENOUGH = 3;
 
-const tagsOf = (ref) => (WIDE.test(ref) ? [] : TAGS.filter(([, re]) => re.test(ref)).map(([id]) => id));
+// «Приспешники атакуют и творят чары быстрее» нужно призывателю: сам он при этом ни атаковать, ни творить чары не обязан.
+const tagsOf = (ref) => { const all = WIDE.test(ref) ? [] : TAGS.filter(([, re]) => re.test(ref)).map(([id]) => id); return all.includes("minion") ? all.filter((t) => !["attack", "spell"].includes(t)) : all; };
 // Больше всего свойств, которые вместе нужны этому билду.
 function fitting(mods, build) {
   const own = mods.filter((m) => m.tags.every((t) => build.tags.has(t)));

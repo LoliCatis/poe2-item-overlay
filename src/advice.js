@@ -84,12 +84,18 @@ function prices(view, e, up) {
   }
   const slots = comfort(view, e).find((x) => x.id === "charms" && x.drop > 0);
   if (slots) out.push(`мест под обереги станет ${slots.to} вместо ${slots.from}`);
-  const dry = now.mana?.seconds;
-  if (dry != null && dry < 30 && (was.mana?.seconds == null || dry < was.mana.seconds * 0.7)) out.push(`мана при стрельбе кончится за ${dry} с`);
+  const dry = thirst(e);
+  if (dry != null) out.push(`мана при стрельбе кончится за ${dry} с`);
   if (was.life > 0 && now.life < was.life * 0.85) out.push(`здоровье −${Math.round(was.life - now.life)}`);
   for (const f of holes(e).falls) out.push(`${f.replace(" ", " упадёт до ")}`);
   if (was.chaos - now.chaos >= 20 && now.chaos < 0) out.push(`хаос упадёт до −${Math.abs(now.chaos)}%`);
   return out;
+}
+// Запрет по мане один для карточки, плана и наборов: при стрельбе она кончается быстрее 30 с и заметно раньше, чем сейчас.
+// Если её и сейчас мало, но хуже почти не становится, это не запрет. Возвращает секунды или null.
+function thirst({ was, now }) {
+  const dry = now?.mana?.seconds, had = was?.mana?.seconds;
+  return dry != null && dry < 30 && (had == null || dry < had * 0.7) ? dry : null;
 }
 // Почему вещь нельзя назвать покупкой, какой бы ни была прибавка. hard: мешает всегда, soft: мешает только размену.
 function bar(e) {
@@ -97,8 +103,8 @@ function bar(e) {
   if (!was || !now) return none;
   if (now.spirit < was.spirit) return { hard: `потеряешь ${Math.round(was.spirit - now.spirit)} духа`, soft: "" };
   if (e.speed <= -10) return { hard: `бег медленнее на ${Math.round(-e.speed)}%`, soft: "" };
-  const dry = now.mana?.seconds;
-  if (dry != null && dry < 30 && (was.mana?.seconds == null || dry < was.mana.seconds * 0.7)) return { hard: `мана кончится за ${dry} с стрельбы`, soft: "" };
+  const dry = thirst(e);
+  if (dry != null) return { hard: `мана кончится за ${dry} с стрельбы`, soft: "" };
   // Сопротивление мерим до предела и на обоих этапах: запас сверх 75% терять можно.
   let worst = null;
   for (const x of [e, later]) if (x?.was && x.now) for (const [key, name] of Object.entries(ELEMENTS)) {
@@ -178,4 +184,4 @@ function seal([label, why], { view, old, sure, profile }) {
   const firm = debt && label === "Надень" ? "Надень с оговоркой" : label;
   return { advice: [trust.level === "high" ? firm : SOFT[label][trust.level]?.better || "Недостаточно данных", told], sure: trust };
 }
-module.exports = { bar, own, drains, seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };
+module.exports = { bar, thirst, own, drains, seal, unseen, againLost, weakOf, prices, risky, holes, WORDS, TONE, levelOf, quickLevel, contest, comfort, losses };

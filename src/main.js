@@ -3,7 +3,7 @@ const { app, net, BrowserWindow, utilityProcess, Tray, Menu, clipboard, globalSh
 const fs = require("fs");
 const path = require("path");
 const { parseItem, isItem } = require("./item");
-const { judge, inspect, sameItem } = require("./judge");
+const { judge, inspect, sameItem, asksOf } = require("./judge");
 const { PLACES, PAIR, mergeWorn, mark, unmark, renew, swap, cleanMarks, active, peakOf, levelled } = require("./wear");
 const stock = require("./stock");
 const { nextSteps, aboutFind } = require("./next");
@@ -412,7 +412,7 @@ function setBuys(c) {
 }
 function askBuys(set = setGoods()) {
   if (refitSet()) {
-    if (set?.goods?.length) exact.askOutfit("buy", set.key, laterPenalty(), (compare) => basket.measure(set, compare), (id) => set.items.get(id));
+    if (set?.goods?.length) exact.askOutfit("buy", set.key, laterPenalty(), (compare) => basket.measure({ ...set, asks: (id) => asksOf(set.items.get(id)) }, compare), (id) => set.items.get(id));
     return;
   }
   const c = goodsChoice();
@@ -445,16 +445,16 @@ function draftShown() {
   const mine = named(worn()), options = seen.filter((s) => outfit.fits(s.item).length && !mine.some((w) => sameItem(w, s.item)) && !["sold", "gone", "reforged"].includes(s.have)).map((s) => ({ id: s.id, slot: s.item.slot, name: s.item.name, level: s.item.requires.level || 0, time: s.time, ask: s.have === "shop" ? s.ask || null : null })).sort((a, b) => b.time - a.time);
   if (!list.length) return { list, options };
   const key = draftKey(d, null), items = new Map(list.map((x) => [x.id, itemById(x.id)]));
-  exact.askOutfit("sum", key, laterPenalty(), (compare) => outfit.measure({ set: d }, compare), (id) => items.get(id));
+  exact.askOutfit("sum", key, laterPenalty(), (compare) => outfit.measure({ set: d, order: true, asks: (id) => asksOf(items.get(id)) }, compare), (id) => items.get(id));
   const got = exact.outfit("sum", key), sum = got?.sum;
-  return { list, options, level: outfit.level([...items.values()]), waiting: !got || got === "wait", failed: !!got?.failed, sum: sum || null, lacks: sum ? outfit.lacks(sum) : [] };
+  return { list, options, level: outfit.level([...items.values()]), waiting: !got || got === "wait", failed: !!got?.failed, sum: sum || null, lacks: sum ? outfit.lacks(sum) : [], order: got?.order || [], stuck: got?.stuck || [] };
 }
 // Вещь под курсором против набора, а не против надетого: игрок меняет всё сразу.
 function draftFor(item, s) {
   const d = draft(), inIt = s && Object.values(d).includes(s.id), places = inIt ? [] : outfit.tryOn(d, item, bought());
   if (!Object.keys(d).length || !outfit.fits(item).length || !exact.state().ready) return null;
   const key = draftKey(d, item, places), items = new Map(Object.values(d).map((id) => [id, itemById(id)]));
-  exact.askOutfit("card", key, laterPenalty(), (compare) => outfit.measure({ set: d, extra: -1, places }, compare), (id) => (id === -1 ? item : items.get(id)));
+  exact.askOutfit("card", key, laterPenalty(), (compare) => outfit.measure({ set: d, extra: -1, places, asks: (id) => asksOf(id === -1 ? item : items.get(id)) }, compare), (id) => (id === -1 ? item : items.get(id)));
   const got = exact.outfit("card", key);
   if (!got || got === "wait") return { waiting: true };
   if (got.failed) return null;

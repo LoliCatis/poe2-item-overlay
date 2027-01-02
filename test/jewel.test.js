@@ -102,3 +102,8 @@ test("рынок: самоцвет для разных билдов рядово
   assert.equal(see(SMALL + "2% увеличение урона луками", BIG + "7% совсем новое свойство").label, "Рядовой");
   assert.equal(see(SMALL + "2% увеличение урона луками", SMALL + "2% увеличение урона от атак", BIG + "7% совсем новое свойство").label, "Не уверен в цене");
 });
+test("скорость приспешников нужна призывателю, а не тому, кто сам атакует и творит чары", () => {
+  const { jewelWorth } = require("../src/jewelworth"), refs = ["Minions have #% increased Attack and Cast Speed", "Minions deal #% increased Damage", "Minions have #% increased Critical Hit Chance"];
+  const w = jewelWorth({ mods: refs.map((ref) => ({ ref, text: ref })) });
+  assert.deepEqual([w.level, w.builds], ["hope", ["призыватели"]]);
+});

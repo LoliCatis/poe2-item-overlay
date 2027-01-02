@@ -243,7 +243,7 @@ function judge(item, profile, worn = []) {
 }
 
 // Сколько характеристик вещь требует и сколько даёт сама: надеть её надо раньше, чем она что-то даст.
-const asksOf = (item, sums) => Object.entries(ATTRIBUTES).filter(([key]) => item.requires[key]).map(([key, refs]) => ({ key, need: item.requires[key], own: given(sums, refs) }));
+const asksOf = (item, sums = sumMods(item.mods)) => Object.entries(ATTRIBUTES).filter(([key]) => item.requires[key]).map(([key, refs]) => ({ key, need: item.requires[key], own: given(sums, refs) }));
 const bowDps = (item) => {
   const p = item.props;
   return item.slot === "bow" && p.aps ? Math.round(((p.phys || 0) + (p.ele || 0)) * p.aps) : 0;
@@ -265,4 +265,4 @@ function inspect(worn, profile) {
   }).sort((a, b) => (a.score ?? 101) - (b.score ?? 101));
 }
 
-module.exports = { slotKey, judge, inspect, givesOf, sameItem, gradeStat, best, kept };
+module.exports = { asksOf, slotKey, judge, inspect, givesOf, sameItem, gradeStat, best, kept };

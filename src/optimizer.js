@@ -2,7 +2,8 @@
 // Подбор комплекта из просмотренных вещей. Одна замена может ничего не давать, а вместе с другой закрывает дыру.
 // Проверить все сочетания нельзя, их миллионы. Поэтому от каждого места берём лучших кандидатов и шаг за шагом
 // достраиваем самые удачные комплекты, а каждый из них движок считает целиком, а не складывает проценты.
-const { contest, comfort, losses, holes, prices } = require("./advice");
+const { contest, comfort, losses, holes, prices, thirst } = require("./advice");
+const { arrange, unaided: aided, ATTRS } = require("./order");
 
 const PER_RULE = 2;   // сколько вещей на место берём по каждому признаку
 const BEAM = 4;       // сколько лучших комплектов развиваем за шаг
@@ -14,7 +15,6 @@ const LOSS_COST = 3.5; // замена, которая отнимает скор
 const ELEMENTS = ["fire", "cold", "lightning"], FULL = 75;
 const HOLD = { resists: "Не опускать сопротивления", mana: "Не терять ману при стрельбе" };
 
-const ATTRS = { str: "силы", dex: "ловкости", int: "интеллекта" };
 const FAINT = 2.5; // столько должна дать пара, чтобы назвать её хотя бы небольшим выигрышем
 const SLIP = 1, GAP = 2; // на столько процентов и единиц сопротивления в такой паре ещё можно просесть
 const TRIES = 6, ROUNDS = 5; // сколько лучших на цель проверяем до конца и сколько раз берём следующих
@@ -66,6 +66,7 @@ function breach(items, e, { keep, hold, risk }) {
   if (e.life <= -risk || e.damage <= -risk) n += 1;
   if (keep.length && contest({ comfort: view.comfort }, { ...e, damage: 100 }, { keep }, true)) n += 4;
   if (hold.includes("resists")) n += sum(ELEMENTS, (k) => Math.max(0, Math.min(e.was[k], FULL) - e.now[k])) * 0.5;
+  if (thirst(e) != null) n += 4;
   if (hold.includes("mana") && e.now.mana?.net < 0) n += Math.max(0, (e.was.mana?.net ?? 0) - e.now.mana.net);
   return n;
 }
@@ -77,14 +78,7 @@ function trust(items) {
 // Урон берём меньший из двух: со всеми эффектами и обычным выстрелом.
 const careful = (e) => ({ ...e, damage: Math.min(e.damage, e.hit ?? e.damage) });
 // Вещь не помогает надеть саму себя. Движок смотрит на итог, поэтому её прибавку к характеристикам вычитаем.
-function unaided(items, e) {
-  const out = [...e.broken];
-  for (const { key, need, own } of items.flatMap((i) => i.asks || [])) {
-    const lack = need - (e.now[key] - own);
-    if (lack > 0 && !out.some((b) => b.endsWith(ATTRS[key]))) out.push(`${Math.ceil(lack)} ${ATTRS[key]}`);
-  }
-  return out.length === e.broken.length ? e : { ...e, broken: out };
-}
+const unaided = (items, e) => aided(items.flatMap((i) => i.asks || []), e);
 // Обычный выстрел для всего комплекта узнаём в конце. До этого прикидываем по отдельным вещам, насколько он отстаёт.
 function foresee(items, e) {
   const lag = items.reduce((n, { e: x }) => n * (x?.hit != null && x.damage > -100 ? (100 + x.hit) / (100 + x.damage) : 1), 1);
@@ -156,11 +150,19 @@ function* search(list, { keep = [], hold = [], risk = 10, budget = null } = {}) 
   unsaid.forEach((s, i) => final.set(s.key, unaided(s.items, last[i])));
   const weak = faint.find((s) => { const e = careful(final.get(s.key)); return worthy({ ...s, e }) && s.mode.score(e) >= FAINT; });
   const shown = [...new Map(tops.filter((t) => t.best).map((t) => [t.best.key, t.best])).values(), ...(weak ? [weak] : [])];
+  // В каком порядке надевать. Если по одной никак, комплект всё равно честный: итог движок посчитал целиком.
+  const dress = new Map(), met = new Map(), gear = function* (sets) {
+    const fresh = [...new Map(sets.filter((i) => !met.has(keyOf(i))).map((items) => [keyOf(items), { key: keyOf(items), items }])).values()];
+    if (fresh.length) { const got = yield { list: fresh }; fresh.forEach((s, i) => met.set(s.key, { e: got[i] })); }
+    return sets.map((i) => met.get(keyOf(i)));
+  };
+  for (const s of shown) dress.set(s.key, yield* arrange(s.items, { count: gear, asks: (x) => x.asks, gain: ({ e }) => e.damage + e.life, compare: ({ e }) => e, base: null }));
   const out = shown.map((s) => {
+    const { path, stuck } = dress.get(s.key), steps = [...path.map((p) => [p.u, { off: p.off }]), ...stuck.map((x) => [x.u, { lack: x.lack }])];
     const e = final.get(s.key), all = together(s.items);
     return {
       ...(s === weak ? { faint: true } : {}), modes: s === weak ? [s.mode.name] : tops.filter((t) => t.best?.key === s.key).map((t) => t.mode.name), sure: trust(s.items), special: all.special,
-      items: s.items.map(({ id, name, slot, place, old, cost }) => ({ id, name, slot, place, old, ...(cost == null ? {} : { cost }) })), ...(budget == null ? {} : { cost: price(s.items) }), e, extra: comfort(all, e), price: [...prices(all, e, Math.max(e.damage, e.life)), ...(all.owed.length ? [...all.owed, "снятый не продавай"] : [])], ...holes(e),
+      items: steps.map(([{ id, name, slot, place, old, cost }, more]) => ({ id, name, slot, place, old, ...more, ...(cost == null ? {} : { cost }) })), ...(budget == null ? {} : { cost: price(s.items) }), e, extra: comfort(all, e), price: [...prices(all, e, Math.max(e.damage, e.life)), ...(all.owed.length ? [...all.owed, "снятый не продавай"] : [])], ...holes(e),
       resists: [...ELEMENTS, "chaos"].map((key) => ({ key, from: e.was[key], to: e.now[key] })).filter((x) => x.from !== x.to),
     };
   });

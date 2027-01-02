@@ -4,7 +4,8 @@
 const { PLACES, PAIR } = require("./wear");
 const { GUIDES } = require("./build");
 const { weighBoth } = require("./exact");
-const { comfort, bar } = require("./advice");
+const { comfort, bar, thirst } = require("./advice");
+const { arrange, unaided } = require("./order");
 // К чему ведём набор, уже после кампании. Цели общие с поиском на рынке и лежат в гайде.
 const { res, chaos } = GUIDES.farmer?.set || { res: 75, chaos: 30 }, GOALS = { fire: res, cold: res, lightning: res, chaos };
 const ELEMENTS = ["fire", "cold", "lightning", "chaos"], NAMES = { fire: "огонь", cold: "холод", lightning: "молния", chaos: "хаос" };
@@ -35,18 +36,28 @@ function tryOn(set, item, bought = []) {
 }
 const level = (list) => Math.max(0, ...list.map((i) => i.requires?.level || 0));
 // Генератор для движка: весь набор против надетого и, если есть вещь под курсором, набор с ней против набора без неё.
-function* measure({ set, extra = null, places = [] }, compare) {
+// asks: что требует каждая вещь. order: в каком порядке её надевать, считаем только для всего набора.
+function* measure({ set, extra = null, places = [], asks = () => [], order = false }, compare) {
   const items = Object.entries(set).map(([place, id]) => ({ place, id })), list = [{ items: [], runes: {} }, { items, runes: {} }, ...places.map((place) => ({ items: [...items.filter((i) => i.place !== place), { place, id: extra }], runes: {} }))];
   const [base, now, ...more] = yield { list, final: true };
   if (base.bad || now.bad) return { failed: true };
-  return { sum: compare(now, base), picks: places.map((place, i) => (more[i].bad ? null : { place, e: compare(more[i], now), whole: compare(more[i], base) })).filter(Boolean) };
+  const all = items.flatMap((i) => asks(i.id)), sum = unaided(all, compare(now, base));
+  const picks = places.map((place, i) => {
+    if (more[i].bad) return null;
+    const needs = list[i + 2].items.flatMap((x) => asks(x.id)), whole = unaided(needs, compare(more[i], base)), plain = compare(more[i], now), short = whole.broken.filter((t) => !sum.broken.includes(t)), e = short.length && !plain.broken.length ? { ...plain, broken: short } : plain;
+    return { place, e, whole };
+  }).filter(Boolean);
+  if (!order) return { sum, picks };
+  const count = function* (sets) { return yield { list: sets.map((s) => ({ items: s, runes: {} })) }; };
+  const { path, stuck } = yield* arrange(items, { count, asks: (i) => asks(i.id), gain: (a, b) => { const e = compare(a, b); return e.damage + e.life; }, compare, base });
+  return { sum, picks, order: path.map((p) => ({ place: p.u.place, off: p.off })), stuck: stuck.map((x) => ({ place: x.u.place, lack: x.lack })) };
 }
 // Чего набору не хватает до целей. Без этапа после кампании берём нынешний.
 function lacks(e) {
-  const n = (e.later || e).now, full = n.full || n, { was, now } = e, dry = now.mana?.seconds, spirit = Math.round((was.spirit || 0) - (now.spirit || 0));
+  const n = (e.later || e).now, full = n.full || n, { was, now } = e, dry = thirst(e), spirit = Math.round((was.spirit || 0) - (now.spirit || 0));
   return [...ELEMENTS.map((k) => [k, Math.round(k === "chaos" ? n.chaos : full[k])]).filter(([k, v]) => v < GOALS[k]).map(([k, v]) => ({ key: k, name: NAMES[k], have: v, need: GOALS[k] })), ...e.broken.map((t) => ({ key: "attr", name: t })),
     ...(spirit > 0 && !e.broken.some((t) => /духа/.test(t)) ? [{ key: "spirit", name: `духа на ${spirit} меньше` }] : []),
-    ...(dry != null && dry < 30 && !(was.mana?.seconds <= dry) ? [{ key: "mana", name: `маны только на ${dry} с стрельбы` }] : [])];
+    ...(dry != null ? [{ key: "mana", name: `маны только на ${dry} с стрельбы` }] : [])];
 }
 const signed = (n) => `${n > 0 ? "+" : "−"}${Math.abs(Math.round(n))}%`;
 // Ответ про вещь под курсором: подходит ли она набору. Закрытая дыра в сопротивлениях ценнее пары процентов живучести.

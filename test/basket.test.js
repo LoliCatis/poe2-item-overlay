@@ -50,3 +50,16 @@ test("выбор движка не хуже полного перебора, и 
   }
   assert.ok(off <= 2, `хуже перебора в ${off} из 60`);
 });
+test("мана: запрет тот же, что на карточке, а нынешняя нехватка его не включает", () => {
+  const goods = [{ id: 1, place: "Belt", cost: 9, value: 30 }], run = (had, left) => play({ list: baskets(goods, 50), goods, budget: 50 }, (items) => ({ was: { ...FINE, mana: { seconds: had } }, now: { ...FINE, mana: { seconds: items.length ? left : had } }, ...(items.length ? { damage: 48 } : {}) }));
+  assert.equal(run(60, 20).why.text, "мана кончится за 20 с стрельбы");
+  assert.equal(run(null, 29).why.text, "мана кончится за 29 с стрельбы");
+  for (const [had, left] of [[20, 20], [20, 15], [60, 40]]) assert.equal(run(had, left).best.items[0].id, 1, `${had} → ${left}`);
+});
+test("покупку, которую не надеть, не берём, а нехватку прежних вещей набора на неё не сваливаем", () => {
+  const goods = [{ id: 1, place: "Belt", cost: 9, value: 30 }], now = { ...FINE, str: 50, dex: 50 }, want = (id, key) => (x) => (x === id ? [{ key, need: 70, own: 0 }] : []);
+  const run = (asks, e) => play({ list: baskets(goods, 50), goods, budget: 50, base: { Helmet: 7 }, asks }, (items) => ({ now, ...(items.some((i) => i.id === 1) ? e : {}) }));
+  assert.equal(run(want(1, "str"), { life: 15 }).why.text, "не хватит 20 силы");
+  assert.equal(run(want(7, "dex"), { life: 1 }).why.text, "пользы почти нет");
+  assert.equal(run(want(7, "dex"), { life: 15 }).best.items[0].id, 1);
+});
