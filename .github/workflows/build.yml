@@ -28,10 +28,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Чтение русского текста в Windows
+        shell: powershell
+        run: Add-WindowsCapability -Online -Name "Language.OCR~~~ru-RU~0.0.1.0"
       - name: Самопроверка собранной программы
         shell: pwsh
         run: |
           $env:SELF_TEST_PNG = "$pwd\dist\self-test.png"
+          $env:SELF_TEST_OCR = "1"
+          $env:SELF_TEST_LENS = "$pwd\dist\lens.png"
           $env:SELF_TEST_POB = "$pwd\test\pob-sample.xml"
           $env:POB_ENGINE = "$pwd\pob"
           $p = Start-Process "dist\win-unpacked\PoE2 Item Overlay.exe" -ArgumentList "--self-test" -PassThru -RedirectStandardOutput dist\self-test.txt -RedirectStandardError dist\self-test-err.txt
@@ -44,6 +49,7 @@ jobs:
           path: |
             dist/*.zip
             dist/self-test.png
+            dist/lens*.png
       - name: Выпуск
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash

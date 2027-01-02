@@ -207,7 +207,7 @@ const DEFAULT_PROFILE = {
   level: 66, str: 83, dex: 122, int: 58,
   fire: 59, cold: 24, lightning: 41, chaos: 10,
   numbersAt: Date.parse("2027-01-01"), // когда эти цифры сверены с игрой
-  hotkey: "F4", wearKey: "F5", viewKey: "F7", haveKey: "F6", pool: "own", full: false, spot: "tooltip", plain: false, pin: null,
+  hotkey: "F4", wearKey: "F5", viewKey: "F7", haveKey: "F6", listKey: "F3", pool: "own", full: false, spot: "tooltip", plain: false, pin: null,
 };
 
 module.exports = { COMFORT, WEIGHTS, STAGES, GUIDES, ready, weightsFor, worthWeights, realGain, measured, DEFAULT_PROFILE };

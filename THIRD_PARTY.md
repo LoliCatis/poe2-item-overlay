@@ -33,3 +33,4 @@ SOFTWARE.
 Цены уникальных вещей в ветке `market-data` взяты с [poe.ninja](https://poe.ninja), цены обмена программа берёт из официальной выгрузки Grinding Gear Games.
 
 - Вид ссылки на поиск торговли в `src/trade.js` повторяет [PoB Verdict](https://github.com/Swih/pob-verdict) (лицензия MIT, Copyright (c) 2026 Swih).
+- Идея читать список наград с экрана и ставить рядом цены взята у [PoE Ancients Price Helper](https://github.com/pedro-quiterio/PoeAncientsPriceHelper). Лицензии у него нет, поэтому код, данные и картинки оттуда не копировались: `src/lists.js`, `src/lens.js` и `src/ocr-worker.js` написаны заново. Названия островов из данных игры, русские слухи и что на островах: [poe2mori.ru](https://poe2mori.ru/mechanics/expedition/).

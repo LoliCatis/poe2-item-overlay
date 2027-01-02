@@ -933,7 +933,7 @@ function drawSettings(c) {
   $("manual").checked = c.profile.manual;
   $("manual").parentElement.hidden = !b;
   $("form").hidden = !!b && !c.profile.manual;
-  for (const id of ["hotkey", "wearKey", "viewKey", "haveKey"]) {
+  for (const id of ["hotkey", "wearKey", "viewKey", "haveKey", "listKey"]) {
     $(id).replaceChildren(...c.hotkeys.map((k) => new Option(k, k)));
     $(id).value = c.profile[id];
   }
@@ -1040,7 +1040,7 @@ async function save(change) {
   clearTimeout(note);
   if (r.ok) note = setTimeout(() => { $("state").textContent = ""; }, 1500);
 }
-for (const id of ["hotkey", "wearKey", "viewKey", "haveKey", "skill", "pobFile", "target"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
+for (const id of ["hotkey", "wearKey", "viewKey", "haveKey", "listKey", "skill", "pobFile", "target"]) $(id).addEventListener("change", (e) => save({ [id]: e.target.value }));
 $("talk").addEventListener("change", (e) => save({ plain: e.target.value === "plain" }));
 $("spot").addEventListener("change", (e) => {
   // Пока своё место не выбрано, сохранять нечего: сначала показываем карточку, её надо поставить.

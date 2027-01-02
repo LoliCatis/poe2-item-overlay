@@ -42,6 +42,8 @@ const runes = require("./runes");
 const fullplan = require("./upgrade");
 const farmer = require("./farmer");
 const pricing = require("./market");
+const { createLens } = require("./lens");
+const { priceList } = require("./lists");
 const { appraise, appraiseLoot } = require("./appraise");
 const { candidates, search, HOLD } = require("./optimizer");
 const GEMS = require("./data/gems.json"), UNIQUES = require("./data/uniques.json");
@@ -94,9 +96,9 @@ function cleanProfile(raw) {
   }
   // Каждой клавише своё действие: при совпадении поздняя уходит на свободную.
   const used = [];
-  for (const id of ["hotkey", "wearKey", "viewKey", "haveKey"]) {
+  for (const id of ["hotkey", "wearKey", "viewKey", "haveKey", "listKey"]) {
     if (raw && HOTKEYS.includes(raw[id])) out[id] = raw[id];
-    if (used.includes(out[id])) out[id] = HOTKEYS.find((k) => !used.includes(k) && ![DEFAULT_PROFILE.viewKey, DEFAULT_PROFILE.haveKey].includes(k));
+    if (used.includes(out[id])) out[id] = HOTKEYS.find((k) => !used.includes(k) && ![DEFAULT_PROFILE.viewKey, DEFAULT_PROFILE.haveKey, DEFAULT_PROFILE.listKey].includes(k));
     used.push(out[id]);
   }
   out.stage = STAGES[raw?.stage] ? raw.stage : DEFAULT_PROFILE.stage;
@@ -1012,6 +1014,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const market = pricing.createMarket({ file: marketPath, version: app.getVersion(), get: (...a) => net.fetch(...a), log: journal, changed: () => { if (shownAt) again?.(); pushCharacter(); } });
 pricing.use(market);
 market.setOff(!profile.prices || SELF_TEST);
+// Цены по всему списку на экране: своё окно и свой процесс, с карточкой вещи они не связаны.
+const lens = createLens({
+  open: () => {
+    const w = new BrowserWindow({ width: 400, height: 300, show: false, frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, hasShadow: false, webPreferences });
+    w.setAlwaysOnTop(true, "screen-saver");
+    w.setIgnoreMouseEvents(true);
+    w.ready = w.loadFile(path.join(__dirname, "lens.html"));
+    return w;
+  },
+  spawn: () => utilityProcess.fork(path.join(__dirname, "ocr-worker.js"), [], { serviceName: "Чтение списка" }),
+  toDip: (rect) => screen.screenToDipRect(null, rect),
+  market, active: () => gameActive(), pressed: (vk) => win.pressed(vk), say: (error) => { again = null; show({ error }); }, log: journal,
+});
+async function readList() {
+  if (busy || moving) return;
+  // Своя карточка в снимок попасть не должна.
+  if (overlay.isVisible()) { hide(); await sleep(80); }
+  await lens.press();
+}
 let again = null; // как перерисовать то, что сейчас на экране
 // Вещь не для этого билда: своей оценки нет, но чужим она может быть нужна, и об этом надо сказать.
 function showOther(item, at) {
@@ -1033,6 +1054,7 @@ async function copyUnderCursor(key) {
 const valued = (item) => { const ask = asks.get(item) || null; return appraise(item, market, Date.now(), ask, trade.inExalted(ask, market.rates(), market.priceOf)); };
 const onKey = (use, key, loot) => async () => {
   if (busy || moving) return;
+  lens.hide();
   busy = true;
   again = null;
   lastSent = ""; // на каждое нажатие карточку показываем заново, даже с теми же словами
@@ -1346,7 +1368,7 @@ let armedFor = "";
 function arm(where) {
   if (armedFor !== where) disarm();
   armedFor = where;
-  for (const [key, run] of where === "site" ? [[profile.hotkey, onSite]] : [[profile.hotkey, onKey(judgeItem, profile.hotkey, hintLoot)], [profile.wearKey, onKey(wearItem, profile.wearKey, () => show({ error: `Это не надевают. Подсказку даст ${profile.hotkey}` }))], [profile.haveKey, onKey(haveItem, profile.haveKey, () => show({ error: `Отмечаю только вещи, которые надевают. Подсказку даст ${profile.hotkey}` }))], [profile.viewKey, toggleView]]) {
+  for (const [key, run] of where === "site" ? [[profile.hotkey, onSite]] : [[profile.hotkey, onKey(judgeItem, profile.hotkey, hintLoot)], [profile.wearKey, onKey(wearItem, profile.wearKey, () => show({ error: `Это не надевают. Подсказку даст ${profile.hotkey}` }))], [profile.haveKey, onKey(haveItem, profile.haveKey, () => show({ error: `Отмечаю только вещи, которые надевают. Подсказку даст ${profile.hotkey}` }))], [profile.viewKey, toggleView], [profile.listKey, readList]]) {
     if (armed.includes(key) || failed.has(key)) continue;
     if (globalShortcut.register(key, run)) { armed.push(key); continue; }
     failed.add(key);
@@ -1667,6 +1689,35 @@ async function steadyTest() {
   if (bad.length || !typed || Math.abs(back[0] - back[1]) > 1) throw new Error("Перерисовка сбивает прокрутку, подробности или набранный текст");
   settings.destroy();
 }
+// Настоящее чтение экрана в Windows: рисуем список, снимаем своё окно тем же кодом, что и игру, и сверяем каждую строку.
+async function lensTest() {
+  const has = await lens.ask({ cmd: "has", tag: "ru-RU" });
+  console.log("OCR", JSON.stringify(has));
+  if (!has.has) { if (process.env.SELF_TEST_OCR) throw new Error("В Windows нет чтения русского текста"); return; }
+  const page = new BrowserWindow({ width: 1500, height: 480, frame: false, alwaysOnTop: true, webPreferences });
+  await page.loadFile(path.join(__dirname, "lens-sample.html"));
+  page.focus();
+  await sleep(1500);
+  const bits = (await page.webContents.capturePage()).toBitmap(), [w, h] = page.getContentSize(), k = Math.sqrt(bits.length / 4 / w / h);
+  const fake = { priceOf: (n) => ({ div: /Level 19/.test(n) ? 3 : 0.1 }), rates: { exalted: 100 } };
+  const want = ["Древняя руна осколков×1", "Деталь доспеха×6", "Сфера хаоса×14", "Руна живучести×1", "Совершенная сфера превращения×2", "Божественная сфера×3", "Неогранённый камень умения, ур. 19×1", "Сфера возвышения×25", "Большая руна шторма×2", "Неогранённый камень духа, ур. 18×1"];
+  for (const q of [{ image: { bgra: bits, w: Math.round(w * k), h: Math.round(h * k) } }, { any: true }]) {
+    const r = await lens.ask({ cmd: "read", tag: "ru-RU", ...q });
+    if (!r.passes) throw new Error(`Экран не прочитан: ${JSON.stringify(r)}`);
+    const rows = priceList(r.passes, fake), got = rows.filter((x) => x.kind === "price").map((x) => `${x.name}×${x.n}`), lost = want.filter((x) => !got.includes(x)), odd = got.filter((x) => !want.includes(x));
+    console.log("LENS", JSON.stringify({ from: q.any ? "экран" : "картинка", ms: r.ms, rect: r.rect, lost, odd, text: lost.length || odd.length ? r.passes.map((p) => p.map((l) => l.map((x) => x.text).join(" "))) : undefined }));
+    if (odd.length || lost.length) throw new Error("Список на экране прочитан неверно");
+    if (q.any && process.env.SELF_TEST_LENS) {
+      const shown = lens.display(rows, r.rect); // игры на экране нет, поэтому цены сразу уйдут: снимаем раньше
+      await shown;
+      await sleep(60);
+      fs.writeFileSync(process.env.SELF_TEST_LENS, (await lens.picture()).toPNG());
+      fs.writeFileSync(process.env.SELF_TEST_LENS.replace(/png$/, "page.png"), (await page.webContents.capturePage()).toPNG());
+    }
+  }
+  lens.stop();
+  page.destroy();
+}
 async function selfTest() {
   const { chestRu, bowEn } = require("./sample");
   // С настоящим файлом PoB проверяем весь путь: поиск, чтение, сравнение.
@@ -1704,6 +1755,7 @@ async function selfTest() {
     console.log("COPY", JSON.stringify({ reason: r.reason, ...r.log }));
     if (r.reason !== "item") throw new Error("Чтение буфера не сработало");
   }
+  if (win) await lensTest();
   await steadyTest();
   await new Promise((r) => (overlay.webContents.isLoading() ? overlay.webContents.once("did-finish-load", r) : r()));
   show(result);
