@@ -29,7 +29,22 @@ test("наборы: добавить копию, назвать, подвину�
   assert.equal(mixes.change(p, { id: "m99" }), null);
 });
 test("мусор в файле и цель без урона и защиты", () => {
-  const p = mixes.apply(base({}), { mixes: [null, { id: "x" }, { id: "m3", name: 5, w: "нет" }, { id: "m3", w: {} }], mixId: "m77" });
+  const p = mixes.apply(base({}, { aim: "even" }), { mixes: [null, { id: "x" }, { id: "m3", name: 5, w: "нет" }, { id: "m3", w: {} }], mixId: "m77" });
   assert.deepEqual(p.mixes.map((m) => [m.id, m.name]), [["m3", "Моя цель"]]); assert.equal(p.mixId, "m3");
   assert.ok(mixes.empty(p.mixes[0].w)); assert.ok(aims.of(p).w.damage > 0, "считать всё равно можно");
+  // «Баланс» весов не берёт из наборов, поэтому чужой номер просто заменяем первым.
+});
+test("удалили набор отложенного билда или билдов больше предела: цель билда возвращается, а не подменяется", () => {
+  const b1 = base({ life: 3, run: 1 }), many = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((i) => [`b${i}`, base({ damage: 1, run: i * 0.35 })]));
+  let p = mixes.apply(base({ damage: 2 }, { kept: { b1 } }), {});
+  const weight = aims.of({ aim: "custom", custom: p.kept.b1.custom }).w;
+  p = mixes.apply({ ...p, ...mixes.change(p, { id: "m2", remove: true }) }, { ...p, ...mixes.change(p, { id: "m2", remove: true }) });
+  const added = mixes.change(p, { add: true });
+  assert.equal(added.mixId, "m3", "номер удалённого не занимаем");
+  p = mixes.apply({ ...p, ...added }, { ...p, ...added });
+  const opened = { ...p, ...p.kept.b1, kept: {} }, back = mixes.apply(opened, opened);
+  assert.deepEqual(aims.of(back).w, weight);
+  const all = mixes.apply(base({ damage: 2 }, { kept: many }), {});
+  assert.equal(new Set(Object.values(all.kept).map((x) => x.mixId)).size, 8);
+  assert.equal(mixes.change(all, { add: true }), null, "сам игрок сверх предела не заводит");
 });
